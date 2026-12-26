@@ -1,0 +1,2950 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  Ban,
+  CheckCircle2,
+  CreditCard,
+  Database,
+  Eye,
+  EyeOff,
+  FileDown,
+  FileText,
+  GraduationCap,
+  Hash,
+  ImagePlus,
+  Loader2,
+  MapPin,
+  Package,
+  Pencil,
+  Percent,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserCheck,
+  Users,
+  Video,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { AppLanguage } from '../store';
+import { StoreCategory, StoreProduct, formatKZ } from '../data/storeCatalog';
+import {
+  AdminRecord,
+  AdminRole,
+  AffiliateSaleReport,
+  ChatGroup,
+  CommunityFeedPost,
+  CourseEnrollmentRecord,
+  DEFAULT_BANK_SETTINGS,
+  DEFAULT_CATEGORY_COMMISSIONS,
+  DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+  GroupMemberPresence,
+  MaintenanceState,
+  ModerationReport,
+  OrderInvoiceData,
+  PaidCourseRecord,
+  PaymentBankSettings,
+  ProvinceDeliverySetting,
+  SUPER_ADMIN_EMAIL,
+  TrackedUser,
+  TrainerAppointmentRecord,
+} from '../lib/communityTypes';
+import { getAuthHeaders } from '../lib/authClient';
+import { generateAffiliateSalePdf, generateInvoicePdf } from '../lib/invoicePdf';
+
+interface AdminOverviewData {
+  role: AdminRole;
+  metrics: {
+    totalUsers: number;
+    onlineNow: number;
+    totalOrders: number;
+    openReports: number;
+    antiObscenityAlerts: number;
+    totalFeeds: number;
+    totalGroups: number;
+    totalMessages: number;
+    customProductsCount: number;
+    editedProductsCount: number;
+    partnershipsCount: number;
+    affiliatesCount: number;
+    affiliateSalesCount?: number;
+    paidCoursesCount: number;
+    pendingEnrollments: number;
+    invoicesCount: number;
+  };
+  maintenance: MaintenanceState;
+  admins: AdminRecord[];
+  users: TrackedUser[];
+  reports: ModerationReport[];
+  orders: any[];
+  invoices: OrderInvoiceData[];
+  partnerships: any[];
+  affiliates: any[];
+  affiliateSales?: AffiliateSaleReport[];
+  affiliateStatsByCode?: Record<
+    string,
+    {
+      totalSalesCount: number;
+      totalUnitsSold: number;
+      totalRevenueKz: number;
+      totalCommissionKz: number;
+    }
+  >;
+  affiliateCategoryCommissions?: Record<string, number>;
+  bankSettings?: PaymentBankSettings;
+  provinceDeliverySettings?: ProvinceDeliverySetting[];
+  onlineMembers?: GroupMemberPresence[];
+  feeds: CommunityFeedPost[];
+  chatGroups: ChatGroup[];
+  paidCourses: PaidCourseRecord[];
+  courseEnrollments: CourseEnrollmentRecord[];
+  trainerAppointments: TrainerAppointmentRecord[];
+}
+
+function readCompressedImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 900;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return reject(new Error('Canvas indisponível'));
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => reject(new Error('Imagem inválida'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('Falha ao ler ficheiro'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function AdminPanelTab({
+  language,
+  userRole,
+  allProducts,
+  onlineMembers,
+  onCatalogRefresh,
+  onSettingsUpdated,
+  onNotify,
+}: {
+  language: AppLanguage;
+  userRole: AdminRole;
+  allProducts: StoreProduct[];
+  onlineMembers?: GroupMemberPresence[];
+  onCatalogRefresh: () => Promise<void>;
+  onSettingsUpdated?: (
+    bankSettings: PaymentBankSettings,
+    provinceDeliverySettings: ProvinceDeliverySetting[]
+  ) => void;
+  onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
+}) {
+  const isEn = language === 'en';
+  const isSuperAdmin = userRole === 'super_admin';
+
+  const [section, setSection] = useState<
+    'overview' | 'security' | 'products' | 'community' | 'courses' | 'payments' | 'super'
+  >('overview');
+  const [dbTable, setDbTable] = useState<'users' | 'orders' | 'invoices' | 'partnerships' | 'affiliates'>('users');
+  const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+
+  // Order details modal & invoice PDF download state
+  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
+
+  // Super Admin Payments & Delivery Settings state
+  const [bankForm, setBankForm] = useState<PaymentBankSettings>(DEFAULT_BANK_SETTINGS);
+  const [provincesForm, setProvincesForm] = useState<ProvinceDeliverySetting[]>(
+    DEFAULT_PROVINCE_DELIVERY_SETTINGS
+  );
+  const [provinceFilter, setProvinceFilter] = useState('');
+  const [savingPayDelivery, setSavingPayDelivery] = useState(false);
+
+  // Add Product State (AT-... SKU generated automatically; variants hold 10k, 100k, etc.)
+  const [newProdName, setNewProdName] = useState('');
+  const [newProdPrice, setNewProdPrice] = useState('');
+  const [newProdStock, setNewProdStock] = useState('10');
+  const [newProdCat, setNewProdCat] = useState<StoreCategory>('mcu_sensors');
+  const [newProdCommPct, setNewProdCommPct] = useState('');
+  const [newProdImage, setNewProdImage] = useState('');
+  const [newProdDesc, setNewProdDesc] = useState('');
+  const [newProdSpecs, setNewProdSpecs] = useState('');
+  const [newProdVariants, setNewProdVariants] = useState<Array<{ label: string; priceKz: string }>>(
+    []
+  );
+  const [savingNewProd, setSavingNewProd] = useState(false);
+  const newProdFileRef = useRef<HTMLInputElement>(null);
+
+  // Edit Product Modal State
+  const [prodSearch, setProdSearch] = useState('');
+  const [editingProd, setEditingProd] = useState<StoreProduct | null>(null);
+  const [editSkuRef, setEditSkuRef] = useState('');
+  const [editNamePt, setEditNamePt] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editStock, setEditStock] = useState('');
+  const [editCommPct, setEditCommPct] = useState('');
+  const [editInStock, setEditInStock] = useState(true);
+  const [editHidden, setEditHidden] = useState(false);
+  const [editImage, setEditImage] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editSpecs, setEditSpecs] = useState('');
+  const [editVariants, setEditVariants] = useState<Array<{ label: string; priceKz: string }>>([]);
+  const [savingEditProd, setSavingEditProd] = useState(false);
+  const editProdFileRef = useRef<HTMLInputElement>(null);
+
+  // Category Affiliate Commissions (Super Admin ONLY)
+  const [catCommissions, setCatCommissions] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(DEFAULT_CATEGORY_COMMISSIONS).map(([k, v]) => [k, String(v)])
+    )
+  );
+  const [savingCatCommissions, setSavingCatCommissions] = useState(false);
+
+  // Feeds & Groups State
+  const [feedTitle, setFeedTitle] = useState('');
+  const [feedCategory, setFeedCategory] = useState('Novidade');
+  const [feedCaption, setFeedCaption] = useState('');
+  const [feedImage, setFeedImage] = useState('');
+  const [feedVideoUrl, setFeedVideoUrl] = useState('');
+  const [uploadingFeedVideo, setUploadingFeedVideo] = useState(false);
+  const [publishingFeed, setPublishingFeed] = useState(false);
+  const feedFileRef = useRef<HTMLInputElement>(null);
+  const feedVideoFileRef = useRef<HTMLInputElement>(null);
+
+  const [groupNamePt, setGroupNamePt] = useState('');
+  const [groupCat, setGroupCat] = useState('Engenharia');
+  const [groupDesc, setGroupDesc] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  // Super Admin State
+  const [roleEmail, setRoleEmail] = useState('');
+  const [roleLevel, setRoleLevel] = useState<'admin' | 'super_admin' | 'formador'>('admin');
+  const [savingRole, setSavingRole] = useState(false);
+  const [maintMsgPt, setMaintMsgPt] = useState('');
+  const [maintMsgEn, setMaintMsgEn] = useState('');
+  const [savingMaint, setSavingMaint] = useState(false);
+
+  const fetchOverview = async () => {
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/overview', { headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Acesso negado.');
+      setOverview(data);
+      setMaintMsgPt(data.maintenance?.messagePt || '');
+      setMaintMsgEn(data.maintenance?.messageEn || '');
+      if (data.affiliateCategoryCommissions && typeof data.affiliateCategoryCommissions === 'object') {
+        setCatCommissions(
+          Object.fromEntries(
+            Object.keys(DEFAULT_CATEGORY_COMMISSIONS).map((k) => [
+              k,
+              String(
+                data.affiliateCategoryCommissions[k] ?? DEFAULT_CATEGORY_COMMISSIONS[k]
+              ),
+            ])
+          )
+        );
+      }
+      if (data.bankSettings && typeof data.bankSettings === 'object') {
+        setBankForm(data.bankSettings);
+      }
+      if (Array.isArray(data.provinceDeliverySettings) && data.provinceDeliverySettings.length > 0) {
+        setProvincesForm(data.provinceDeliverySettings);
+      }
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao carregar dados do Admin.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const liveOnlineList = onlineMembers ?? overview?.onlineMembers ?? [];
+  const onlineUserIds = useMemo(
+    () => new Set(liveOnlineList.map((o) => o.userId)),
+    [liveOnlineList]
+  );
+  const onlineEmails = useMemo(
+    () =>
+      new Set(
+        liveOnlineList
+          .map((o) => (o.email || '').toLowerCase())
+          .filter(Boolean)
+      ),
+    [liveOnlineList]
+  );
+
+  const isUserLiveOnline = (u: TrackedUser) => {
+    if (onlineUserIds.has(u.userId)) return true;
+    if (u.email && onlineEmails.has(u.email.toLowerCase())) return true;
+    return false;
+  };
+
+  const handleDownloadOrderInvoice = async (orderId: string) => {
+    setDownloadingInvoiceId(orderId);
+    try {
+      const localMatch = overview?.invoices?.find((i) => i.invoiceNumber === orderId);
+      if (localMatch) {
+        await generateInvoicePdf(localMatch, bankForm);
+        onNotify(`Fatura ${orderId} descarregada em PDF!`, 'success');
+        return;
+      }
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/invoice`, {
+        headers,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.invoice) {
+        throw new Error(data.error || 'Fatura não encontrada.');
+      }
+      await generateInvoicePdf(data.invoice, bankForm);
+      onNotify(`Fatura ${orderId} descarregada em PDF!`, 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Falha ao descarregar fatura PDF.', 'error');
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  };
+
+  const handleSavePaymentDeliverySettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    setSavingPayDelivery(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/payment-delivery-settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          bankSettings: bankForm,
+          provinceDeliverySettings: provincesForm,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Erro ao guardar configurações.');
+      }
+      if (data.bankSettings) setBankForm(data.bankSettings);
+      if (Array.isArray(data.provinceDeliverySettings)) {
+        setProvincesForm(data.provinceDeliverySettings);
+      }
+      if (onSettingsUpdated && data.bankSettings && data.provinceDeliverySettings) {
+        onSettingsUpdated(data.bankSettings, data.provinceDeliverySettings);
+      }
+      onNotify('Coordenadas bancárias e preços de entrega atualizados em tempo real!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao guardar pagamentos e entregas.', 'error');
+    } finally {
+      setSavingPayDelivery(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOverview();
+  }, []);
+
+  const filteredProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    if (!q) return allProducts;
+    return allProducts.filter(
+      (p) =>
+        p.namePt.toLowerCase().includes(q) ||
+        p.nameEn.toLowerCase().includes(q) ||
+        (p.skuRef || '').toLowerCase().includes(q) ||
+        p.categoryLabelPt.toLowerCase().includes(q)
+    );
+  }, [allProducts, prodSearch]);
+
+  const openEditProduct = (p: StoreProduct) => {
+    setEditingProd(p);
+    setEditSkuRef(p.skuRef || '');
+    setEditNamePt(p.namePt);
+    setEditPrice(String(p.priceKz));
+    setEditStock(String(typeof p.stockCount === 'number' ? p.stockCount : 100));
+    setEditCommPct(
+      typeof p.affiliateCommissionPct === 'number' ? String(p.affiliateCommissionPct) : ''
+    );
+    setEditInStock(p.inStock !== false);
+    setEditHidden(Boolean(p.hidden));
+    setEditImage(p.imageUrl || '');
+    setEditDesc(p.shortCaptionPt || '');
+    setEditSpecs(Array.isArray(p.specs) ? p.specs.join(', ') : '');
+    setEditVariants(
+      Array.isArray(p.variants)
+        ? p.variants.map((v) => ({
+            label: v.label,
+            priceKz: typeof v.priceKz === 'number' ? String(v.priceKz) : '',
+          }))
+        : []
+    );
+  };
+
+  const handleAddProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const priceKz = Number(newProdPrice);
+    if (!newProdName.trim() || !priceKz || priceKz <= 0) {
+      onNotify('Preencha o nome e um preço válido em AOA.', 'error');
+      return;
+    }
+    setSavingNewProd(true);
+    const catLabels: Record<string, { pt: string; en: string }> = {
+      resistives: { pt: 'Resistivos & Opto', en: 'Resistives & Opto' },
+      capacitors: { pt: 'Capacitores', en: 'Capacitors' },
+      leds_displays: { pt: 'LEDs & Displays', en: 'LEDs & Displays' },
+      semiconductors_ics: { pt: 'Semicondutores & CIs', en: 'Semiconductors & ICs' },
+      mcu_sensors: { pt: 'Microcontroladores & Sensores', en: 'MCUs & Sensors' },
+      boards_cables_kits: { pt: 'Placas, Cabos & Kits', en: 'Boards, Cables & Kits' },
+    };
+    const label = catLabels[newProdCat] || { pt: 'Componentes', en: 'Components' };
+    try {
+      const headers = await getAuthHeaders();
+      const cleanedVariants = newProdVariants
+        .map((v) => {
+          const vLabel = v.label.trim();
+          if (!vLabel) return null;
+          const pVal = v.priceKz.trim() ? Number(v.priceKz) : undefined;
+          return pVal && pVal > 0 ? { label: vLabel, priceKz: pVal } : { label: vLabel };
+        })
+        .filter(Boolean);
+      const bodyPayload: Record<string, any> = {
+        namePt: newProdName.trim(),
+        nameEn: newProdName.trim(),
+        category: newProdCat,
+        categoryLabelPt: label.pt,
+        categoryLabelEn: label.en,
+        priceKz,
+        stockCount: Number(newProdStock) || 0,
+        inStock: Number(newProdStock) > 0,
+        imageUrl: newProdImage.trim(),
+        shortCaptionPt: newProdDesc.trim(),
+        shortCaptionEn: newProdDesc.trim(),
+        specs: newProdSpecs
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        variants: cleanedVariants,
+      };
+      if (isSuperAdmin && newProdCommPct.trim() !== '') {
+        bodyPayload.affiliateCommissionPct = Number(newProdCommPct);
+      }
+      const res = await fetch('/api/admin/products', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyPayload),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Erro ao adicionar produto.');
+      }
+      setNewProdName('');
+      setNewProdPrice('');
+      setNewProdStock('10');
+      setNewProdCommPct('');
+      setNewProdImage('');
+      setNewProdDesc('');
+      setNewProdSpecs('');
+      setNewProdVariants([]);
+      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      onNotify('Produto adicionado à loja com código AT-... automático!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao adicionar produto.', 'error');
+    } finally {
+      setSavingNewProd(false);
+    }
+  };
+
+  const handleSaveEditProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProd) return;
+    setSavingEditProd(true);
+    try {
+      const headers = await getAuthHeaders();
+      const cleanedVariants = editVariants
+        .map((v) => {
+          const vLabel = v.label.trim();
+          if (!vLabel) return null;
+          const pVal = v.priceKz.trim() ? Number(v.priceKz) : undefined;
+          return pVal && pVal > 0 ? { label: vLabel, priceKz: pVal } : { label: vLabel };
+        })
+        .filter(Boolean);
+      const bodyPayload: Record<string, any> = {
+        skuRef: editSkuRef.trim(),
+        namePt: editNamePt.trim() || editingProd.namePt,
+        nameEn: editNamePt.trim() || editingProd.nameEn,
+        priceKz: Number(editPrice) || editingProd.priceKz,
+        stockCount: Math.max(0, Number(editStock) || 0),
+        inStock: editInStock,
+        hidden: editHidden,
+        imageUrl: editImage.trim(),
+        shortCaptionPt: editDesc.trim(),
+        shortCaptionEn: editDesc.trim(),
+        specs: editSpecs
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        variants: cleanedVariants,
+      };
+      if (isSuperAdmin) {
+        bodyPayload.affiliateCommissionPct =
+          editCommPct.trim() === '' ? null : Number(editCommPct);
+      }
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(editingProd.id)}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(bodyPayload),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Erro ao atualizar produto.');
+      }
+      setEditingProd(null);
+      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      onNotify('Produto atualizado em tempo real!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao atualizar produto.', 'error');
+    } finally {
+      setSavingEditProd(false);
+    }
+  };
+
+  const handleSaveCategoryCommissions = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || savingCatCommissions) return;
+    setSavingCatCommissions(true);
+    try {
+      const headers = await getAuthHeaders();
+      const parsed: Record<string, number> = {};
+      for (const [k, v] of Object.entries(catCommissions)) {
+        const n = Number(v);
+        if (Number.isFinite(n)) parsed[k] = n;
+      }
+      const res = await fetch('/api/admin/affiliate-commissions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ commissions: parsed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao guardar comissões.');
+      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      onNotify('Percentagens de comissão de afiliado atualizadas!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao guardar comissões.', 'error');
+    } finally {
+      setSavingCatCommissions(false);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) throw new Error();
+      setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
+      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      onNotify('Produto removido/ocultado da loja.', 'info');
+    } catch {
+      onNotify('Erro ao remover produto.', 'error');
+    }
+  };
+
+  const handleRestoreProduct = async (productId: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hidden: false }),
+      });
+      if (!res.ok) throw new Error();
+      setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
+      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      onNotify('Produto restaurado e visível na loja!', 'success');
+    } catch {
+      onNotify('Erro ao restaurar produto.', 'error');
+    }
+  };
+
+  const handleUploadFeedVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 45 * 1024 * 1024) {
+      onNotify('O vídeo excede o limite de 45 MB.', 'error');
+      return;
+    }
+    setUploadingFeedVideo(true);
+    try {
+      const headers = await getAuthHeaders();
+      const mime = file.type || 'video/mp4';
+      const res = await fetch('/api/media/upload-video', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': mime,
+          'x-video-mime': mime,
+        },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.videoUrl) throw new Error(data.error || 'Falha ao enviar vídeo.');
+      setFeedVideoUrl(data.videoUrl);
+      onNotify('Vídeo anexado à publicação do Feed!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao carregar vídeo.', 'error');
+    } finally {
+      setUploadingFeedVideo(false);
+    }
+  };
+
+  const handlePublishFeed = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedTitle.trim() || !feedCaption.trim()) return;
+    setPublishingFeed(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/feeds', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: feedTitle.trim(),
+          category: feedCategory.trim() || 'Novidade',
+          caption: feedCaption.trim(),
+          imageUrl: feedImage.trim(),
+          videoUrl: feedVideoUrl.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error();
+      setFeedTitle('');
+      setFeedCaption('');
+      setFeedImage('');
+      setFeedVideoUrl('');
+      await fetchOverview();
+      onNotify('Publicação lançada no Feed!', 'success');
+    } catch {
+      onNotify('Erro ao publicar no Feed.', 'error');
+    } finally {
+      setPublishingFeed(false);
+    }
+  };
+
+  const handleDeleteFeed = async (feedId: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      await fetch(`/api/admin/feeds/${encodeURIComponent(feedId)}`, { method: 'DELETE', headers });
+      await fetchOverview();
+      onNotify('Feed removido.', 'info');
+    } catch {}
+  };
+
+  const handleCreateGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!groupNamePt.trim()) return;
+    setCreatingGroup(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/groups', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          namePt: groupNamePt.trim(),
+          nameEn: groupNamePt.trim(),
+          category: groupCat.trim() || 'Científica',
+          descriptionPt: groupDesc.trim(),
+          descriptionEn: groupDesc.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error();
+      setGroupNamePt('');
+      setGroupDesc('');
+      await fetchOverview();
+      onNotify('Nova área científica criada!', 'success');
+    } catch {
+      onNotify('Erro ao criar área.', 'error');
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const handleDeleteGroup = async (groupId: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) throw new Error();
+      await fetchOverview();
+      onNotify('Área removida.', 'info');
+    } catch {
+      onNotify('O grupo Geral não pode ser removido.', 'error');
+    }
+  };
+
+  const handleResolveReport = async (id: string, status: 'resolved' | 'dismissed') => {
+    try {
+      const headers = await getAuthHeaders();
+      await fetch(`/api/admin/reports/${encodeURIComponent(id)}/resolve`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ status }),
+      });
+      await fetchOverview();
+      onNotify('Estado da denúncia atualizado.', 'success');
+    } catch {}
+  };
+
+  const handleDeleteReportedMsg = async (groupId: string, msgId: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      await fetch(
+        `/api/admin/messages/${encodeURIComponent(groupId)}/${encodeURIComponent(msgId)}`,
+        { method: 'DELETE', headers }
+      );
+      onNotify('Mensagem ofensiva removida do grupo.', 'info');
+    } catch {}
+  };
+
+  const handleToggleBanUser = async (user: TrackedUser) => {
+    if (user.email === SUPER_ADMIN_EMAIL) return;
+    try {
+      const headers = await getAuthHeaders();
+      const endpoint = user.banned ? '/api/admin/users/unban' : '/api/admin/users/ban';
+      await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId: user.userId, email: user.email }),
+      });
+      await fetchOverview();
+      onNotify(user.banned ? 'Utilizador reativado.' : 'Utilizador removido/suspenso.', 'info');
+    } catch {}
+  };
+
+  const handleAddRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!roleEmail.trim()) return;
+    setSavingRole(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/roles', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ email: roleEmail.trim().toLowerCase(), role: roleLevel }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error);
+      setRoleEmail('');
+      await fetchOverview();
+      onNotify('Permissão administrativa atualizada!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao adicionar administrador.', 'error');
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const handleRemoveRole = async (email: string) => {
+    if (email === SUPER_ADMIN_EMAIL) return;
+    try {
+      const headers = await getAuthHeaders();
+      await fetch(`/api/admin/roles/${encodeURIComponent(email)}`, { method: 'DELETE', headers });
+      await fetchOverview();
+      onNotify('Administrador removido.', 'info');
+    } catch {}
+  };
+
+  const handleToggleMaintenance = async (enabled: boolean) => {
+    setSavingMaint(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/maintenance', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          enabled,
+          messagePt: maintMsgPt.trim(),
+          messageEn: maintMsgEn.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error();
+      await fetchOverview();
+      onNotify(
+        enabled
+          ? 'Modo de manutenção ATIVADO. Apenas administradores podem entrar.'
+          : 'Plataforma reaberta ao público.',
+        enabled ? 'info' : 'success'
+      );
+    } catch {
+      onNotify('Falha ao atualizar manutenção.', 'error');
+    } finally {
+      setSavingMaint(false);
+    }
+  };
+
+  const handleAuthorizeTrainer = async (partnershipId: string) => {
+    if (!isSuperAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/admin/partnerships/${encodeURIComponent(partnershipId)}/authorize-trainer`,
+        { method: 'POST', headers }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao autorizar formador.');
+      await fetchOverview();
+      onNotify('Candidato autorizado como Formador de Cursos Pagos!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao autorizar formador.', 'error');
+    }
+  };
+
+  const handleReviewEnrollment = async (enrollmentId: string, status: 'approved' | 'rejected') => {
+    if (!isSuperAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/courses/enrollments/${encodeURIComponent(enrollmentId)}/review`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao atualizar inscrição.');
+      await fetchOverview();
+      onNotify(
+        status === 'approved' ? 'Inscrição aprovada e acesso desbloqueado!' : 'Inscrição recusada.',
+        status === 'approved' ? 'success' : 'info'
+      );
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao rever inscrição.', 'error');
+    }
+  };
+
+  const handleDeleteCourse = async (courseId: string) => {
+    if (!isSuperAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/courses/paid/${encodeURIComponent(courseId)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao apagar curso.');
+      await fetchOverview();
+      onNotify('Curso pago apagado definitivamente.', 'info');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao apagar curso.', 'error');
+    }
+  };
+
+  const handleDeleteCourseVideo = async (courseId: string, videoId: string) => {
+    if (!isSuperAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/courses/paid/${encodeURIComponent(courseId)}/videos/${encodeURIComponent(videoId)}`,
+        { method: 'DELETE', headers }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao apagar vídeo.');
+      await fetchOverview();
+      onNotify('Vídeo removido do curso.', 'info');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao apagar vídeo.', 'error');
+    }
+  };
+
+  const handleDeleteCourseExercise = async (courseId: string, exerciseId: string) => {
+    if (!isSuperAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/courses/paid/${encodeURIComponent(courseId)}/exercises/${encodeURIComponent(exerciseId)}`,
+        { method: 'DELETE', headers }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao apagar exercício.');
+      await fetchOverview();
+      onNotify('Exercício removido do curso.', 'info');
+    } catch (err: any) {
+      onNotify(err?.message || 'Erro ao apagar exercício.', 'error');
+    }
+  };
+
+  if (loading && !overview) {
+    return (
+      <div className="py-20 flex items-center justify-center gap-2 text-slate-400 text-sm">
+        <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+        <span>{isEn ? 'Loading Admin Console...' : 'A carregar painel administrativo real...'}</span>
+      </div>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <div className="p-8 rounded-2xl bg-[#16161c] border border-rose-500/40 text-rose-300 text-sm">
+        {isEn
+          ? 'Administrator access required.'
+          : 'Acesso restrito a administradores autenticados.'}
+      </div>
+    );
+  }
+
+  const m = overview.metrics;
+
+  return (
+    <div className="space-y-6 pb-16">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2d2d33] pb-5">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 mb-1">
+            <ShieldCheck className="w-4 h-4" />
+            <span>{isSuperAdmin ? 'Super Admin' : 'Admin'}</span>
+          </div>
+          <h1
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-2xl sm:text-3xl font-bold text-white"
+          >
+            {isEn ? 'AllvaTronics Admin Console' : 'Painel de Administração AllvaTronics'}
+          </h1>
+        </div>
+
+        <button
+          type="button"
+          onClick={fetchOverview}
+          className="px-4 py-2 rounded-xl bg-[#16161f] hover:bg-[#1f1f2b] border border-[#2d2d39] text-xs font-semibold text-slate-200 flex items-center gap-2 self-start md:self-auto cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>{isEn ? 'Refresh' : 'Atualizar'}</span>
+        </button>
+      </div>
+
+      {/* Console Navigation Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+        {[
+          { id: 'overview', label: isEn ? 'Overview & DB' : 'Visão Geral & BD', icon: Database },
+          {
+            id: 'security',
+            label: `${isEn ? 'Reports & Security' : 'Denúncias & Segurança'} (${m.openReports})`,
+            icon: AlertTriangle,
+          },
+          { id: 'products', label: isEn ? 'Store Products' : 'Loja & Produtos', icon: Package },
+          { id: 'community', label: isEn ? 'Feeds & Areas' : 'Feeds & Áreas', icon: Hash },
+          {
+            id: 'courses',
+            label: `${isEn ? 'Courses & Trainers' : 'Cursos & Formadores'} (${m.pendingEnrollments || 0})`,
+            icon: GraduationCap,
+          },
+          ...(isSuperAdmin
+            ? [
+                {
+                  id: 'payments',
+                  label: isEn ? 'Payments & Delivery' : 'Pagamentos & Entregas',
+                  icon: CreditCard,
+                },
+                { id: 'super', label: isEn ? 'Super Admin' : 'Super Admin & Manutenção', icon: Wrench },
+              ]
+            : []),
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSection(tab.id as any)}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                active
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#16161c] border border-[#2d2d36] text-slate-300 hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SECTION 1: Overview & Real Database Tables */}
+      {section === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {[
+              { label: isEn ? 'Users' : 'Utilizadores', val: m.totalUsers, color: 'text-white' },
+              {
+                label: isEn ? 'Online Now' : 'Online Agora',
+                val: liveOnlineList.length,
+                color: 'text-emerald-400',
+              },
+              { label: isEn ? 'Open Reports' : 'Denúncias Abertas', val: m.openReports, color: 'text-amber-400' },
+              { label: isEn ? 'Anti-Obscenity Alerts' : 'Alertas Anti-Obsceno', val: m.antiObscenityAlerts, color: 'text-rose-400' },
+              { label: isEn ? 'Orders' : 'Encomendas', val: m.totalOrders, color: 'text-indigo-300' },
+              { label: isEn ? 'Feed Posts' : 'Feeds Publicados', val: m.totalFeeds, color: 'text-white' },
+              { label: isEn ? 'Tech Groups' : 'Grupos Técnicos', val: m.totalGroups, color: 'text-teal-300' },
+              { label: isEn ? 'Chat Messages' : 'Mensagens no Chat', val: m.totalMessages, color: 'text-white' },
+              { label: isEn ? 'Partnerships' : 'Parcerias', val: m.partnershipsCount, color: 'text-slate-200' },
+              { label: isEn ? 'Affiliates' : 'Afiliados', val: m.affiliatesCount, color: 'text-slate-200' },
+              { label: isEn ? 'Affiliate Sales' : 'Vendas Afiliados', val: m.affiliateSalesCount || 0, color: 'text-emerald-300' },
+              { label: isEn ? 'Paid Courses' : 'Cursos Pagos', val: m.paidCoursesCount || 0, color: 'text-emerald-300' },
+              { label: isEn ? 'Pending Enrollments' : 'Inscrições Pendentes', val: m.pendingEnrollments || 0, color: 'text-amber-300' },
+              { label: isEn ? 'Invoices Issued' : 'Faturas Emitidas', val: m.invoicesCount || 0, color: 'text-indigo-300' },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="p-4 rounded-xl bg-[#14141c] border border-[#262632] space-y-1"
+              >
+                <div className="text-[11px] text-slate-400 truncate">{kpi.label}</div>
+                <div className={`text-2xl font-mono tabular-nums font-bold ${kpi.color}`}>
+                  {kpi.val}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#24242f] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <Database className="w-4 h-4 text-emerald-400" />
+                <span>{isEn ? 'Database' : 'Base de Dados'}</span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(['users', 'orders', 'invoices', 'partnerships', 'affiliates'] as const).map((tb) => (
+                  <button
+                    key={tb}
+                    type="button"
+                    onClick={() => setDbTable(tb)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      dbTable === tb
+                        ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {tb === 'users'
+                      ? 'Utilizadores'
+                      : tb === 'orders'
+                        ? 'Encomendas'
+                        : tb === 'invoices'
+                          ? 'Faturas'
+                          : tb === 'partnerships'
+                            ? 'Parcerias'
+                            : 'Afiliados'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto custom-scrollbar">
+              {dbTable === 'users' && (
+                <table className="w-full text-left text-xs min-w-[680px]">
+                  <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
+                    <tr>
+                      <th className="px-4 py-2.5">Utilizador</th>
+                      <th className="px-4 py-2.5">E-mail</th>
+                      <th className="px-4 py-2.5">Cargo</th>
+                      <th className="px-4 py-2.5">Presença</th>
+                      <th className="px-4 py-2.5">Conta</th>
+                      <th className="px-4 py-2.5 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#20202b]">
+                    {overview.users.map((u) => {
+                      const live = isUserLiveOnline(u);
+                      return (
+                        <tr key={u.userId} className="hover:bg-[#191923]">
+                          <td className="px-4 py-2.5 font-medium text-white">{u.displayName}</td>
+                          <td className="px-4 py-2.5 font-mono text-slate-300">{u.email || '—'}</td>
+                          <td className="px-4 py-2.5 text-emerald-300 font-semibold">{u.role}</td>
+                          <td className="px-4 py-2.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
+                                live ? 'text-emerald-400' : 'text-slate-500'
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  live ? 'bg-emerald-400' : 'bg-slate-600'
+                                }`}
+                              />
+                              {live ? 'Online' : 'Offline'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className={u.banned ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
+                              {u.banned ? 'Suspenso' : 'Ativo'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {u.email !== SUPER_ADMIN_EMAIL && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBanUser(u)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                  u.banned
+                                    ? 'bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30'
+                                    : 'bg-rose-600/15 text-rose-300 hover:bg-rose-600/25'
+                                }`}
+                              >
+                                {u.banned ? 'Reativar' : 'Remover / Banir'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+
+              {dbTable === 'orders' && (
+                <table className="w-full text-left text-xs min-w-[640px]">
+                  <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
+                    <tr>
+                      <th className="px-4 py-2.5">Nº Encomenda (PDF)</th>
+                      <th className="px-4 py-2.5">Cliente (Detalhes)</th>
+                      <th className="px-4 py-2.5">Província</th>
+                      <th className="px-4 py-2.5">Pagamento</th>
+                      <th className="px-4 py-2.5 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#20202b]">
+                    {overview.orders.map((o) => (
+                      <tr key={o.id} className="hover:bg-[#191923]">
+                        <td className="px-4 py-2.5 font-mono">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadOrderInvoice(o.id)}
+                            disabled={downloadingInvoiceId === o.id}
+                            className="inline-flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 hover:underline font-semibold cursor-pointer disabled:opacity-50"
+                            title="Descarregar fatura PDF"
+                          >
+                            {downloadingInvoiceId === o.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileDown className="w-3.5 h-3.5" />
+                            )}
+                            <span>{o.id}</span>
+                          </button>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(o)}
+                            className="text-white hover:text-indigo-300 hover:underline font-medium cursor-pointer text-left"
+                            title="Ver informações do cliente e encomenda"
+                          >
+                            {o.customerName}
+                          </button>
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-300">{o.province}</td>
+                        <td className="px-4 py-2.5 text-slate-300">{o.paymentMethod}</td>
+                        <td className="px-4 py-2.5 font-mono text-right text-emerald-400">
+                          {formatKZ(o.totalKz)}
+                        </td>
+                      </tr>
+                    ))}
+                    {overview.orders.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                          Ainda sem encomendas registadas.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+
+              {dbTable === 'invoices' && (
+                <table className="w-full text-left text-xs min-w-[640px]">
+                  <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
+                    <tr>
+                      <th className="px-4 py-2.5">Nº Fatura (PDF)</th>
+                      <th className="px-4 py-2.5">Tipo</th>
+                      <th className="px-4 py-2.5">Cliente</th>
+                      <th className="px-4 py-2.5">Método</th>
+                      <th className="px-4 py-2.5 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#20202b]">
+                    {(overview.invoices || []).map((inv) => (
+                      <tr key={inv.invoiceNumber} className="hover:bg-[#191923]">
+                        <td className="px-4 py-2.5 font-mono">
+                          <button
+                            type="button"
+                            onClick={() => generateInvoicePdf(inv, bankForm)}
+                            className="inline-flex items-center gap-1.5 text-emerald-300 hover:text-emerald-200 hover:underline font-semibold cursor-pointer"
+                            title="Descarregar fatura PDF"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>{inv.invoiceNumber}</span>
+                          </button>
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-300">
+                          {inv.invoiceType === 'course' ? 'Curso Pago' : 'Loja'}
+                        </td>
+                        <td className="px-4 py-2.5 text-white">{inv.customerName}</td>
+                        <td className="px-4 py-2.5 text-slate-300">
+                          {inv.paymentMethod === 'express'
+                            ? 'Express'
+                            : inv.paymentMethod === 'iban_atlantico'
+                              ? 'IBAN Atlântico'
+                              : 'IBAN BAI'}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-right text-emerald-400">
+                          {formatKZ(inv.totalKz)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {dbTable === 'partnerships' && (
+                <table className="w-full text-left text-xs min-w-[640px]">
+                  <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
+                    <tr>
+                      <th className="px-4 py-2.5">Instituição</th>
+                      <th className="px-4 py-2.5">Tipo</th>
+                      <th className="px-4 py-2.5">Província</th>
+                      <th className="px-4 py-2.5">Contacto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#20202b]">
+                    {overview.partnerships.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-4 py-2.5 text-white font-medium">{p.organization}</td>
+                        <td className="px-4 py-2.5 text-slate-300">{p.partnerType}</td>
+                        <td className="px-4 py-2.5 text-slate-300">{p.province}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-300">{p.phone} · {p.email}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {dbTable === 'affiliates' && (
+                <div className="space-y-6">
+                  <table className="w-full text-left text-xs min-w-[740px]">
+                    <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
+                      <tr>
+                        <th className="px-4 py-2.5">Nome</th>
+                        <th className="px-4 py-2.5">Código</th>
+                        <th className="px-4 py-2.5">Canal & Contacto</th>
+                        <th className="px-4 py-2.5">Província</th>
+                        <th className="px-4 py-2.5 text-right">Vendas</th>
+                        <th className="px-4 py-2.5 text-right">Total Vendido</th>
+                        <th className="px-4 py-2.5 text-right">Comissão</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#20202b]">
+                      {overview.affiliates.map((a) => {
+                        const stats = overview.affiliateStatsByCode?.[a.affiliateCode] || {
+                          totalSalesCount: 0,
+                          totalUnitsSold: 0,
+                          totalRevenueKz: 0,
+                          totalCommissionKz: 0,
+                        };
+                        return (
+                          <tr key={a.id} className="hover:bg-[#191923]">
+                            <td className="px-4 py-2.5 text-white font-medium">{a.fullName}</td>
+                            <td className="px-4 py-2.5 font-mono text-emerald-400 font-bold">
+                              {a.affiliateCode}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-300">
+                              {a.channel} · <span className="font-mono">{a.phone}</span>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-300">{a.province}</td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-white">
+                              {stats.totalSalesCount} ({stats.totalUnitsSold} unid.)
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-emerald-400">
+                              {formatKZ(stats.totalRevenueKz)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-indigo-300">
+                              {formatKZ(stats.totalCommissionKz)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {(overview.affiliateSales || []).length > 0 && (
+                    <div className="border-t border-[#24242f] p-4 space-y-3">
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <Award className="w-4 h-4 text-emerald-400" />
+                        <span>
+                          Relatórios de Vendas de Afiliados ({(overview.affiliateSales || []).length})
+                        </span>
+                      </div>
+                      <div className="space-y-2 max-h-72 overflow-y-auto custom-scrollbar">
+                        {(overview.affiliateSales || []).map((sale) => (
+                          <div
+                            key={sale.id}
+                            className="p-3 rounded-xl bg-[#0e0e14] border border-[#22222e] flex flex-wrap items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-bold text-emerald-400">
+                                  {sale.saleNumber}
+                                </span>
+                                <span className="font-mono text-indigo-300 font-semibold">
+                                  {sale.affiliateCode}
+                                </span>
+                                <span className="text-white font-semibold">{sale.affiliateName}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {sale.totalQuantity} componente(s) · Total:{' '}
+                                <span className="font-mono text-emerald-300">
+                                  {formatKZ(sale.totalSaleKz)}
+                                </span>{' '}
+                                · Comissão:{' '}
+                                <span className="font-mono text-indigo-300">
+                                  {formatKZ(sale.totalCommissionKz)}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => generateAffiliateSalePdf(sale)}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                              <span>Descarregar PDF</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: Reports & Anti-Obscenity Security Queue */}
+      {section === 'security' && (
+        <div className="space-y-4">
+          {overview.reports.length === 0 ? (
+            <div className="p-10 rounded-2xl bg-[#14141c] border border-[#262632] text-center text-sm text-slate-400">
+              {isEn ? 'No reports or security alerts.' : 'Sem denúncias nem alertas de segurança.'}
+            </div>
+          ) : (
+            overview.reports.map((rep) => (
+              <div
+                key={rep.id}
+                className="p-4 rounded-2xl bg-[#14141c] border border-[#262632] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`font-bold ${
+                        rep.type === 'anti_obscenity' ? 'text-rose-400' : 'text-amber-400'
+                      }`}
+                    >
+                      {rep.type === 'anti_obscenity' ? 'Alerta Anti-Obsceno' : 'Denúncia de Utilizador'}
+                    </span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-slate-300 font-medium">{rep.reportedName}</span>
+                    <span className="text-slate-500">·</span>
+                    <span
+                      className={`font-mono uppercase text-[10px] font-bold ${
+                        rep.status === 'open'
+                          ? 'text-amber-300'
+                          : rep.status === 'resolved'
+                            ? 'text-emerald-400'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {rep.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-200">{rep.reason}</p>
+                  <p className="text-[11px] font-mono text-slate-400 bg-[#0d0d13] border border-[#22222e] rounded-lg px-2.5 py-1.5">
+                    {rep.excerpt}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {rep.targetType === 'chat_message' && rep.groupId && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteReportedMsg(rep.groupId!, rep.targetId)}
+                      className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Apagar Msg</span>
+                    </button>
+                  )}
+                  {rep.reportedEmail !== SUPER_ADMIN_EMAIL && rep.reportedUserId !== 'guest' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleBanUser({
+                          userId: rep.reportedUserId,
+                          email: rep.reportedEmail || '',
+                          displayName: rep.reportedName,
+                          role: 'user',
+                          banned: false,
+                          lastSeenAt: '',
+                          createdAt: '',
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-[#1e1e28] hover:bg-rose-600/25 text-slate-200 hover:text-rose-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>Banir</span>
+                    </button>
+                  )}
+                  {rep.status === 'open' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveReport(rep.id, 'resolved')}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Resolver</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveReport(rep.id, 'dismissed')}
+                        className="px-3 py-1.5 rounded-lg bg-[#1d1d27] hover:bg-[#272734] text-slate-300 text-xs font-semibold cursor-pointer"
+                      >
+                        Dispensar
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* SECTION 3: Editable Store Products (Add, Edit Ref/Photo/Price/Stock/Desc, Super Admin Commissions) */}
+      {section === 'products' && (
+        <div className="space-y-6">
+          {isSuperAdmin && (
+            <form
+              onSubmit={handleSaveCategoryCommissions}
+              className="p-6 rounded-2xl bg-[#14141c] border border-emerald-500/35 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <Percent className="w-4 h-4 text-emerald-400" />
+                    <span>Comissões de Afiliados por Categoria</span>
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Defina a percentagem padrão (%) por categoria ou personalize diretamente num produto abaixo.
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingCatCommissions}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {savingCatCommissions && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Guardar Comissões</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {[
+                  { id: 'resistives', label: 'Resistivos & Opto' },
+                  { id: 'capacitors', label: 'Capacitores' },
+                  { id: 'leds_displays', label: 'LEDs & Displays' },
+                  { id: 'semiconductors_ics', label: 'Semicondutores & CIs' },
+                  { id: 'mcu_sensors', label: 'MCUs & Sensores' },
+                  { id: 'boards_cables_kits', label: 'Placas, Cabos & Kits' },
+                ].map((cat) => (
+                  <div key={cat.id} className="space-y-1">
+                    <label className="block text-[11px] text-slate-300 truncate">{cat.label}</label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        step="0.5"
+                        value={catCommissions[cat.id] ?? '5'}
+                        onChange={(e) =>
+                          setCatCommissions((prev) => ({ ...prev, [cat.id]: e.target.value }))
+                        }
+                        className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl pl-3 pr-7 py-2 text-xs text-white font-mono outline-none focus:border-emerald-500"
+                      />
+                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
+                        %
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </form>
+          )}
+
+          <form
+            onSubmit={handleAddProduct}
+            className="p-6 rounded-2xl bg-[#14141c] border border-[#262632] space-y-4"
+          >
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Plus className="w-4 h-4 text-emerald-400" />
+              <span>{isEn ? 'Add New Store Product' : 'Adicionar Novo Produto à Loja'}</span>
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input
+                type="text"
+                value={newProdName}
+                onChange={(e) => setNewProdName(e.target.value)}
+                placeholder="Nome do produto *"
+                required
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="number"
+                value={newProdPrice}
+                onChange={(e) => setNewProdPrice(e.target.value)}
+                placeholder="Preço em AOA *"
+                min={1}
+                required
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500 font-mono"
+              />
+              <input
+                type="number"
+                value={newProdStock}
+                onChange={(e) => setNewProdStock(e.target.value)}
+                placeholder="Stock disponível"
+                min={0}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500 font-mono"
+              />
+              <select
+                value={newProdCat}
+                onChange={(e) => setNewProdCat(e.target.value as StoreCategory)}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+              >
+                <option value="mcu_sensors">Microcontroladores & Sensores</option>
+                <option value="resistives">Resistivos & Opto</option>
+                <option value="capacitors">Capacitores</option>
+                <option value="leds_displays">LEDs & Displays</option>
+                <option value="semiconductors_ics">Semicondutores & CIs</option>
+                <option value="boards_cables_kits">Placas, Cabos & Kits</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newProdImage}
+                  onChange={(e) => setNewProdImage(e.target.value)}
+                  placeholder="URL da foto (https://...) ou carregue"
+                  className="flex-1 bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  ref={newProdFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      setNewProdImage(await readCompressedImage(f));
+                    } catch {}
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => newProdFileRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>Foto</span>
+                </button>
+              </div>
+              <input
+                type="text"
+                value={newProdSpecs}
+                onChange={(e) => setNewProdSpecs(e.target.value)}
+                placeholder="Especificações separadas por vírgula"
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+              />
+              {isSuperAdmin && (
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  value={newProdCommPct}
+                  onChange={(e) => setNewProdCommPct(e.target.value)}
+                  placeholder="Comissão Afiliado % (opcional)"
+                  className="bg-[#0d0d13] border border-emerald-500/40 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                />
+              )}
+            </div>
+
+            {/* Dynamic Component References / Values (e.g., 10k, 100k, 220Ω) */}
+            <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#262632] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-white">
+                    Referências / Valores disponíveis (ex: 10k, 100k, 470uF)
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    O código interno AT-... é gerado automaticamente pelo sistema. Adicione aqui os valores do componente.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewProdVariants((prev) => [...prev, { label: '', priceKz: '' }])
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar valor</span>
+                </button>
+              </div>
+              {newProdVariants.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {newProdVariants.map((v, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)_auto] items-center gap-2 min-w-0"
+                    >
+                      <input
+                        type="text"
+                        value={v.label}
+                        onChange={(e) =>
+                          setNewProdVariants((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, label: e.target.value } : row
+                            )
+                          )
+                        }
+                        placeholder="Ref. (ex: 10k)"
+                        className="w-full min-w-0 bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-2 text-xs text-white font-mono outline-none focus:border-indigo-400"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={v.priceKz}
+                        onChange={(e) =>
+                          setNewProdVariants((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, priceKz: e.target.value } : row
+                            )
+                          )
+                        }
+                        placeholder="Preço AOA"
+                        className="w-full min-w-0 bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-2 text-xs text-white font-mono outline-none focus:border-indigo-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewProdVariants((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="w-9 h-9 shrink-0 rounded-lg bg-[#14141c] border border-[#2d2d39] hover:border-rose-500/50 text-slate-400 hover:text-rose-400 flex items-center justify-center cursor-pointer"
+                        title="Remover valor"
+                        aria-label="Remover valor"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <textarea
+              rows={2}
+              value={newProdDesc}
+              onChange={(e) => setNewProdDesc(e.target.value)}
+              placeholder="Descrição do produto..."
+              className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+            />
+
+            <button
+              type="submit"
+              disabled={savingNewProd}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              {savingNewProd && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Publicar na Loja</span>
+            </button>
+          </form>
+
+          <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
+            <div className="p-4 border-b border-[#24242f] flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm font-bold text-white">
+                Catálogo Ativo ({allProducts.length})
+              </span>
+              <input
+                type="text"
+                value={prodSearch}
+                onChange={(e) => setProdSearch(e.target.value)}
+                placeholder="Filtrar produto ou referência..."
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-1.5 text-xs text-white outline-none min-w-[200px]"
+              />
+            </div>
+            <div className="divide-y divide-[#20202b] max-h-[420px] overflow-y-auto custom-scrollbar">
+              {filteredProducts.map((p) => (
+                <div key={p.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-[#191923]">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={p.imageUrl || '/assets/aistudio/IMG_8017_c360fe63.jpeg'}
+                      alt={p.namePt}
+                      className="w-11 h-11 rounded-lg object-cover bg-[#0b0b10] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate flex items-center gap-2">
+                        {p.skuRef && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#0e0e14] border border-[#2d2d39] text-indigo-300 shrink-0">
+                            {p.skuRef}
+                          </span>
+                        )}
+                        <span className="truncate">{p.namePt}</span>
+                        {p.hidden && <span className="text-amber-400 shrink-0">(Oculto)</span>}
+                      </div>
+                      <div className="text-[11px] font-mono text-emerald-400">
+                        {formatKZ(p.priceKz)} · Stock: {typeof p.stockCount === 'number' ? p.stockCount : 100}
+                        {typeof p.affiliateCommissionPct === 'number'
+                          ? ` · Comissão: ${p.affiliateCommissionPct}%`
+                          : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditProduct(p)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#20202c] hover:bg-indigo-600/30 text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Editar</span>
+                    </button>
+                    {!p.isCustom && p.hidden ? (
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreProduct(p.id)}
+                        className="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        title="Restaurar produto na loja"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Restaurar</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProduct(p.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                        title={p.isCustom ? 'Apagar produto da loja' : 'Ocultar produto da loja'}
+                        aria-label={p.isCustom ? 'Apagar produto da loja' : 'Ocultar produto da loja'}
+                      >
+                        {p.isCustom ? <Trash2 className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 4: Feeds & Scientific/Technical Areas Management */}
+      {section === 'community' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Publish Feed */}
+          <div className="space-y-4">
+            <form
+              onSubmit={handlePublishFeed}
+              className="p-5 rounded-2xl bg-[#14141c] border border-[#262632] space-y-3"
+            >
+              <h2 className="text-sm font-bold text-white">Publicar Feed Oficial AllvaTronics</h2>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={feedTitle}
+                  onChange={(e) => setFeedTitle(e.target.value)}
+                  placeholder="Título da publicação *"
+                  required
+                  className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  type="text"
+                  value={feedCategory}
+                  onChange={(e) => setFeedCategory(e.target.value)}
+                  placeholder="Categoria (ex: Novidade)"
+                  className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={feedImage}
+                  onChange={(e) => setFeedImage(e.target.value)}
+                  placeholder="URL da imagem ou carregue"
+                  className="flex-1 bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  ref={feedFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      setFeedImage(await readCompressedImage(f));
+                    } catch {}
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => feedFileRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Imagem
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={feedVideoUrl}
+                  onChange={(e) => setFeedVideoUrl(e.target.value)}
+                  placeholder="URL de vídeo (YouTube, MP4) ou carregue do telemóvel (opcional)"
+                  className="flex-1 bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  ref={feedVideoFileRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,video/*"
+                  className="hidden"
+                  onChange={handleUploadFeedVideo}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingFeedVideo}
+                  onClick={() => feedVideoFileRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  {uploadingFeedVideo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{uploadingFeedVideo ? 'A enviar…' : 'Vídeo'}</span>
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={feedCaption}
+                onChange={(e) => setFeedCaption(e.target.value)}
+                placeholder="Legenda completa da divulgação *"
+                required
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+              />
+              <button
+                type="submit"
+                disabled={publishingFeed || uploadingFeedVideo}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                {publishingFeed && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Publicar Feed</span>
+              </button>
+            </form>
+
+            <div className="p-4 rounded-2xl bg-[#14141c] border border-[#262632] space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+              {overview.feeds.map((f) => (
+                <div key={f.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0e0e14] border border-[#20202b]">
+                  <span className="text-xs text-white font-medium truncate">{f.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFeed(f.id)}
+                    className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Manage Technical & Scientific Areas */}
+          <div className="space-y-4">
+            <form
+              onSubmit={handleCreateGroup}
+              className="p-5 rounded-2xl bg-[#14141c] border border-[#262632] space-y-3"
+            >
+              <h2 className="text-sm font-bold text-white">Adicionar Área Científica / Grupo Técnico</h2>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={groupNamePt}
+                  onChange={(e) => setGroupNamePt(e.target.value)}
+                  placeholder="Nome da área *"
+                  required
+                  className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  type="text"
+                  value={groupCat}
+                  onChange={(e) => setGroupCat(e.target.value)}
+                  placeholder="Categoria (ex: Engenharia)"
+                  className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+              </div>
+              <input
+                type="text"
+                value={groupDesc}
+                onChange={(e) => setGroupDesc(e.target.value)}
+                placeholder="Breve descrição do grupo..."
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+              />
+              <button
+                type="submit"
+                disabled={creatingGroup}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                {creatingGroup && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Adicionar Área</span>
+              </button>
+            </form>
+
+            <div className="p-4 rounded-2xl bg-[#14141c] border border-[#262632] space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+              {overview.chatGroups.map((g) => (
+                <div key={g.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0e0e14] border border-[#20202b]">
+                  <div className="min-w-0">
+                    <div className="text-xs text-white font-semibold truncate">#{g.namePt}</div>
+                    <div className="text-[10px] text-slate-500 truncate">{g.category}</div>
+                  </div>
+                  {g.id !== 'geral' && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteGroup(g.id)}
+                      className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 4B: Courses, Trainer Applications & Super Admin Governance */}
+      {section === 'courses' && (
+        <div className="space-y-6">
+          {!isSuperAdmin && (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>
+                {isEn
+                  ? 'Editing and deleting courses, videos, or exercises is exclusive to Super Admin.'
+                  : 'Alteração e eliminação de cursos, vídeos e exercícios é exclusiva para Super Admin.'}
+              </span>
+            </div>
+          )}
+
+          {/* Trainer Applications from Partnerships */}
+          <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#24242f] flex items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-emerald-400" />
+                <span>{isEn ? 'Trainer Applications' : 'Candidaturas a Formador'}</span>
+              </h2>
+              <span className="text-[11px] text-slate-400 font-mono">
+                {overview.partnerships.filter((p) => p.partnerType === 'trainer').length}
+              </span>
+            </div>
+            <div className="divide-y divide-[#20202b]">
+              {overview.partnerships.filter((p) => p.partnerType === 'trainer').length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  {isEn
+                    ? 'No trainer applications submitted yet via Partnerships.'
+                    : 'Sem candidaturas a formador submetidas ainda na aba de Parcerias.'}
+                </div>
+              ) : (
+                overview.partnerships
+                  .filter((p) => p.partnerType === 'trainer')
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-sm font-semibold text-white truncate">
+                          {p.organization}
+                        </div>
+                        <div className="text-xs text-slate-400 font-mono truncate">
+                          {p.email} · {p.phone} · {p.province}
+                        </div>
+                        {p.message && (
+                          <p className="text-xs text-slate-300 mt-1">{p.message}</p>
+                        )}
+                      </div>
+                      <div className="shrink-0 flex items-center gap-2">
+                        {p.trainerApproved ? (
+                          <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>Autorizado</span>
+                          </span>
+                        ) : isSuperAdmin ? (
+                          <button
+                            type="button"
+                            onClick={() => handleAuthorizeTrainer(p.id)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>Autorizar como Formador</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-amber-300">Pendente (Super Admin)</span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+
+          {/* Paid Course Enrollments Review */}
+          <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#24242f] flex items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-indigo-400" />
+                <span>{isEn ? 'Paid Course Enrollments' : 'Inscrições em Cursos Pagos'}</span>
+              </h2>
+              <span className="text-[11px] text-slate-400 font-mono">
+                {(overview.courseEnrollments || []).length}
+              </span>
+            </div>
+            <div className="divide-y divide-[#20202b]">
+              {(overview.courseEnrollments || []).length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  {isEn ? 'No course enrollments yet.' : 'Sem inscrições registadas em cursos pagos.'}
+                </div>
+              ) : (
+                (overview.courseEnrollments || []).map((enr) => (
+                  <div
+                    key={enr.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        {enr.courseTitle}
+                      </div>
+                      <div className="text-xs text-slate-300">
+                        {enr.userName} ({enr.userEmail}) · {enr.province}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-400">
+                        Fatura {enr.invoiceNumber} · {formatKZ(enr.amountKz)} ·{' '}
+                        {enr.paymentMethod === 'express'
+                          ? 'Express'
+                          : enr.paymentMethod === 'iban_atlantico'
+                            ? 'IBAN Atlântico'
+                            : 'IBAN BAI'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {enr.status === 'approved' ? (
+                        <span className="text-xs font-semibold text-emerald-400">Aprovado</span>
+                      ) : enr.status === 'rejected' ? (
+                        <span className="text-xs font-semibold text-rose-400">Recusado</span>
+                      ) : isSuperAdmin ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewEnrollment(enr.id, 'approved')}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Aprovar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewEnrollment(enr.id, 'rejected')}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-xs font-semibold cursor-pointer"
+                          >
+                            Recusar
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-xs text-amber-300">Pendente</span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Paid Courses Governance (Super Admin ONLY delete) */}
+          <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#24242f] flex items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-emerald-400" />
+                <span>{isEn ? 'Paid Courses Governance' : 'Governação de Cursos Pagos'}</span>
+              </h2>
+              <span className="text-[11px] text-slate-400 font-mono">
+                {(overview.paidCourses || []).length}
+              </span>
+            </div>
+            <div className="divide-y divide-[#20202b]">
+              {(overview.paidCourses || []).length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  {isEn ? 'No paid courses created yet.' : 'Nenhum curso pago criado até ao momento.'}
+                </div>
+              ) : (
+                (overview.paidCourses || []).map((course) => (
+                  <div key={course.id} className="p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-white truncate">{course.title}</div>
+                        <div className="text-xs text-slate-400">
+                          Formador: {course.trainerName} ({course.trainerEmail}) ·{' '}
+                          <span className="font-mono text-emerald-400">{formatKZ(course.priceKz)}</span>
+                        </div>
+                      </div>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourse(course.id)}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-xs font-semibold flex items-center gap-1 self-start sm:self-auto cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar Curso</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                      <div className="p-3 rounded-xl bg-[#0e0e14] border border-[#20202b] space-y-2">
+                        <div className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                          <Video className="w-3.5 h-3.5 text-indigo-400" />
+                          <span>Vídeos ({course.videos.length})</span>
+                        </div>
+                        {course.videos.length === 0 ? (
+                          <div className="text-[11px] text-slate-500">Sem vídeos.</div>
+                        ) : (
+                          course.videos.map((v) => (
+                            <div
+                              key={v.id}
+                              className="flex items-center justify-between gap-2 text-xs text-slate-200"
+                            >
+                              <span className="truncate">{v.title}</span>
+                              {isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCourseVideo(course.id, v.id)}
+                                  className="p-1 text-slate-400 hover:text-rose-400 shrink-0 cursor-pointer"
+                                  title="Apagar Vídeo"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#0e0e14] border border-[#20202b] space-y-2">
+                        <div className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Exercícios ({course.exercises.length})</span>
+                        </div>
+                        {course.exercises.length === 0 ? (
+                          <div className="text-[11px] text-slate-500">Sem exercícios.</div>
+                        ) : (
+                          course.exercises.map((ex) => (
+                            <div
+                              key={ex.id}
+                              className="flex items-center justify-between gap-2 text-xs text-slate-200"
+                            >
+                              <span className="truncate">{ex.title}</span>
+                              {isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCourseExercise(course.id, ex.id)}
+                                  className="p-1 text-slate-400 hover:text-rose-400 shrink-0 cursor-pointer"
+                                  title="Apagar Exercício"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 5: Super Admin Exclusive (Roles & Maintenance Mode) */}
+      {section === 'super' && isSuperAdmin && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Maintenance Mode Toggle */}
+          <div className="p-6 rounded-2xl bg-[#14141c] border border-[#262632] space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-amber-400" />
+                  <span>Modo de Manutenção</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Quando ativo, apenas administradores conseguem entrar na plataforma.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingMaint}
+                onClick={() => handleToggleMaintenance(!overview.maintenance.enabled)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors shrink-0 ${
+                  overview.maintenance.enabled
+                    ? 'bg-amber-500 text-black hover:bg-amber-400'
+                    : 'bg-[#20202c] text-slate-200 hover:bg-amber-600/30'
+                }`}
+              >
+                {overview.maintenance.enabled ? 'ATIVO · Desativar' : 'INATIVO · Ativar'}
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <textarea
+                rows={2}
+                value={maintMsgPt}
+                onChange={(e) => setMaintMsgPt(e.target.value)}
+                placeholder="Mensagem de manutenção em Português..."
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+              />
+              <textarea
+                rows={2}
+                value={maintMsgEn}
+                onChange={(e) => setMaintMsgEn(e.target.value)}
+                placeholder="Maintenance message in English..."
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+              />
+              <button
+                type="button"
+                disabled={savingMaint}
+                onClick={() => handleToggleMaintenance(overview.maintenance.enabled)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Guardar Mensagem
+              </button>
+            </div>
+          </div>
+
+          {/* Admin & Super Admin Role Assignment */}
+          <div className="p-6 rounded-2xl bg-[#14141c] border border-[#262632] space-y-4">
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-emerald-400" />
+              <span>Gestão de Administradores</span>
+            </h2>
+            <form onSubmit={handleAddRole} className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                value={roleEmail}
+                onChange={(e) => setRoleEmail(e.target.value)}
+                placeholder="email@exemplo.com"
+                required
+                className="flex-1 min-w-[180px] bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+              />
+              <select
+                value={roleLevel}
+                onChange={(e) => setRoleLevel(e.target.value as 'admin' | 'super_admin' | 'formador')}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+              >
+                <option value="admin">Admin</option>
+                <option value="formador">Formador (Cursos Pagos)</option>
+                <option value="super_admin">Super Admin</option>
+              </select>
+              <button
+                type="submit"
+                disabled={savingRole}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Atribuir
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              {overview.admins.map((adm) => (
+                <div
+                  key={adm.email}
+                  className="p-3 rounded-xl bg-[#0e0e14] border border-[#22222e] flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-white truncate">{adm.email}</div>
+                    <div className="text-[11px] font-semibold text-emerald-400">
+                      {adm.role === 'super_admin'
+                        ? 'Super Admin'
+                        : adm.role === 'formador'
+                          ? 'Formador'
+                          : 'Admin'}
+                    </div>
+                  </div>
+                  {adm.email !== SUPER_ADMIN_EMAIL && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRole(adm.email)}
+                      className="text-slate-400 hover:text-rose-400 p-1 cursor-pointer"
+                      title="Revogar permissão"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Product Modal */}
+      {editingProd && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          onClick={() => setEditingProd(null)}
+        >
+          <form
+            onSubmit={handleSaveEditProduct}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain bg-[#16161c] border border-[#2d2d39] rounded-2xl p-4 sm:p-6 space-y-4 shadow-2xl my-auto"
+          >
+            <div className="sticky -top-4 sm:-top-6 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-4 sm:pt-6 pb-3 bg-[#16161c]/95 backdrop-blur-sm border-b border-[#2d2d39]/80 flex items-center justify-between">
+              <h3 className="text-base font-bold text-white truncate">Editar: {editingProd.namePt}</h3>
+              <button
+                type="button"
+                onClick={() => setEditingProd(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Referência / Código (SKU)</label>
+                <input
+                  type="text"
+                  value={editSkuRef}
+                  onChange={(e) => setEditSkuRef(e.target.value)}
+                  placeholder="AT-..."
+                  className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Nome do Produto</label>
+                <input
+                  type="text"
+                  value={editNamePt}
+                  onChange={(e) => setEditNamePt(e.target.value)}
+                  className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className={`grid gap-3 ${isSuperAdmin ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Preço (AOA)</label>
+                <input
+                  type="number"
+                  value={editPrice}
+                  onChange={(e) => setEditPrice(e.target.value)}
+                  className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Quantidade em Stock</label>
+                <input
+                  type="number"
+                  value={editStock}
+                  onChange={(e) => setEditStock(e.target.value)}
+                  min={0}
+                  className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                />
+              </div>
+              {isSuperAdmin && (
+                <div>
+                  <label className="block text-[11px] text-emerald-300 mb-1">
+                    Comissão Afiliado (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    step="0.5"
+                    value={editCommPct}
+                    onChange={(e) => setEditCommPct(e.target.value)}
+                    placeholder="Padrão cat."
+                    className="w-full bg-[#0d0d13] border border-emerald-500/40 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Foto (URL ou upload)</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={editImage}
+                  onChange={(e) => setEditImage(e.target.value)}
+                  className="flex-1 bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  ref={editProdFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      setEditImage(await readCompressedImage(f));
+                    } catch {}
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => editProdFileRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 text-xs font-semibold cursor-pointer"
+                >
+                  Carregar
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Especificações (separadas por vírgula)</label>
+              <input
+                type="text"
+                value={editSpecs}
+                onChange={(e) => setEditSpecs(e.target.value)}
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none"
+              />
+            </div>
+
+            {/* Editable Component References / Values (10k, 100k, etc.) */}
+            <div className="p-3.5 rounded-xl bg-[#0d0d13] border border-[#262632] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold text-slate-200">
+                  Referências / Valores disponíveis (ex: 10k, 100k)
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditVariants((prev) => [...prev, { label: '', priceKz: '' }])
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Adicionar</span>
+                </button>
+              </div>
+              {editVariants.length === 0 ? (
+                <p className="text-[11px] text-slate-500">
+                  Sem valores adicionados (o produto usa o preço base único).
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-0.5">
+                  {editVariants.map((v, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)_auto] items-center gap-2 min-w-0"
+                    >
+                      <input
+                        type="text"
+                        value={v.label}
+                        onChange={(e) =>
+                          setEditVariants((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, label: e.target.value } : row
+                            )
+                          )
+                        }
+                        placeholder="Ref. (ex: 10k)"
+                        className="w-full min-w-0 bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-2 text-xs text-white font-mono outline-none focus:border-indigo-400"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={v.priceKz}
+                        onChange={(e) =>
+                          setEditVariants((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, priceKz: e.target.value } : row
+                            )
+                          )
+                        }
+                        placeholder="Preço AOA"
+                        className="w-full min-w-0 bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-2 text-xs text-white font-mono outline-none focus:border-indigo-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditVariants((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="w-9 h-9 shrink-0 rounded-lg bg-[#14141c] border border-[#2d2d39] hover:border-rose-500/50 text-slate-400 hover:text-rose-400 flex items-center justify-center cursor-pointer"
+                        title="Remover valor"
+                        aria-label="Remover valor"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Descrição</label>
+              <textarea
+                rows={3}
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-4 text-xs text-slate-300">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editInStock}
+                  onChange={(e) => setEditInStock(e.target.checked)}
+                />
+                <span>Disponível para compra</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editHidden}
+                  onChange={(e) => setEditHidden(e.target.checked)}
+                />
+                <span className="inline-flex items-center gap-1">
+                  {editHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  Ocultar na loja
+                </span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#262632]">
+              {!editingProd.isCustom && editingProd.hidden ? (
+                <button
+                  type="button"
+                  onClick={() => handleRestoreProduct(editingProd.id)}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Restaurar na Loja</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteProduct(editingProd.id)}
+                  className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {editingProd.isCustom ? (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Apagar da Loja</span>
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Apagar / Ocultar</span>
+                    </>
+                  )}
+                </button>
+              )}
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setEditingProd(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditProd}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {savingEditProd && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Guardar Alterações</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SECTION: Payments & Delivery Settings (Super Admin ONLY) */}
+      {section === 'payments' && isSuperAdmin && (
+        <form onSubmit={handleSavePaymentDeliverySettings} className="space-y-6">
+          {/* Bank Coordinates Card */}
+          <div className="p-6 rounded-2xl bg-[#14141c] border border-[#262632] space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-emerald-400" />
+                  <span>Coordenadas Bancárias & Multicaixa Express</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  As alterações refletem de imediato nas próximas faturas PDF geradas na loja e cursos pagos.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPayDelivery}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+              >
+                {savingPayDelivery && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Guardar Tudo</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {(['express', 'iban_atlantico', 'iban_bai'] as const).map((methodKey) => {
+                const entry = bankForm[methodKey];
+                return (
+                  <div
+                    key={methodKey}
+                    className="p-4 rounded-xl bg-[#0e0e14] border border-[#262632] space-y-3"
+                  >
+                    <div className="text-xs font-bold text-emerald-300">
+                      {methodKey === 'express'
+                        ? 'Multicaixa Express'
+                        : methodKey === 'iban_atlantico'
+                          ? 'Banco Atlântico (IBAN)'
+                          : 'BAI (IBAN)'}
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        {entry.numberLabel}
+                      </label>
+                      <input
+                        type="text"
+                        value={entry.numberValue}
+                        onChange={(e) =>
+                          setBankForm((prev) => ({
+                            ...prev,
+                            [methodKey]: { ...prev[methodKey], numberValue: e.target.value },
+                          }))
+                        }
+                        required
+                        className="w-full bg-[#14141c] border border-[#2d2d39] rounded-lg px-3 py-2 text-xs text-white font-mono outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Titular</label>
+                      <input
+                        type="text"
+                        value={entry.holder}
+                        onChange={(e) =>
+                          setBankForm((prev) => ({
+                            ...prev,
+                            [methodKey]: { ...prev[methodKey], holder: e.target.value },
+                          }))
+                        }
+                        required
+                        className="w-full bg-[#14141c] border border-[#2d2d39] rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Province Shipping Rates, Cities & Pickup Points */}
+          <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
+            <div className="p-5 border-b border-[#24242f] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-indigo-400" />
+                  <span>Preços de Entrega & Cidades por Província ({provincesForm.length})</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Defina 0 AOA para entrega gratuita. Os valores são usados no carrinho, pontos de entrega e faturas.
+                </p>
+              </div>
+              <input
+                type="text"
+                value={provinceFilter}
+                onChange={(e) => setProvinceFilter(e.target.value)}
+                placeholder="Filtrar província ou cidade..."
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-1.5 text-xs text-white outline-none min-w-[200px]"
+              />
+            </div>
+
+            <div className="overflow-x-auto custom-scrollbar max-h-[540px] overflow-y-auto">
+              <table className="w-full text-left text-xs min-w-[780px]">
+                <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f] sticky top-0 z-10">
+                  <tr>
+                    <th className="px-4 py-2.5">Província</th>
+                    <th className="px-4 py-2.5">Cidade / Hub</th>
+                    <th className="px-4 py-2.5">Ponto de Entrega / Referência</th>
+                    <th className="px-4 py-2.5">Prazo</th>
+                    <th className="px-4 py-2.5 text-right w-32">Preço (AOA)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#20202b]">
+                  {provincesForm
+                    .map((prov, realIdx) => ({ prov, realIdx }))
+                    .filter(({ prov }) => {
+                      const q = provinceFilter.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        prov.province.toLowerCase().includes(q) ||
+                        prov.hubCity.toLowerCase().includes(q)
+                      );
+                    })
+                    .map(({ prov, realIdx }) => (
+                      <tr key={prov.province} className="hover:bg-[#191923]">
+                        <td className="px-4 py-2.5 font-semibold text-white whitespace-nowrap">
+                          {prov.province}
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={prov.hubCity}
+                            onChange={(e) =>
+                              setProvincesForm((prev) =>
+                                prev.map((row, idx) =>
+                                  idx === realIdx ? { ...row, hubCity: e.target.value } : row
+                                )
+                              )
+                            }
+                            className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-indigo-400"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={prov.pickupSpotPt}
+                            onChange={(e) =>
+                              setProvincesForm((prev) =>
+                                prev.map((row, idx) =>
+                                  idx === realIdx
+                                    ? { ...row, pickupSpotPt: e.target.value }
+                                    : row
+                                )
+                              )
+                            }
+                            className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-indigo-400"
+                          />
+                        </td>
+                        <td className="px-3 py-2 w-36">
+                          <input
+                            type="text"
+                            value={prov.deliveryEtaPt}
+                            onChange={(e) =>
+                              setProvincesForm((prev) =>
+                                prev.map((row, idx) =>
+                                  idx === realIdx
+                                    ? { ...row, deliveryEtaPt: e.target.value }
+                                    : row
+                                )
+                              )
+                            }
+                            className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-indigo-400"
+                          />
+                        </td>
+                        <td className="px-3 py-2 text-right w-32">
+                          <input
+                            type="number"
+                            min={0}
+                            step={100}
+                            value={prov.shippingKz}
+                            onChange={(e) =>
+                              setProvincesForm((prev) =>
+                                prev.map((row, idx) =>
+                                  idx === realIdx
+                                    ? {
+                                        ...row,
+                                        shippingKz: Math.max(0, Number(e.target.value) || 0),
+                                      }
+                                    : row
+                                )
+                              )
+                            }
+                            className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-mono text-right outline-none focus:border-emerald-500"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* Order & Customer Details Modal */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedOrder(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-[#16161c] border border-[#2d2d39] rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto custom-scrollbar"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-mono text-emerald-400 font-semibold">
+                  Encomenda {selectedOrder.id}
+                </div>
+                <h3 className="text-lg font-bold text-white mt-0.5">
+                  {selectedOrder.customerName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#0e0e14] border border-[#262632] rounded-xl p-4">
+              <div>
+                <div className="text-slate-400">E-mail</div>
+                <div className="text-white font-mono break-all mt-0.5">
+                  {selectedOrder.customerEmail || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">Telemóvel</div>
+                <div className="text-white font-mono mt-0.5">
+                  {selectedOrder.phone || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">Província</div>
+                <div className="text-white mt-0.5">{selectedOrder.province || '—'}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">Pagamento</div>
+                <div className="text-white mt-0.5">{selectedOrder.paymentMethod || '—'}</div>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-slate-400">Endereço / Ponto de Entrega</div>
+                <div className="text-slate-200 mt-0.5">
+                  {selectedOrder.address || '—'}
+                  {selectedOrder.pickupPointLabel ? ` (${selectedOrder.pickupPointLabel})` : ''}
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-slate-400">Data</div>
+                <div className="text-slate-300 font-mono mt-0.5">
+                  {selectedOrder.createdAt
+                    ? new Date(selectedOrder.createdAt).toLocaleString('pt-PT')
+                    : '—'}
+                </div>
+              </div>
+            </div>
+
+            {Array.isArray(selectedOrder.items) && selectedOrder.items.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-slate-300">Artigos da Encomenda</div>
+                <div className="divide-y divide-[#24242f] border border-[#262632] rounded-xl overflow-hidden bg-[#0e0e14]">
+                  {selectedOrder.items.map((it: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-white font-medium truncate">{it.name}</div>
+                        {it.variantLabel && (
+                          <div className="text-[11px] font-mono text-indigo-300">
+                            {it.variantLabel}
+                          </div>
+                        )}
+                      </div>
+                      <div className="font-mono tabular-nums text-emerald-300 shrink-0">
+                        {it.quantity}× {formatKZ(it.unitPriceKz)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1 text-xs font-mono tabular-nums pt-2 border-t border-[#262632]">
+              <div className="flex justify-between text-slate-400">
+                <span>Subtotal</span>
+                <span>{formatKZ(selectedOrder.subtotalKz ?? selectedOrder.totalKz)}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Transporte ({selectedOrder.province})</span>
+                <span>
+                  {Number(selectedOrder.shippingKz) === 0
+                    ? 'GRÁTIS'
+                    : formatKZ(selectedOrder.shippingKz || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between text-sm font-bold text-emerald-400 pt-1">
+                <span>Total</span>
+                <span>{formatKZ(selectedOrder.totalKz)}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => handleDownloadOrderInvoice(selectedOrder.id)}
+                disabled={downloadingInvoiceId === selectedOrder.id}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {downloadingInvoiceId === selectedOrder.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" />
+                )}
+                <span>Descarregar Fatura PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="px-4 py-2 rounded-xl bg-[#22222c] hover:bg-[#2a2a36] text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

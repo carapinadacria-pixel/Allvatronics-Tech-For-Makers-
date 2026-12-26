@@ -1,0 +1,467 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { LogOut, ShieldCheck, X } from 'lucide-react';
+import { AppLanguage } from '../store';
+import { AdminRole } from '../lib/communityTypes';
+import { HERO_MAKER_KIT_PREVIEW } from '../data/storeCatalog';
+import { PortalTab } from './StoreWelcomeTab';
+
+export interface CurtainMenuItem {
+  id: PortalTab | 'prototyping';
+  labelPt: string;
+  labelEn: string;
+  subtitlePt: string;
+  subtitleEn: string;
+  previewImg: string;
+}
+
+const BASE_CURTAIN_ITEMS: CurtainMenuItem[] = [
+  {
+    id: 'welcome',
+    labelPt: 'Início',
+    labelEn: 'Home',
+    subtitlePt: 'Apresentação, citações & novidades',
+    subtitleEn: 'Overview, quotes & highlights',
+    previewImg: '/assets/aistudio/IMG_8017_c360fe63.jpeg',
+  },
+  {
+    id: 'about',
+    labelPt: 'Sobre',
+    labelEn: 'About',
+    subtitlePt: 'A nossa equipa, serviços & visão',
+    subtitleEn: 'Our team, services & vision',
+    previewImg: '/assets/aistudio/IMG_3700_3d4e0e37.jpeg',
+  },
+  {
+    id: 'store',
+    labelPt: 'Loja',
+    labelEn: 'Store',
+    subtitlePt: 'Componentes electrónicos, kits & sensores',
+    subtitleEn: 'Electronic components, kits & sensors',
+    previewImg: HERO_MAKER_KIT_PREVIEW,
+  },
+  {
+    id: 'feeds_chat',
+    labelPt: 'Feeds & Chat',
+    labelEn: 'Feeds & Chat',
+    subtitlePt: 'Divulgações oficiais & grupos técnicos ao vivo',
+    subtitleEn: 'Official posts & live technical groups',
+    previewImg: '/assets/aistudio/IMG_8017_c360fe63.jpeg',
+  },
+  {
+    id: 'courses',
+    labelPt: 'Cursos',
+    labelEn: 'Courses',
+    subtitlePt: 'Cursos grátis com quizzes & cursos pagos com formador',
+    subtitleEn: 'Free courses with quizzes & paid trainer courses',
+    previewImg: HERO_MAKER_KIT_PREVIEW,
+  },
+  {
+    id: 'prototyping',
+    labelPt: 'Prototipagem',
+    labelEn: 'Prototyping',
+    subtitlePt: 'Hub de Estudo, PCB 2D/3D & AllvaCreator',
+    subtitleEn: 'Study Hub, 2D/3D PCB & AllvaCreator',
+    previewImg: '/assets/aistudio/IMG_3700_3d4e0e37.jpeg',
+  },
+  {
+    id: 'help_partners',
+    labelPt: 'Ajuda & Parcerias',
+    labelEn: 'Help & Partners',
+    subtitlePt: 'Assistente IA, afiliados & entregas nacionais',
+    subtitleEn: 'AI Assistant, affiliates & delivery hubs',
+    previewImg: HERO_MAKER_KIT_PREVIEW,
+  },
+];
+
+const AFFILIATE_SALES_ITEM: CurtainMenuItem = {
+  id: 'affiliate_sales',
+  labelPt: 'Vendas Afiliado',
+  labelEn: 'Affiliate Sales',
+  subtitlePt: 'Registar vendas, descontar stock & gerar PDF',
+  subtitleEn: 'Register sales, deduct stock & generate PDF',
+  previewImg: HERO_MAKER_KIT_PREVIEW,
+};
+
+const ADMIN_ITEM: CurtainMenuItem = {
+  id: 'admin',
+  labelPt: 'Admin',
+  labelEn: 'Admin',
+  subtitlePt: 'Painel de gestão, segurança & base de dados',
+  subtitleEn: 'Management, security & live database console',
+  previewImg: '/assets/aistudio/IMG_8017_c360fe63.jpeg',
+};
+
+export function CurtainMenu({
+  isOpen,
+  onClose,
+  activeTab,
+  language,
+  userRole,
+  isAffiliate = false,
+  isGuest = false,
+  onChangeLanguage,
+  onNavigate,
+  onSignOut,
+  onRequireAuth,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  activeTab: PortalTab;
+  language: AppLanguage;
+  userRole: AdminRole;
+  isAffiliate?: boolean;
+  isGuest?: boolean;
+  onChangeLanguage: (lang: AppLanguage) => void;
+  onNavigate: (id: PortalTab | 'prototyping') => void;
+  onSignOut: () => void;
+  onRequireAuth?: () => void;
+}) {
+  const isEn = language === 'en';
+  const isAdmin = !isGuest && (userRole === 'admin' || userRole === 'super_admin');
+  const filteredBase = isGuest
+    ? BASE_CURTAIN_ITEMS.filter((item) => item.id !== 'feeds_chat' && item.id !== 'prototyping')
+    : BASE_CURTAIN_ITEMS;
+  const baseWithAffiliate = !isGuest && isAffiliate
+    ? [...filteredBase, AFFILIATE_SALES_ITEM]
+    : filteredBase;
+  const items = isAdmin ? [...baseWithAffiliate, ADMIN_ITEM] : baseWithAffiliate;
+
+  const [hoverIdx, setHoverIdx] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const activeIdx = items.findIndex((item) => item.id === activeTab);
+    setHoverIdx(activeIdx >= 0 ? activeIdx : 0);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, activeTab, isAdmin, isAffiliate, isGuest]);
+
+  const currentItem = items[hoverIdx] || items[0];
+  const padNum = (n: number) => String(n).padStart(2, '0');
+  const carouselItems = [...items, ...items];
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="curtain-menu-overlay"
+          initial={{ y: '-104%' }}
+          animate={{ y: '0%' }}
+          exit={{ y: '-104%' }}
+          transition={{ duration: 0.62, ease: [0.76, 0, 0.24, 1] }}
+          className="fixed inset-0 z-[80] flex flex-col overflow-hidden bg-[#0b0b0f] text-white"
+        >
+          {/* Main Curtain Surface */}
+          <div className="flex-1 flex flex-col max-w-7xl w-full mx-auto px-5 sm:px-10 pt-6 sm:pt-8 pb-4 sm:pb-6 overflow-y-auto scrollbar-hide min-h-0">
+            {/* Curtain Header: Borderless Brand + Close Button */}
+            <div className="flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg overflow-hidden bg-[#0a2f35] shrink-0">
+                  <img
+                    src="/assets/aistudio/IMG_8017_c360fe63.jpeg"
+                    alt="AllvaTronics"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div>
+                  <div
+                    style={{ fontFamily: 'var(--font-display)' }}
+                    className="text-lg font-bold tracking-tight text-white leading-none"
+                  >
+                    AllvaTronics
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Tech For Makers</div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-2.5 text-sm font-semibold text-slate-200 hover:text-white cursor-pointer group"
+              >
+                <span>{isEn ? 'Close' : 'Fechar'}</span>
+                <span className="w-10 h-10 rounded-full bg-white text-[#0b0b0f] flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <X className="w-5 h-5" />
+                </span>
+              </button>
+            </div>
+
+            {/* Center Editorial Split: Links (with compact mobile thumbnail) + Desktop Auto-Scroll Carousel */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center py-4 sm:py-6 my-auto">
+              <nav className="lg:col-span-7 flex flex-col space-y-1.5 sm:space-y-2.5">
+                {items.map((item, idx) => {
+                  const isActive = item.id !== 'prototyping' && activeTab === item.id;
+                  const isHovered = hoverIdx === idx;
+                  const isAdminLink = item.id === 'admin';
+                  return (
+                    <motion.button
+                      key={item.id}
+                      type="button"
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{
+                        delay: 0.1 + idx * 0.04,
+                        duration: 0.42,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      onMouseEnter={() => setHoverIdx(idx)}
+                      onFocus={() => setHoverIdx(idx)}
+                      onClick={() => {
+                        onClose();
+                        onNavigate(item.id);
+                      }}
+                      className="group flex items-center justify-between lg:justify-start gap-3 sm:gap-4 text-left py-1.5 cursor-pointer focus:outline-none min-h-[48px]"
+                    >
+                      <div className="flex items-baseline gap-3 sm:gap-4 min-w-0">
+                        <span
+                          className={`text-xs font-mono tabular-nums transition-colors shrink-0 ${
+                            isHovered || isActive ? 'text-emerald-400' : 'text-slate-600'
+                          }`}
+                        >
+                          {padNum(idx + 1)}
+                        </span>
+                        <span
+                          style={{
+                            fontFamily:
+                              isHovered || isActive
+                                ? '"Playfair Display", Georgia, serif'
+                                : 'var(--font-display)',
+                            fontStyle: isHovered || isActive ? 'italic' : 'normal',
+                          }}
+                          className={`text-2xl sm:text-4xl xl:text-[3.4rem] font-bold tracking-tight leading-[1.08] transition-all duration-300 flex items-center gap-2.5 truncate ${
+                            isAdminLink
+                              ? isHovered || isActive
+                                ? 'text-emerald-300 translate-x-1.5'
+                                : 'text-emerald-400/85 hover:text-emerald-300'
+                              : isHovered || isActive
+                                ? 'text-white translate-x-1.5'
+                                : 'text-slate-400/85 hover:text-white'
+                          }`}
+                        >
+                          {isEn ? item.labelEn : item.labelPt}
+                          {isAdminLink && <ShieldCheck className="w-5 h-5 sm:w-7 sm:h-7 text-emerald-400 shrink-0" />}
+                        </span>
+                      </div>
+
+                      {/* Compact preview photo frame visible on mobile/tablet ONLY */}
+                      <div
+                        className={`lg:hidden relative w-16 h-11 sm:w-20 sm:h-12 rounded-lg overflow-hidden border shrink-0 transition-all ${
+                          isActive
+                            ? 'border-emerald-400/80 shadow-md shadow-emerald-500/20'
+                            : 'border-white/15'
+                        }`}
+                      >
+                        <img
+                          src={item.previewImg}
+                          alt={isEn ? item.labelEn : item.labelPt}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/45 to-transparent" />
+                      </div>
+                    </motion.button>
+                  );
+                })}
+              </nav>
+
+              {/* Right Column (Desktop ONLY): Continuous Smooth Auto-Scrolling Carousel (pauses on hover) */}
+              <div
+                className="hidden lg:flex lg:col-span-5 flex-col items-end h-full max-h-[540px]"
+                onMouseEnter={() => setCarouselPaused(true)}
+                onMouseLeave={() => setCarouselPaused(false)}
+              >
+                <div className="w-full max-w-[390px] flex items-center justify-between mb-2.5 px-1">
+                  <span className="text-[11px] font-medium text-slate-400">
+                    {isEn ? currentItem.labelEn : currentItem.labelPt}
+                  </span>
+                  <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
+                    {padNum(hoverIdx + 1)} / {padNum(items.length)}
+                  </span>
+                </div>
+
+                <div className="relative w-full max-w-[390px] flex-1 overflow-hidden rounded-2xl border border-white/10 bg-[#12121a] shadow-2xl">
+                  <div className="pointer-events-none absolute top-0 inset-x-0 h-12 bg-gradient-to-b from-[#0b0b0f] to-transparent z-10" />
+                  <div className="pointer-events-none absolute bottom-0 inset-x-0 h-14 bg-gradient-to-t from-[#0b0b0f] to-transparent z-10" />
+
+                  <div
+                    className="flex flex-col gap-3 p-3 will-change-transform"
+                    style={{
+                      animation: 'allvaMenuCarousel 26s linear infinite',
+                      animationPlayState: carouselPaused ? 'paused' : 'running',
+                    }}
+                  >
+                    {carouselItems.map((cItem, cIdx) => {
+                      const realIdx = cIdx % items.length;
+                      const isCardActive = hoverIdx === realIdx || (cItem.id !== 'prototyping' && activeTab === cItem.id);
+                      return (
+                        <button
+                          key={`${cItem.id}-${cIdx}`}
+                          type="button"
+                          onMouseEnter={() => setHoverIdx(realIdx)}
+                          onClick={() => {
+                            onClose();
+                            onNavigate(cItem.id);
+                          }}
+                          className={`group relative w-full h-36 rounded-xl overflow-hidden border text-left shrink-0 transition-all cursor-pointer ${
+                            isCardActive
+                              ? 'border-emerald-400/70 shadow-lg shadow-emerald-950/50'
+                              : 'border-white/10 hover:border-white/30'
+                          }`}
+                        >
+                          <img
+                            src={cItem.previewImg}
+                            alt={isEn ? cItem.labelEn : cItem.labelPt}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                          <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-white leading-tight truncate">
+                                {isEn ? cItem.labelEn : cItem.labelPt}
+                              </div>
+                              <p className="text-[11px] text-slate-300 leading-snug truncate mt-0.5">
+                                {isEn ? cItem.subtitleEn : cItem.subtitlePt}
+                              </p>
+                            </div>
+                            <span className="font-mono text-[10px] text-emerald-300 tabular-nums shrink-0">
+                              {padNum(realIdx + 1)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <style>{`
+                  @keyframes allvaMenuCarousel {
+                    0% { transform: translateY(0%); }
+                    100% { transform: translateY(-50%); }
+                  }
+                `}</style>
+              </div>
+            </div>
+
+            {/* Quiet Curtain Footer pinned lower below sections for both users and admins */}
+            <div className="mt-auto pt-10 sm:pt-14 pb-2 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+                <a
+                  href="https://www.facebook.com/profile.php?id=61578456242183"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#1877F2] hover:underline"
+                >
+                  Facebook
+                </a>
+                <a
+                  href="https://www.instagram.com/allvatronics"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#E1306C] hover:underline"
+                >
+                  Instagram
+                </a>
+                <a
+                  href="https://www.linkedin.com/company/allvatronics"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#0A66C2] hover:underline"
+                >
+                  LinkedIn
+                </a>
+                <a
+                  href="https://wa.me/244946644558"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#25D366] hover:underline"
+                >
+                  WhatsApp
+                </a>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {/* PT / EN Switcher (only inside Menu & Account Settings per user choice) */}
+                <div
+                  role="group"
+                  aria-label={isEn ? 'Select language' : 'Selecionar idioma'}
+                  className="inline-flex items-center bg-[#16161f] border border-white/10 rounded-lg p-0.5 gap-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onChangeLanguage('pt')}
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                      language === 'pt'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    PT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLanguage('en')}
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                      language === 'en'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    EN
+                  </button>
+                </div>
+
+                {isGuest ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      if (onRequireAuth) onRequireAuth();
+                      else onSignOut();
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>{isEn ? 'Sign In / Sign Up' : 'Entrar / Cadastrar'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSignOut();
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Sign Out' : 'Terminar Sessão'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Animated Curved Bottom Curtain Edge */}
+          <svg
+            viewBox="0 0 1440 90"
+            preserveAspectRatio="none"
+            className="w-full h-10 sm:h-14 shrink-0 pointer-events-none block"
+            aria-hidden="true"
+          >
+            <motion.path
+              initial={{ d: 'M0,0 Q720,90 1440,0 L1440,0 L0,0 Z' }}
+              animate={{ d: 'M0,0 Q720,16 1440,0 L1440,0 L0,0 Z' }}
+              exit={{ d: 'M0,0 Q720,90 1440,0 L1440,0 L0,0 Z' }}
+              transition={{ duration: 0.65, ease: [0.76, 0, 0.24, 1] }}
+              fill="#0b0b0f"
+            />
+          </svg>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

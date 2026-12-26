@@ -1,0 +1,1101 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Flag,
+  Hash,
+  Heart,
+  Loader2,
+  MessageSquare,
+  Send,
+  ShieldAlert,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AppLanguage } from '../store';
+import {
+  AdminRole,
+  ChatGroup,
+  ChatMessage,
+  CommunityFeedPost,
+  GroupMemberPresence,
+  PublicUserProfile,
+} from '../lib/communityTypes';
+import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
+
+interface ReportDraft {
+  targetType: 'chat_message' | 'feed_comment' | 'user' | 'feed_post';
+  targetId: string;
+  groupId?: string;
+  reportedUserId: string;
+  reportedEmail?: string;
+  reportedName: string;
+  excerpt: string;
+}
+
+export function FeedsAndChatTab({
+  language,
+  userRole,
+  displayName,
+  photoDataUrl,
+  feeds,
+  chatGroups,
+  onlineMembers,
+  activeGroupId,
+  messagesByGroup,
+  onSelectGroup,
+  onMessagesLoaded,
+  onNotify,
+}: {
+  language: AppLanguage;
+  userRole: AdminRole;
+  displayName: string;
+  photoDataUrl?: string;
+  feeds: CommunityFeedPost[];
+  chatGroups: ChatGroup[];
+  onlineMembers: GroupMemberPresence[];
+  activeGroupId: string;
+  messagesByGroup: Record<string, ChatMessage[]>;
+  onSelectGroup: (groupId: string) => void;
+  onMessagesLoaded: (groupId: string, messages: ChatMessage[]) => void;
+  onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
+}) {
+  const isEn = language === 'en';
+  const isAdmin = userRole === 'admin' || userRole === 'super_admin';
+  const me = getCurrentUserIdentity();
+
+  const [subTab, setSubTab] = useState<'feeds' | 'chat'>('feeds');
+  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [commentSendingId, setCommentSendingId] = useState<string | null>(null);
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
+
+  const [chatInput, setChatInput] = useState('');
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [showMembersMobile, setShowMembersMobile] = useState(false);
+  const [showGroupsMobile, setShowGroupsMobile] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Report modal state
+  const [reportDraft, setReportDraft] = useState<ReportDraft | null>(null);
+  const [reportReason, setReportReason] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
+
+  // Public profile modal state (STRICTLY name, photo, and bio only)
+  const [publicProfile, setPublicProfile] = useState<PublicUserProfile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+
+  const openPublicProfile = async (
+    targetUserId: string,
+    fallbackName: string,
+    fallbackPhoto?: string
+  ) => {
+    setPublicProfile({
+      userId: targetUserId,
+      displayName: fallbackName || 'Maker',
+      bio: '',
+      photoDataUrl: fallbackPhoto || '',
+    });
+    setLoadingProfile(true);
+    try {
+      const res = await fetch(
+        `/api/users/public-profile?userId=${encodeURIComponent(targetUserId)}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.profile) {
+          setPublicProfile({
+            userId: data.profile.userId,
+            displayName: data.profile.displayName || fallbackName || 'Maker',
+            bio: data.profile.bio || '',
+            photoDataUrl: data.profile.photoDataUrl || fallbackPhoto || '',
+          });
+        }
+      }
+    } catch {
+      // Keep fallback name & photo gracefully
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
+
+  const activeGroup = useMemo(
+    () => chatGroups.find((g) => g.id === activeGroupId) || chatGroups[0],
+    [chatGroups, activeGroupId]
+  );
+
+  const activeMessages = useMemo(
+    () => messagesByGroup[activeGroup?.id || 'geral'] || [],
+    [messagesByGroup, activeGroup]
+  );
+
+  const groupMembers = useMemo(
+    () => onlineMembers.filter((m) => m.activeGroupId === (activeGroup?.id || 'geral')),
+    [onlineMembers, activeGroup]
+  );
+
+  // Fetch messages when activeGroup changes while inside chat view
+  useEffect(() => {
+    if (subTab !== 'chat' || !activeGroup?.id) return;
+    let active = true;
+    setLoadingMsgs(true);
+    fetch(`/api/community/messages/${encodeURIComponent(activeGroup.id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (Array.isArray(data.messages)) {
+          onMessagesLoaded(activeGroup.id, data.messages);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingMsgs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [subTab, activeGroup?.id]);
+
+  // Auto-scroll chat feed when new messages arrive
+  useEffect(() => {
+    if (subTab === 'chat') {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeMessages.length, subTab]);
+
+  const handleLikeFeed = async (feedId: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/community/feeds/${encodeURIComponent(feedId)}/like`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId: me.userId }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      onNotify(isEn ? 'Could not update like.' : 'Erro ao atualizar like.', 'error');
+    }
+  };
+
+  const handleCommentFeed = async (feedId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    const text = (commentInputs[feedId] || '').trim();
+    if (!text || commentSendingId) return;
+    setCommentSendingId(feedId);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/community/feeds/${encodeURIComponent(feedId)}/comment`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          userId: me.userId,
+          authorName: displayName || me.displayName,
+          photoDataUrl: photoDataUrl || me.photoDataUrl,
+          text,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Erro ao comentar.');
+      setCommentInputs((prev) => ({ ...prev, [feedId]: '' }));
+      setExpandedComments((prev) => ({ ...prev, [feedId]: true }));
+      if (data.flagged) {
+        onNotify(
+          isEn
+            ? 'Inappropriate words were masked with *** and reported to Admins.'
+            : 'Palavras impróprias foram substituídas por *** e a moderação foi alertada.',
+          'info'
+        );
+      }
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to post comment.' : 'Falha ao publicar comentário.'), 'error');
+    } finally {
+      setCommentSendingId(null);
+    }
+  };
+
+  const handleDeleteFeed = async (feedId: string) => {
+    if (!isAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/feeds/${encodeURIComponent(feedId)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (!res.ok) throw new Error();
+      onNotify(isEn ? 'Post deleted.' : 'Publicação removida.', 'info');
+    } catch {
+      onNotify(isEn ? 'Could not delete post.' : 'Falha ao remover publicação.', 'error');
+    }
+  };
+
+  const handleSendChatMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = chatInput.trim();
+    if (!text || sendingMsg || !activeGroup?.id) return;
+    setSendingMsg(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/community/messages', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          groupId: activeGroup.id,
+          userId: me.userId,
+          authorName: displayName || me.displayName,
+          photoDataUrl: photoDataUrl || me.photoDataUrl,
+          text,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Erro ao enviar mensagem.');
+      setChatInput('');
+      if (data.flagged) {
+        onNotify(
+          isEn
+            ? 'Profanity detected: words replaced with *** and Admins notified.'
+            : 'Proteção anti-obsceno: termos substituídos por *** e alerta enviado ao Admin.',
+          'info'
+        );
+      }
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.'), 'error');
+    } finally {
+      setSendingMsg(false);
+    }
+  };
+
+  const handleDeleteMessage = async (groupId: string, msgId: string) => {
+    if (!isAdmin) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/admin/messages/${encodeURIComponent(groupId)}/${encodeURIComponent(msgId)}`,
+        { method: 'DELETE', headers }
+      );
+      if (!res.ok) throw new Error();
+      onNotify(isEn ? 'Message removed.' : 'Mensagem apagada.', 'info');
+    } catch {
+      onNotify(isEn ? 'Failed to delete message.' : 'Falha ao apagar mensagem.', 'error');
+    }
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportDraft || submittingReport) return;
+    setSubmittingReport(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/community/report', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...reportDraft,
+          reporterUserId: me.userId,
+          reporterName: displayName || me.displayName,
+          reason: reportReason.trim() || (isEn ? 'Inappropriate content' : 'Conteúdo inadequado'),
+        }),
+      });
+      if (!res.ok) throw new Error();
+      setReportDraft(null);
+      setReportReason('');
+      onNotify(
+        isEn
+          ? 'Report submitted to AllvaTronics moderation.'
+          : 'Denúncia enviada para a equipa de moderação.',
+        'success'
+      );
+    } catch {
+      onNotify(isEn ? 'Failed to submit report.' : 'Falha ao enviar denúncia.', 'error');
+    } finally {
+      setSubmittingReport(false);
+    }
+  };
+
+  const formatTime = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleTimeString(isEn ? 'en-US' : 'pt-PT', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  return (
+    <div className="space-y-6 pb-16">
+      {/* Header + Sub-switcher */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#2d2d33] pb-5">
+        <div>
+          <h1
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-2xl sm:text-3xl font-bold text-white"
+          >
+            {isEn ? 'Feeds & Technical Chat' : 'Feeds & Chat Técnico'}
+          </h1>
+        </div>
+
+        <div className="inline-flex bg-[#16161a] border border-[#2d2d33] rounded-xl p-1 gap-1 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => setSubTab('feeds')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              subTab === 'feeds'
+                ? 'bg-gradient-to-r from-emerald-600 to-indigo-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Heart className="w-3.5 h-3.5" />
+            <span>{isEn ? 'AllvaTronics Feeds' : 'Feeds AllvaTronics'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('chat')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              subTab === 'chat'
+                ? 'bg-gradient-to-r from-emerald-600 to-indigo-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Public & Groups Chat' : 'Chat Público & Grupos'}</span>
+            <span className="font-mono text-[10px] bg-black/25 px-1.5 py-0.5 rounded">
+              {onlineMembers.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* VIEW 1: Instagram-style Official Feeds */}
+      {subTab === 'feeds' && (
+        <div className="max-w-2xl mx-auto space-y-6">
+          {feeds.length === 0 ? (
+            <div className="rounded-2xl bg-[#16161a] border border-[#2d2d33] p-12 text-center text-sm text-slate-400">
+              {isEn
+                ? 'No official posts published yet.'
+                : 'Ainda não existem publicações oficiais no feed.'}
+            </div>
+          ) : (
+            feeds.map((post) => {
+              const isLiked = post.likes.includes(me.userId);
+              const commentsOpen = expandedComments[post.id] || post.comments.length <= 3;
+              const visibleComments = commentsOpen ? post.comments : post.comments.slice(-2);
+
+              return (
+                <article
+                  key={post.id}
+                  className="rounded-2xl bg-[#16161a] border border-[#2d2d33] overflow-hidden"
+                >
+                  {/* IG Header */}
+                  <div className="px-4 py-3 flex items-center justify-between border-b border-[#24242c]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={post.authorPhoto || '/assets/aistudio/IMG_8017_c360fe63.jpeg'}
+                        alt={post.authorName}
+                        className="w-9 h-9 rounded-full object-cover shrink-0 bg-[#0a2f35]"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-white truncate">
+                          {post.authorName}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {post.category} · {new Date(post.createdAt).toLocaleDateString(isEn ? 'en-US' : 'pt-PT')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportDraft({
+                            targetType: 'feed_post',
+                            targetId: post.id,
+                            reportedUserId: post.authorEmail,
+                            reportedEmail: post.authorEmail,
+                            reportedName: post.authorName,
+                            excerpt: post.title,
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-amber-400 cursor-pointer"
+                        title={isEn ? 'Report post' : 'Denunciar publicação'}
+                      >
+                        <Flag className="w-4 h-4" />
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFeed(post.id)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
+                          title={isEn ? 'Delete post' : 'Apagar publicação'}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* IG Media (Video and/or Image) */}
+                  <div className="bg-[#0c0c10] w-full overflow-hidden">
+                    {post.videoUrl ? (
+                      <div className="w-full bg-black">
+                        {(() => {
+                          try {
+                            const u = new URL(post.videoUrl, window.location.origin);
+                            let ytId = '';
+                            if (u.hostname.includes('youtu.be')) {
+                              ytId = u.pathname.replace(/^\//, '').split('/')[0];
+                            } else if (u.hostname.includes('youtube.com')) {
+                              ytId = u.searchParams.get('v') || (u.pathname.startsWith('/embed/') ? u.pathname.split('/')[2] : '');
+                            }
+                            if (ytId) {
+                              return (
+                                <div className="aspect-video w-full">
+                                  <iframe
+                                    src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}`}
+                                    title={post.title}
+                                    allowFullScreen
+                                    className="w-full h-full border-0"
+                                  />
+                                </div>
+                              );
+                            }
+                          } catch {}
+                          return (
+                            <video
+                              src={post.videoUrl}
+                              controls
+                              playsInline
+                              className="w-full max-h-[480px] bg-black"
+                            />
+                          );
+                        })()}
+                      </div>
+                    ) : null}
+                    {post.imageUrl && (
+                      <div className="aspect-[4/3] max-h-[460px] w-full overflow-hidden">
+                        <img
+                          src={post.imageUrl}
+                          alt={post.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
+                    {!post.videoUrl && !post.imageUrl && (
+                      <div className="aspect-[4/3] max-h-[460px] w-full overflow-hidden">
+                        <img
+                          src="/assets/aistudio/IMG_8017_c360fe63.jpeg"
+                          alt={post.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* IG Actions & Caption */}
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center gap-4">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 1.25 }}
+                        onClick={() => handleLikeFeed(post.id)}
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold cursor-pointer"
+                      >
+                        <Heart
+                          className={`w-5 h-5 transition-colors ${
+                            isLiked ? 'fill-rose-500 text-rose-500' : 'text-slate-300 hover:text-rose-400'
+                          }`}
+                        />
+                        <span className="font-mono tabular-nums text-xs text-slate-200">
+                          {post.likes.length}
+                        </span>
+                      </motion.button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                        }
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        <MessageSquare className="w-5 h-5" />
+                        <span className="font-mono tabular-nums">{post.comments.length}</span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <h2 className="text-base font-bold text-white">{post.title}</h2>
+                      <p className="mt-1 text-sm text-slate-300 leading-relaxed whitespace-pre-line">
+                        {post.caption}
+                      </p>
+                    </div>
+
+                    {/* Comments Thread */}
+                    <div className="pt-3 border-t border-[#24242c] space-y-2.5">
+                      {!commentsOpen && post.comments.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedComments((prev) => ({ ...prev, [post.id]: true }))
+                          }
+                          className="text-xs text-slate-400 hover:text-emerald-400 cursor-pointer"
+                        >
+                          {isEn
+                            ? `View all ${post.comments.length} comments`
+                            : `Ver todos os ${post.comments.length} comentários`}
+                        </button>
+                      )}
+
+                      {visibleComments.map((cmt) => (
+                        <div
+                          key={cmt.id}
+                          className="flex items-start justify-between gap-2 text-xs bg-[#0f0f13] border border-[#22222c] rounded-xl p-2.5"
+                        >
+                          <div className="flex items-start gap-2 min-w-0">
+                            {cmt.photoDataUrl ? (
+                              <img
+                                src={cmt.photoDataUrl}
+                                alt={cmt.authorName}
+                                className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
+                              />
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-emerald-600/20 text-emerald-300 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                                {cmt.authorName.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <span className="font-semibold text-white mr-1.5">
+                                {cmt.authorName}
+                              </span>
+                              <span className="text-slate-300 break-words">{cmt.text}</span>
+                              {cmt.flagged && (
+                                <span className="block text-[10px] text-amber-400 mt-0.5">
+                                  {isEn
+                                    ? 'Filtered by anti-obscenity shield'
+                                    : 'Filtrado pela segurança anti-obsceno'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReportDraft({
+                                targetType: 'feed_comment',
+                                targetId: cmt.id,
+                                reportedUserId: cmt.userId,
+                                reportedEmail: cmt.email,
+                                reportedName: cmt.authorName,
+                                excerpt: cmt.text,
+                              })
+                            }
+                            className="p-1 text-slate-500 hover:text-amber-400 shrink-0 cursor-pointer"
+                            title={isEn ? 'Report comment' : 'Denunciar comentário'}
+                          >
+                            <Flag className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+
+                      <form
+                        onSubmit={(e) => handleCommentFeed(post.id, e)}
+                        className="flex items-center gap-2 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={commentInputs[post.id] || ''}
+                          onChange={(e) =>
+                            setCommentInputs((prev) => ({ ...prev, [post.id]: e.target.value }))
+                          }
+                          placeholder={isEn ? 'Add a comment...' : 'Adicionar comentário...'}
+                          className="flex-1 bg-[#0f0f13] border border-[#2d2d36] focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={commentSendingId === post.id || !(commentInputs[post.id] || '').trim()}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          {commentSendingId === post.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* VIEW 2: Real-Time Public General & Technical Groups Chat */}
+      {subTab === 'chat' && (
+        <div className="rounded-2xl bg-[#14141b] border border-[#2d2d36] overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[580px] max-h-[75dvh]">
+          {/* Mobile Bar for Groups & Members */}
+          <div className="lg:hidden flex items-center justify-between gap-2 px-4 py-2.5 bg-[#191922] border-b border-[#2a2a36]">
+            <button
+              type="button"
+              onClick={() => {
+                setShowGroupsMobile((v) => !v);
+                setShowMembersMobile(false);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#0f0f14] border border-[#2d2d39] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+            >
+              <Hash className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{activeGroup ? (isEn ? activeGroup.nameEn : activeGroup.namePt) : 'Geral'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowMembersMobile((v) => !v);
+                setShowGroupsMobile(false);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#0f0f14] border border-[#2d2d39] text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="font-mono">{groupMembers.length}</span>
+            </button>
+          </div>
+
+          {/* Left Column: Technical & Scientific Groups */}
+          <aside
+            className={`${
+              showGroupsMobile ? 'block' : 'hidden'
+            } lg:block lg:col-span-3 border-b lg:border-b-0 lg:border-r border-[#262632] bg-[#101016] overflow-y-auto custom-scrollbar max-h-[60dvh] lg:max-h-full`}
+          >
+            <div className="p-3.5 border-b border-[#24242f] text-xs font-bold text-slate-300 flex items-center justify-between">
+              <span>{isEn ? 'Technical Areas' : 'Áreas & Grupos Técnicos'}</span>
+              <span className="font-mono text-[11px] text-emerald-400">{chatGroups.length}</span>
+            </div>
+            <div className="p-2 space-y-1">
+              {chatGroups.map((g) => {
+                const isSelected = activeGroup?.id === g.id;
+                const membersCount = onlineMembers.filter((m) => m.activeGroupId === g.id).length;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectGroup(g.id);
+                      setShowGroupsMobile(false);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-500/15 border border-emerald-500/40 text-white'
+                        : 'border border-transparent hover:bg-[#191923] text-slate-300'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold truncate">
+                        <Hash className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="truncate">{isEn ? g.nameEn : g.namePt}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                        {g.category}
+                      </div>
+                    </div>
+                    {membersCount > 0 && (
+                      <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 shrink-0">
+                        {membersCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+
+          {/* Center Column: Real-Time Message Stream */}
+          <section className="lg:col-span-6 flex flex-col min-h-[420px] max-h-[75dvh] bg-[#0f0f14]">
+            <div className="px-4 py-3 border-b border-[#262632] bg-[#15151d] flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-white truncate">
+                  <Hash className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{activeGroup ? (isEn ? activeGroup.nameEn : activeGroup.namePt) : 'Geral'}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {activeGroup ? (isEn ? activeGroup.descriptionEn : activeGroup.descriptionPt) : ''}
+                </p>
+              </div>
+              <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg shrink-0">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Anti-obscenity active' : 'Proteção anti-obsceno'}</span>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
+              {loadingMsgs && activeMessages.length === 0 ? (
+                <div className="flex items-center justify-center py-12 text-xs text-slate-400 gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                  <span>{isEn ? 'Loading messages...' : 'A carregar mensagens...'}</span>
+                </div>
+              ) : activeMessages.length === 0 ? (
+                <div className="text-center py-12 text-xs text-slate-500">
+                  {isEn
+                    ? 'No messages yet in this technical group. Start the discussion!'
+                    : 'Ainda sem mensagens neste grupo técnico. Comece a conversa!'}
+                </div>
+              ) : (
+                activeMessages.map((m) => {
+                  const isMine = m.userId === me.userId;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex items-start gap-2.5 group ${isMine ? 'flex-row-reverse' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openPublicProfile(m.userId, m.authorName, m.photoDataUrl)
+                        }
+                        className="shrink-0 mt-0.5 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        title={isEn ? 'View public profile' : 'Ver perfil público'}
+                      >
+                        {m.photoDataUrl ? (
+                          <img
+                            src={m.photoDataUrl}
+                            alt={m.authorName}
+                            className="w-7 h-7 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-indigo-500/20 text-indigo-200 text-xs font-bold flex items-center justify-center">
+                            {m.authorName.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                      </button>
+
+                      <div className={`max-w-[78%] space-y-1 ${isMine ? 'items-end flex flex-col' : ''}`}>
+                        <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openPublicProfile(m.userId, m.authorName, m.photoDataUrl)
+                            }
+                            className="font-semibold text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
+                          >
+                            {m.authorName}
+                          </button>
+                          <span className="font-mono tabular-nums">{formatTime(m.createdAt)}</span>
+                          <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                            {!isMine && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReportDraft({
+                                    targetType: 'chat_message',
+                                    targetId: m.id,
+                                    groupId: m.groupId,
+                                    reportedUserId: m.userId,
+                                    reportedEmail: m.email,
+                                    reportedName: m.authorName,
+                                    excerpt: m.text,
+                                  })
+                                }
+                                className="text-slate-500 hover:text-amber-400 cursor-pointer"
+                                title={isEn ? 'Report message' : 'Denunciar mensagem'}
+                              >
+                                <Flag className="w-3 h-3" />
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(m.groupId, m.id)}
+                                className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                                title={isEn ? 'Delete message' : 'Apagar mensagem'}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div
+                          className={`rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed break-words ${
+                            isMine
+                              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white'
+                              : 'bg-[#191922] border border-[#2a2a36] text-slate-200'
+                          }`}
+                        >
+                          {m.text}
+                          {m.censored && (
+                            <span className="mt-1 flex items-center gap-1 text-[10px] text-amber-300 font-medium">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              {isEn
+                                ? 'Filtered (***) & reported to Admin'
+                                : 'Filtrado (***) e alertado ao Admin'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            <form
+              onSubmit={handleSendChatMessage}
+              className="p-3 border-t border-[#262632] bg-[#15151d] flex items-center gap-2 shrink-0"
+            >
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                maxLength={1200}
+                placeholder={
+                  isEn
+                    ? `Message #${activeGroup?.nameEn || 'General'}...`
+                    : `Escrever em #${activeGroup?.namePt || 'Geral'}...`
+                }
+                className="flex-1 bg-[#0b0b10] border border-[#2d2d39] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sendingMsg || !chatInput.trim()}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                {sendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+            </form>
+          </section>
+
+          {/* Right Column: Live Active Members Present in Group */}
+          <aside
+            className={`${
+              showMembersMobile ? 'block' : 'hidden'
+            } lg:block lg:col-span-3 border-t lg:border-t-0 lg:border-l border-[#262632] bg-[#101016] overflow-y-auto custom-scrollbar max-h-[50dvh] lg:max-h-full`}
+          >
+            <div className="p-3.5 border-b border-[#24242f] flex items-center justify-between text-xs font-bold text-slate-300">
+              <span>{isEn ? 'Members Present' : 'Membros no Grupo'}</span>
+              <span className="font-mono tabular-nums text-emerald-400">{groupMembers.length}</span>
+            </div>
+
+            <div className="p-2.5 space-y-1.5">
+              {groupMembers.length === 0 ? (
+                <p className="text-[11px] text-slate-500 p-2">
+                  {isEn
+                    ? 'You are connected via live channel.'
+                    : 'A aguardar presença em tempo real...'}
+                </p>
+              ) : (
+                groupMembers.map((member) => (
+                  <div
+                    key={member.userId}
+                    className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#16161e] border border-[#24242f]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPublicProfile(member.userId, member.displayName, member.photoDataUrl)
+                      }
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group/mem"
+                      title={isEn ? 'View public profile' : 'Ver perfil público'}
+                    >
+                      <div className="relative shrink-0">
+                        {member.photoDataUrl ? (
+                          <img
+                            src={member.photoDataUrl}
+                            alt={member.displayName}
+                            className="w-7 h-7 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-emerald-600/20 text-emerald-300 text-xs font-bold flex items-center justify-center">
+                            {member.displayName.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 border border-[#16161e] absolute -bottom-0.5 -right-0.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white group-hover/mem:text-emerald-300 truncate transition-colors">
+                          {member.displayName}
+                        </div>
+                        <div className="text-[10px] text-emerald-400 font-medium">
+                          Online
+                        </div>
+                      </div>
+                    </button>
+
+                    {member.userId !== me.userId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportDraft({
+                            targetType: 'user',
+                            targetId: member.userId,
+                            groupId: activeGroup?.id,
+                            reportedUserId: member.userId,
+                            reportedEmail: member.email,
+                            reportedName: member.displayName,
+                            excerpt: `Membro no grupo #${activeGroup?.namePt || 'Geral'}`,
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-amber-400 cursor-pointer shrink-0"
+                        title={isEn ? 'Report member' : 'Denunciar membro'}
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+
+              <div className="pt-3 mt-2 border-t border-[#24242f] px-2 text-[11px] text-slate-500">
+                {isEn
+                  ? `${onlineMembers.length} total online across AllvaTronics`
+                  : `${onlineMembers.length} membro(s) online no portal`}
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Clean Report Modal */}
+      <AnimatePresence>
+        {reportDraft && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setReportDraft(null)}
+          >
+            <motion.form
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              onSubmit={handleSubmitReport}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#16161c] border border-[#2d2d39] rounded-2xl p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-amber-400 text-sm font-bold">
+                  <Flag className="w-4 h-4" />
+                  <span>{isEn ? 'Report to Moderation' : 'Denunciar à Moderação'}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReportDraft(null)}
+                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#0e0e13] border border-[#24242f] text-xs space-y-1">
+                <div className="font-semibold text-white">{reportDraft.reportedName}</div>
+                <div className="text-slate-400 line-clamp-2">{reportDraft.excerpt}</div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  {isEn ? 'Reason for report *' : 'Motivo da denúncia *'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  placeholder={
+                    isEn
+                      ? 'Describe inappropriate behavior, spam, or offensive language...'
+                      : 'Descreva linguagem ofensiva, spam, abuso ou violação das regras...'
+                  }
+                  required
+                  className="w-full bg-[#0e0e13] border border-[#2d2d39] focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportDraft(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {isEn ? 'Cancel' : 'Cancelar'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingReport}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {submittingReport && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isEn ? 'Send Report' : 'Enviar Denúncia'}</span>
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Strict Public Profile Modal (ONLY photo, name, and bio) */}
+      <AnimatePresence>
+        {publicProfile && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[76] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPublicProfile(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-[#16161c] border border-[#2d2d39] rounded-2xl p-6 space-y-4 shadow-2xl text-center relative"
+            >
+              <button
+                type="button"
+                onClick={() => setPublicProfile(null)}
+                className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#24242f] cursor-pointer"
+                aria-label={isEn ? 'Close' : 'Fechar'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="mx-auto w-24 h-24 rounded-full overflow-hidden bg-[#0e0e14] border-2 border-emerald-500/40 flex items-center justify-center">
+                {publicProfile.photoDataUrl ? (
+                  <img
+                    src={publicProfile.photoDataUrl}
+                    alt={publicProfile.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-3xl font-bold text-emerald-300">
+                    {(publicProfile.displayName || 'M').slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <h3 className="text-lg font-bold text-white break-words">
+                  {publicProfile.displayName}
+                </h3>
+                {loadingProfile ? (
+                  <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400 py-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                    <span>{isEn ? 'Loading bio...' : 'A carregar biografia...'}</span>
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                    {publicProfile.bio
+                      ? publicProfile.bio
+                      : isEn
+                        ? 'This member has not added a bio yet.'
+                        : 'Este membro ainda não adicionou uma biografia.'}
+                  </p>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

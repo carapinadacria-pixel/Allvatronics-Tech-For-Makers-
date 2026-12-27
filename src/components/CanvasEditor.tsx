@@ -36,6 +36,7 @@ import {
   ArduinoUnoSymbol,
   ESP32Symbol,
   ESP32CamSymbol,
+  XIAOESP32SenseSymbol,
   RaspberryPiSymbol,
   ServoMotorSymbol,
   ATtiny85Symbol,
@@ -100,7 +101,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { pinMap, getComponentPins, pcbPinMap, getPcbComponentPins } from "../lib/pinmap";
 import { stepMcuSimulation, stopAllMcus } from "../lib/mcuRunner";
-import { calculatePinOffsetsForProtoboard } from "../lib/protoboard_snap";
+import { calculatePinOffsetsForProtoboard, snapPointToProtoboardHole } from "../lib/protoboard_snap";
 import { simulateDC } from "../lib/simulator";
 import { TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { CanvasViewer3D } from "./CanvasViewer3D";
@@ -1027,6 +1028,7 @@ export function CanvasEditor() {
           arduino_uno: "UNO",
           esp32: "ESP",
           esp32_cam: "CAM",
+          xiao_esp32_sense: "XIAO",
           raspberry_pi: "RPI",
           buzzer: "BZ",
           relay: "K",
@@ -1064,7 +1066,7 @@ export function CanvasEditor() {
         else if (tool === "opamp") defValue = "LM741";
         else if (tool === "lamp") defValue = "220V";
         else if (["arduino_uno", "attiny85", "raspberry_pi"].includes(tool)) defValue = "5V";
-        else if (["esp32", "esp32s3", "esp32_cam", "stm32_bluepill", "esp8266"].includes(tool)) defValue = "3.3V";
+        else if (["esp32", "esp32s3", "esp32_cam", "xiao_esp32_sense", "stm32_bluepill", "esp8266"].includes(tool)) defValue = "3.3V";
 
         const newComp: any = {
           type: "component",
@@ -1860,24 +1862,51 @@ export function CanvasEditor() {
                   draggingWire && draggingWire.id === el.id
                     ? draggingWire.points
                     : rawPts;
-                const points = activePts.map((p) => [p.x, p.y]).flat();
+                const snapStart =
+                  activePts.length >= 2
+                    ? snapPointToProtoboardHole(activePts[0], elements, 14)
+                    : { point: activePts[0], onProtoboard: false };
+                const snapEnd =
+                  activePts.length >= 2
+                    ? snapPointToProtoboardHole(activePts[activePts.length - 1], elements, 14)
+                    : { point: activePts[activePts.length - 1], onProtoboard: false };
+                const isJumper =
+                  mode === "schematic" && (snapStart.onProtoboard || snapEnd.onProtoboard);
+                const renderPts = activePts.map((p, idx) => {
+                  if (idx === 0 && snapStart.onProtoboard) return snapStart.point;
+                  if (idx === activePts.length - 1 && snapEnd.onProtoboard) return snapEnd.point;
+                  return p;
+                });
+                const points = renderPts.map((p) => [p.x, p.y]).flat();
                 const wireHitWidth = Math.max(18, 22 / Math.max(zoom, 0.25));
                 const handleRadius = Math.max(5, 7 / Math.max(zoom, 0.25));
+                const wireStroke = isSelected
+                  ? "#4ade80"
+                  : mode === "schematic"
+                    ? ((el as any).color || "#008400")
+                    : "#22c55e";
+                const baseWidth = (el as any).width || 2;
 
                 return (
                   <Group key={el.id}>
+                    {isJumper && (
+                      <Line
+                        points={points}
+                        stroke="rgba(15, 23, 42, 0.55)"
+                        strokeWidth={isSelected ? baseWidth + 4.5 : baseWidth + 3.2}
+                        lineCap="round"
+                        lineJoin="round"
+                        tension={0.28}
+                        listening={false}
+                      />
+                    )}
                     <Line
                       points={points}
-                      stroke={
-                        isSelected
-                          ? "#4ade80"
-                          : mode === "schematic"
-                            ? ((el as any).color || "#008400")
-                            : "#22c55e"
-                      }
-                      strokeWidth={isSelected ? ((el as any).width || 2) + 1 : ((el as any).width || 2)}
+                      stroke={wireStroke}
+                      strokeWidth={isSelected ? baseWidth + 1.4 : isJumper ? baseWidth + 1.2 : baseWidth}
                       lineCap="round"
                       lineJoin="round"
+                      tension={isJumper ? 0.28 : 0}
                       hitStrokeWidth={wireHitWidth}
                       onPointerDown={(e) => {
                         if (tool === "select") {
@@ -1904,6 +1933,17 @@ export function CanvasEditor() {
                         }
                       }}
                     />
+                    {isJumper && renderPts.length >= 2 && (
+                      <>
+                        {/* Dupont Jumper Plug Boots & Metallic Pins Seated on Exact Holes/Pins */}
+                        {[renderPts[0], renderPts[renderPts.length - 1]].map((endPt, endIdx) => (
+                          <Group key={`jboot_${el.id}_${endIdx}`} x={endPt.x} y={endPt.y} listening={false}>
+                            <Rect x={-3.6} y={-3.6} width={7.2} height={7.2} cornerRadius={1.4} fill="#0f172a" stroke={wireStroke} strokeWidth={1.1} />
+                            <Circle x={0} y={0} radius={1.6} fill="#e2e8f0" stroke="#475569" strokeWidth={0.5} />
+                          </Group>
+                        ))}
+                      </>
+                    )}
                     {isSelected &&
                       tool === "select" &&
                       Array.from({ length: Math.max(0, activePts.length - 1) }).map((_, i) => {
@@ -2281,6 +2321,9 @@ export function CanvasEditor() {
                     break;
                   case "esp32_cam":
                     SymbolView = ESP32CamSymbol;
+                    break;
+                  case "xiao_esp32_sense":
+                    SymbolView = XIAOESP32SenseSymbol;
                     break;
                   case "raspberry_pi":
                     SymbolView = RaspberryPiSymbol;
@@ -2814,6 +2857,7 @@ export function CanvasEditor() {
                           case "arduino_uno":
                           case "esp32":
                           case "esp32_cam":
+                          case "xiao_esp32_sense":
                           case "raspberry_pi":
                           case "attiny85":
                           case "stm32_bluepill":

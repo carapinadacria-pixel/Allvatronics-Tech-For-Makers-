@@ -125,7 +125,8 @@ export function StorePortal({
   const [affiliates, setAffiliates] = useState<AffiliateSubmission[]>([]);
 
   // RBAC, Maintenance, Editable Catalog, Feeds & Live Chat State
-  const [userRole, setUserRole] = useState<AdminRole>('user');
+  const isBootSuperAdmin = (auth?.currentUser?.email || '').trim().toLowerCase() === 'weyaalberto27@gmail.com';
+  const [userRole, setUserRole] = useState<AdminRole>(isBootSuperAdmin ? 'super_admin' : 'user');
   const [maintenance, setMaintenance] = useState<MaintenanceState>({
     enabled: false,
     messagePt: 'A plataforma está em manutenção programada. Voltamos em breve.',
@@ -359,8 +360,12 @@ export function StorePortal({
           } else if (msg.type === 'admin:alert' && msg.report) {
             showToast(
               msg.report.type === 'anti_obscenity'
-                ? 'Alerta de segurança: termo censurado (***) no chat.'
-                : `Nova denúncia: ${msg.report.reportedName}`,
+                ? isEn
+                  ? 'Security alert: censored term (***) detected in chat.'
+                  : 'Alerta de segurança: termo censurado (***) no chat.'
+                : isEn
+                  ? `New report: ${msg.report.reportedName}`
+                  : `Nova denúncia: ${msg.report.reportedName}`,
               'info'
             );
           } else if (msg.type === 'admin:affiliate_sale' && msg.sale) {
@@ -371,6 +376,25 @@ export function StorePortal({
               'info'
             );
             loadCommunityInit();
+          } else if (msg.type === 'support:updated' || msg.type === 'support:settings') {
+            window.dispatchEvent(new CustomEvent('allva:support-updated', { detail: msg }));
+            if (msg.type === 'support:updated') {
+              if (msg.senderRole === 'admin' && msg.userId === me.userId) {
+                showToast(
+                  isEn
+                    ? 'Support: an administrator replied to your message.'
+                    : 'Suporte: um administrador respondeu à sua mensagem.',
+                  'info'
+                );
+              } else if (msg.senderRole === 'user' && msg.userId !== me.userId) {
+                showToast(
+                  isEn
+                    ? `New support message from ${msg.userName || 'a user'}.`
+                    : `Nova mensagem de suporte de ${msg.userName || 'um utilizador'}.`,
+                  'info'
+                );
+              }
+            }
           }
         } catch {}
       };
@@ -646,10 +670,13 @@ export function StorePortal({
     displayName: string;
     bio: string;
     photoDataUrl?: string;
+    phoneNumber?: string;
+    phoneVisible?: boolean;
   }) => {
+    const headers = await getAuthHeaders();
     const res = await fetch('/api/store/profile', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ userId: userKey, ...next }),
     });
     const data = await res.json().catch(() => ({}));

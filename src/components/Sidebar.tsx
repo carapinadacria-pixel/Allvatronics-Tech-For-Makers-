@@ -155,6 +155,7 @@ export function Sidebar() {
     { type: "esp32", icon: Cpu, label: "ESP32" },
     { type: "esp32s3", icon: Cpu, label: "ESP32-S3" },
     { type: "esp32_cam", icon: Cpu, label: "ESP32-CAM" },
+    { type: "xiao_esp32_sense", icon: Cpu, label: "XIAO ESP32 Sense" },
     { type: "raspberry_pi", icon: Cpu, label: "Raspberry Pi" },
     { type: "attiny85", icon: Cpu, label: "ATtiny85" },
     { type: "stm32_bluepill", icon: Cpu, label: "STM32 BluePill" },

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bot, Send, X, Sparkles, Copy, Check, MessageSquarePlus, Trash2, Paperclip, Camera, Loader2 } from 'lucide-react';
+import { Bot, Send, X, Sparkles, Copy, Check, MessageSquarePlus, Trash2, Paperclip, Camera, Loader2, ChevronDown } from 'lucide-react';
 import { useEditor } from '../store';
 import Markdown from 'react-markdown';
 import { CircuitPhotoConverterModal } from './CircuitPhotoConverterModal';
@@ -70,6 +70,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
   const [converterInitialImage, setConverterInitialImage] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
   const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const getInitialMessage = () => {
@@ -137,7 +138,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
     <div className={`flex flex-col ${inline ? "h-full w-full" : "h-[40vh] md:h-full bg-[#16161a] border-t md:border-t-0 md:border-r border-[#2d2d33] w-full md:w-80 shrink-0 shadow-2xl relative z-40 rounded-t-xl md:rounded-none"}`}>
       <div className="flex items-center justify-between px-4 py-3 border-b border-[#2d2d33] bg-[#121215] rounded-t-xl md:rounded-none gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-teal-400 shrink-0" />
+          <Bot className="w-4 h-4 text-teal-400 shrink-0" />
           <h3 className="text-sm font-bold tracking-wide text-teal-400 truncate">
             {onAddParts ? "Allva AI" : (language === 'en' ? "AI Assistant" : "Assistente IA")}
           </h3>
@@ -269,24 +270,211 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
 
       <div className="p-3 bg-[#121215] border-t border-[#2d2d33]">
         {onAddParts && (
-          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-1">
-            {[
-              { label: "🏎️ Supercarro Completo", prompt: "Cria um super carro esportivo completo com faróis bi-LED, para-brisa, teto, janelas, interior com bancos esportivos, rodas cromadas com pinças de freio, aerofólio e escapamento." },
-              { label: "🛸 Drone Tático 4K", prompt: "Projeta um drone quadricóptero tático completo com gimbal estabilizado, câmera 4K, 4 motores brushless, hélices, trem de pouso e bateria LiPo." },
-              { label: "👓 Smart Glasses", prompt: "Projeta óculos inteligentes smart glasses completos com armação frontal de titânio, lentes polarizadas, visor HUD holográfico, microcâmera e hastes ergonômicas com curvatura contínua atrás das orelhas." },
-              { label: "🤖 Braço Robótico", prompt: "Projeta um braço robótico industrial articulado completo com base giratória de aço, servomotores cilíndricos, antebraço treliçado e garra dupla." },
-              { label: "🎮 Console Gamer", prompt: "Projeta um console portátil gamer completo com tela OLED widescreen, analógicos, botões e saídas de ar." },
-              { label: "⌚ Smartwatch Luxo", prompt: "Projeta um smartwatch de luxo completo com caixa em aço escovado, coroa lateral, tela AMOLED curva e sensor cardíaco." },
-            ].map((sug, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setInputValue(sug.prompt)}
-                className="whitespace-nowrap px-2.5 py-1 text-[10px] font-medium bg-[#1e1e24] hover:bg-teal-500/20 text-gray-300 hover:text-teal-300 border border-[#33333d] hover:border-teal-500/40 rounded-md transition-all shrink-0 active:scale-95"
-              >
-                {sug.label}
-              </button>
-            ))}
+          <div className="mb-2">
+            <button
+              type="button"
+              onClick={() => setShowSuggestions((prev) => !prev)}
+              className="w-full flex items-center justify-between px-1.5 py-1 rounded-md hover:bg-[#1e1e26] transition-colors group cursor-pointer"
+              aria-expanded={showSuggestions}
+              title={
+                showSuggestions
+                  ? (language === 'en' ? 'Hide project suggestions' : 'Ocultar sugestões de projectos')
+                  : (language === 'en' ? 'Show project suggestions' : 'Mostrar sugestões de projectos')
+              }
+            >
+              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-400 flex items-center gap-1.5">
+                <Sparkles className="w-3 h-3 text-teal-400" />
+                {language === 'en' ? 'Suggestions & Quick Parts' : 'Sugestões & Peças Prontas'}
+              </span>
+              <span className="flex items-center gap-1 text-[9px] text-gray-400 group-hover:text-teal-300 transition-colors">
+                <span>{showSuggestions ? (language === 'en' ? 'Hide' : 'Ocultar') : (language === 'en' ? 'Show' : 'Mostrar')}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-teal-400 transition-transform duration-300 ease-out ${
+                    showSuggestions ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
+              </span>
+            </button>
+            <div
+              className={`grid transition-all duration-300 ease-out ${
+                showSuggestions ? 'grid-rows-[1fr] opacity-100 mt-1.5' : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden space-y-1.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-1">
+              {[
+                {
+                  label: language === 'en' ? '🏎️ Car Chassis' : '🏎️ Chassi de Carro',
+                  part: {
+                    id: `kit_car_body_${Date.now()}`,
+                    name: language === 'en' ? 'Sports Car Chassis Kit' : 'Chassi Aerodinâmico (Carro)',
+                    category: 'Veículo',
+                    color: 'text-rose-400',
+                    hexColor: '#dc2626',
+                    metalness: 0.72,
+                    roughness: 0.22,
+                    clearcoat: 0.9,
+                    shapeType: 'custom',
+                    cost: 12000,
+                    pins: [],
+                    defaultLogic: '// Car chassis',
+                    transform: { position: [0, 3.5, 0], scale: [1, 1, 1] },
+                    subShapes: [
+                      { type: 'subd_box', args: [18, 3.2, 42], position: [0, 0, 0], color: '#dc2626', metalness: 0.72, roughness: 0.22, bevelRadius: 0.25 },
+                      { type: 'curved_glass', args: [13.5, 3.2, 16], position: [0, 2.8, -1], color: '#0f172a', metalness: 0.2, roughness: 0.08, opacity: 0.45, archHeight: 0.35 },
+                      { type: 'box', args: [19, 0.5, 4.2], position: [0, 2.8, -19.5], color: '#111827', metalness: 0.5, roughness: 0.3 },
+                      { type: 'cylinder', args: [3.4, 3.4, 2.6, 20], position: [-9.2, -1.6, 12.5], rotation: [0, 0, Math.PI / 2], color: '#18181b', roughness: 0.88 },
+                      { type: 'cylinder', args: [3.4, 3.4, 2.6, 20], position: [9.2, -1.6, 12.5], rotation: [0, 0, Math.PI / 2], color: '#18181b', roughness: 0.88 },
+                      { type: 'cylinder', args: [3.4, 3.4, 2.6, 20], position: [-9.2, -1.6, -12.5], rotation: [0, 0, Math.PI / 2], color: '#18181b', roughness: 0.88 },
+                      { type: 'cylinder', args: [3.4, 3.4, 2.6, 20], position: [9.2, -1.6, -12.5], rotation: [0, 0, Math.PI / 2], color: '#18181b', roughness: 0.88 },
+                    ],
+                  },
+                },
+                {
+                  label: language === 'en' ? '🛸 Drone Rotor Arm' : '🛸 Braço & Hélice Drone',
+                  part: {
+                    id: `kit_drone_arm_${Date.now()}`,
+                    name: language === 'en' ? 'Drone Brushless Arm' : 'Braço Brushless (Drone)',
+                    category: 'Aero',
+                    color: 'text-cyan-400',
+                    hexColor: '#1e293b',
+                    metalness: 0.6,
+                    roughness: 0.35,
+                    shapeType: 'custom',
+                    cost: 4500,
+                    pins: ['PWM', 'VCC', 'GND'],
+                    defaultLogic: '// ESC PWM output',
+                    transform: { position: [0, 4, 0], scale: [1, 1, 1] },
+                    subShapes: [
+                      { type: 'cylinder', args: [0.85, 0.95, 16, 14], position: [0, 0, 0], rotation: [0, 0, Math.PI / 2], color: '#1e293b', metalness: 0.45, roughness: 0.42 },
+                      { type: 'cylinder', args: [2.2, 2.4, 2.8, 18], position: [8.5, 1.0, 0], color: '#0f172a', metalness: 0.78, roughness: 0.25 },
+                      { type: 'cylinder', args: [1.8, 1.8, 0.6, 16], position: [8.5, 2.6, 0], color: '#f97316', metalness: 0.6, roughness: 0.3 },
+                      { type: 'box', args: [13, 0.25, 1.5], position: [8.5, 2.9, 0], color: '#334155', metalness: 0.3, roughness: 0.4 },
+                    ],
+                  },
+                },
+                {
+                  label: language === 'en' ? '🛞 Wheel + Brake' : '🛞 Roda + Pinça Freio',
+                  part: {
+                    id: `kit_wheel_${Date.now()}`,
+                    name: language === 'en' ? 'Sport Wheel Assembly' : 'Roda Esportiva com Freio',
+                    category: 'Mecânica',
+                    color: 'text-gray-300',
+                    hexColor: '#18181b',
+                    metalness: 0.25,
+                    roughness: 0.85,
+                    shapeType: 'custom',
+                    cost: 2800,
+                    pins: [],
+                    defaultLogic: '// Rotating wheel',
+                    transform: { position: [0, 4, 0], scale: [1, 1, 1] },
+                    subShapes: [
+                      { type: 'cylinder', args: [4.2, 4.2, 2.8, 24], position: [0, 0, 0], rotation: [0, 0, Math.PI / 2], color: '#18181b', roughness: 0.9 },
+                      { type: 'cylinder', args: [2.7, 2.7, 2.95, 20], position: [0, 0, 0], rotation: [0, 0, Math.PI / 2], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+                      { type: 'cylinder', args: [1.8, 1.8, 1.2, 16], position: [0.2, 0, 0], rotation: [0, 0, Math.PI / 2], color: '#64748b', metalness: 0.85, roughness: 0.3 },
+                      { type: 'box', args: [1.0, 2.0, 1.4], position: [0.4, 1.5, 0], color: '#ef4444', metalness: 0.5, roughness: 0.28 },
+                    ],
+                  },
+                },
+                {
+                  label: language === 'en' ? '🛡️ Curved Fender' : '🛡️ Carenagem Curva',
+                  part: {
+                    id: `kit_fender_${Date.now()}`,
+                    name: language === 'en' ? 'Curved Aero Panel' : 'Carenagem Curva Aerodinâmica',
+                    category: 'Estrutura',
+                    color: 'text-teal-300',
+                    hexColor: '#0f766e',
+                    metalness: 0.55,
+                    roughness: 0.28,
+                    shapeType: 'curved_panel',
+                    archHeight: 0.38,
+                    wrapDepth: 0.16,
+                    cost: 1800,
+                    pins: [],
+                    defaultLogic: '// Aero fairing',
+                    transform: { position: [0, 3.5, 0], scale: [12, 2.6, 8] },
+                  },
+                },
+                {
+                  label: language === 'en' ? '🦾 Robot Joint' : '🦾 Junta Robótica',
+                  part: {
+                    id: `kit_joint_${Date.now()}`,
+                    name: language === 'en' ? 'Articulated Servo Joint' : 'Junta Servo Articulada',
+                    category: 'Robótica',
+                    color: 'text-amber-300',
+                    hexColor: '#334155',
+                    metalness: 0.78,
+                    roughness: 0.26,
+                    shapeType: 'custom',
+                    cost: 3900,
+                    pins: ['PWM', 'VCC', 'GND'],
+                    defaultLogic: '// Servo joint',
+                    transform: { position: [0, 4, 0], scale: [1, 1, 1] },
+                    subShapes: [
+                      { type: 'cylinder', args: [3.2, 3.2, 4.4, 22], position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: '#1e293b', metalness: 0.72, roughness: 0.3 },
+                      { type: 'cylinder', args: [2.2, 2.2, 5.2, 18], position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: '#f59e0b', metalness: 0.88, roughness: 0.22 },
+                      { type: 'rounded_box', args: [3.2, 10, 1.4], position: [0, 5.5, 0], color: '#64748b', metalness: 0.82, roughness: 0.25 },
+                    ],
+                  },
+                },
+                {
+                  label: language === 'en' ? '🔋 LiPo Pack' : '🔋 Bateria LiPo',
+                  part: {
+                    id: `kit_lipo_${Date.now()}`,
+                    name: language === 'en' ? '3S LiPo Battery Pack' : 'Bateria LiPo 3S 11.1V',
+                    category: 'Energia',
+                    color: 'text-sky-400',
+                    hexColor: '#0284c7',
+                    metalness: 0.35,
+                    roughness: 0.42,
+                    shapeType: 'rounded_box',
+                    cost: 5200,
+                    pins: ['VCC+', 'GND-'],
+                    defaultLogic: '// 11.1V power source',
+                    transform: { position: [0, 2.2, 0], scale: [11, 3.2, 5.2] },
+                  },
+                },
+              ].map((kit, idx) => (
+                <button
+                  key={`kit_${idx}`}
+                  type="button"
+                  onClick={() =>
+                    onAddParts?.(
+                      [{ ...kit.part, id: `${kit.part.id}_${Math.random().toString(36).slice(2, 6)}` }],
+                      false,
+                      kit.part.name,
+                      true
+                    )
+                  }
+                  className="whitespace-nowrap px-2.5 py-1.5 text-[10px] font-semibold bg-teal-500/10 hover:bg-teal-500/25 text-teal-200 border border-teal-500/35 rounded-lg transition-all shrink-0 active:scale-95 cursor-pointer"
+                  title={language === 'en' ? 'Insert directly into 3D scene' : 'Inserir diretamente na cena 3D'}
+                >
+                  + {kit.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-0.5">
+              {[
+                { label: "🏎️ Supercarro Completo", prompt: "Cria um super carro esportivo completo misturando peças curvas, finas e grossas: carenagens arredondadas, faróis bi-LED, para-brisa curvo translúcido, interior com bancos esportivos, rodas cromadas com pinças de freio, difusor fino e aerofólio." },
+                { label: "🛸 Drone Tático 4K", prompt: "Projeta um drone quadricóptero tático completo com corpo aerodinâmico curvo, braços tubulares finos, gimbal estabilizado, câmera 4K, 4 motores brushless, hélices finas, trem de pouso e bateria LiPo grossa." },
+                { label: "👓 Smart Glasses", prompt: "Projeta óculos inteligentes smart glasses completos com armação frontal fina de titânio, lentes curvas polarizadas, visor HUD holográfico, microcâmera e hastes ergonômicas com curvatura contínua." },
+                { label: "🤖 Braço Robótico", prompt: "Projeta um braço robótico industrial articulado completo com base grossa giratória de aço, servomotores cilíndricos, braços treliçados e curvados, e garra dupla fina." },
+                { label: "🚜 Rover Autónomo", prompt: "Projeta um rover robótico explorador 4x4 com chassi grosso Chanfrado, suspensão tubular curva, 4 rodas todo-terreno, mast de câmera LiDAR cilíndrica e painel solar fino no topo." },
+                { label: "🎮 Console Gamer", prompt: "Projeta um console portátil gamer completo com corpo ergonómico curvo, tela OLED widescreen fina, analógicos, botões chanfrados e saídas de ar." },
+                { label: "⌚ Smartwatch Luxo", prompt: "Projeta um smartwatch de luxo completo com caixa em aço escovado chanfrada, coroa cilíndrica lateral, tela AMOLED curva e bracelete segmentado." },
+              ].map((sug, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setInputValue(sug.prompt)}
+                  className="whitespace-nowrap px-2.5 py-1 text-[10px] font-medium bg-[#1e1e24] hover:bg-teal-500/20 text-gray-300 hover:text-teal-300 border border-[#33333d] hover:border-teal-500/40 rounded-md transition-all shrink-0 active:scale-95 cursor-pointer"
+                >
+                  {sug.label}
+                </button>
+              ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -318,7 +506,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
                   onClick={() => handleConvertPhotoToCircuit(attachedImage, inputValue.trim())}
                   className="w-full py-2 px-3 bg-gradient-to-r from-teal-600 via-emerald-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white rounded text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-teal-500/20 transition active:scale-98"
                 >
-                  <Sparkles className="w-4 h-4 text-teal-200" />
+                  <Bot className="w-4 h-4 text-teal-200" />
                   Desenhar Circuito na Tela (Esquemático & PCB 2D/3D)
                 </button>
               )}
@@ -352,7 +540,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
               <button
                 type="button"
                 className="p-1.5 text-gray-500 hover:text-teal-400 transition-colors rounded-md hover:bg-[#2d2d33]"
-                title="Fotografar circuito com câmera do celular ou anexar foto"
+                title={language === 'en' ? 'Capture circuit photo with camera or attach image' : 'Fotografar circuito com câmera do celular ou anexar foto'}
                 onClick={() => {
                   const input = document.createElement("input");
                   input.type = "file";
@@ -379,7 +567,15 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-              placeholder={onAddParts ? "Peça um design 3D (ex: Carro esportivo, Drone, Óculos)..." : "Pergunte sobre o circuito..."}
+              placeholder={
+                onAddParts
+                  ? language === 'en'
+                    ? 'Request a 3D design (e.g. Sports car, Drone, Glasses)...'
+                    : 'Peça um design 3D (ex: Carro esportivo, Drone, Óculos)...'
+                  : language === 'en'
+                    ? 'Ask about the circuit...'
+                    : 'Pergunte sobre o circuito...'
+              }
               className="flex-1 bg-transparent border-none text-sm text-white px-3 py-1.5 focus:outline-none placeholder-gray-500"
             />
             <button
@@ -392,7 +588,11 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
           </div>
         </div>
         {userMode === 'beginner' && (
-          <p className="text-[9px] text-gray-500 text-center mt-2">Dica: A IA pode sugerir ligações e código para os componentes.</p>
+          <p className="text-[9px] text-gray-500 text-center mt-2">
+            {language === 'en'
+              ? 'Tip: The AI can suggest wiring and code for your components.'
+              : 'Dica: A IA pode sugerir ligações e código para os componentes.'}
+          </p>
         )}
       </div>
 

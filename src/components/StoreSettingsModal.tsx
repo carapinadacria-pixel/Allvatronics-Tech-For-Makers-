@@ -1,22 +1,32 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Bookmark,
+  Bot,
   Camera,
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Languages,
+  LifeBuoy,
   Loader2,
   LogOut,
+  Phone,
+  Send,
+  ShieldCheck,
   ShoppingBag,
   Trash2,
   User,
   X,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { updatePassword } from 'firebase/auth';
 import { auth } from '../firebase';
+import { getAuthHeaders } from '../lib/authClient';
+import { SupportThread } from '../lib/communityTypes';
 import { STORE_PRODUCTS, StoreProduct, formatKZ } from '../data/storeCatalog';
 import { AppLanguage } from '../store';
 
@@ -25,6 +35,9 @@ export interface UserStoreProfile {
   displayName: string;
   bio: string;
   photoDataUrl?: string;
+  phoneNumber?: string;
+  phoneVisible?: boolean;
+  twoFactorEnabled?: boolean;
   updatedAt?: string;
 }
 
@@ -50,7 +63,13 @@ export function StoreSettingsModal({
   savedIds: string[];
   products?: StoreProduct[];
   affiliateCode?: string;
-  onSaveProfile: (next: { displayName: string; bio: string; photoDataUrl?: string }) => Promise<void>;
+  onSaveProfile: (next: {
+    displayName: string;
+    bio: string;
+    photoDataUrl?: string;
+    phoneNumber?: string;
+    phoneVisible?: boolean;
+  }) => Promise<void>;
   onRemoveSaved: (productId: string) => void;
   onAddToCart: (product: StoreProduct, qty: number) => void;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -58,14 +77,119 @@ export function StoreSettingsModal({
   onSignOut?: () => void;
 }) {
   const isEn = language === 'en';
-  const [activeSection, setActiveSection] = useState<'profile' | 'password' | 'saved'>('profile');
+  const [activeSection, setActiveSection] = useState<'profile' | 'security' | 'password' | 'saved' | 'support'>('profile');
   const [displayName, setDisplayName] = useState(
     profile.displayName || auth?.currentUser?.displayName || ''
   );
   const [bio, setBio] = useState(profile.bio || '');
   const [photoDataUrl, setPhotoDataUrl] = useState(profile.photoDataUrl || '');
+  const [phoneNumber, setPhoneNumber] = useState(profile.phoneNumber || '');
+  const [phoneVisible, setPhoneVisible] = useState(Boolean(profile.phoneVisible));
   const [savingProfile, setSavingProfile] = useState(false);
   const [copiedAffCode, setCopiedAffCode] = useState(false);
+
+  // Two-Factor Authentication (TOTP / Google Authenticator)
+  const [twoFaEnabled, setTwoFaEnabled] = useState(Boolean(profile.twoFactorEnabled));
+  const [twoFaRecoveryRemaining, setTwoFaRecoveryRemaining] = useState(0);
+  const [twoFaLoading, setTwoFaLoading] = useState(false);
+  const [twoFaSecret, setTwoFaSecret] = useState('');
+  const [twoFaQrDataUrl, setTwoFaQrDataUrl] = useState('');
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [twoFaRecoveryCodes, setTwoFaRecoveryCodes] = useState<string[]>([]);
+  const [twoFaDisableCode, setTwoFaDisableCode] = useState('');
+  const [twoFaMsg, setTwoFaMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
+
+  // Support / Report Problems Chat state
+  const [supportThread, setSupportThread] = useState<SupportThread | null>(null);
+  const [supportAiEnabled, setSupportAiEnabled] = useState(true);
+  const [supportLoading, setSupportLoading] = useState(false);
+  const [supportSending, setSupportSending] = useState(false);
+  const [supportInput, setSupportInput] = useState('');
+  const supportEndRef = useRef<HTMLDivElement>(null);
+
+  const loadSupportThread = async (silent = false) => {
+    if (!auth?.currentUser) return;
+    if (!silent) setSupportLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/support/my-thread', { headers });
+      if (res.ok) {
+        const data = await res.json();
+        setSupportThread(data.thread || null);
+        setSupportAiEnabled(data.aiAutoReplyEnabled !== false);
+      }
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      if (!silent) setSupportLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && activeSection === 'support') {
+      loadSupportThread();
+    }
+  }, [isOpen, activeSection]);
+
+  useEffect(() => {
+    const onSupportEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (typeof detail?.aiAutoReplyEnabled === 'boolean') {
+        setSupportAiEnabled(detail.aiAutoReplyEnabled);
+      }
+      if (isOpen && activeSection === 'support') {
+        loadSupportThread(true);
+      }
+    };
+    window.addEventListener('allva:support-updated', onSupportEvent);
+    return () => window.removeEventListener('allva:support-updated', onSupportEvent);
+  }, [isOpen, activeSection]);
+
+  useEffect(() => {
+    if (activeSection === 'support') {
+      supportEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [supportThread?.messages?.length, activeSection]);
+
+  const handleSendSupportMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = supportInput.trim();
+    if (!text || supportSending) return;
+    if (!auth?.currentUser) {
+      onNotify(
+        isEn ? 'Please sign in to contact support.' : 'Inicie sessão para falar com o suporte.',
+        'error'
+      );
+      return;
+    }
+    setSupportSending(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/support/my-thread/messages', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || (isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.'));
+      }
+      setSupportThread(data.thread || null);
+      if (typeof data.aiAutoReplyEnabled === 'boolean') {
+        setSupportAiEnabled(data.aiAutoReplyEnabled);
+      }
+      setSupportInput('');
+    } catch (err: any) {
+      onNotify(
+        err?.message || (isEn ? 'Could not send message.' : 'Não foi possível enviar a mensagem.'),
+        'error'
+      );
+    } finally {
+      setSupportSending(false);
+    }
+  };
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -73,6 +197,33 @@ export function StoreSettingsModal({
   const [passMsg, setPassMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPhoneNumber(profile.phoneNumber || '');
+    setPhoneVisible(Boolean(profile.phoneVisible));
+    setTwoFaEnabled(Boolean(profile.twoFactorEnabled));
+  }, [profile.phoneNumber, profile.phoneVisible, profile.twoFactorEnabled]);
+
+  useEffect(() => {
+    if (!isOpen || activeSection !== 'security') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        if (!headers.Authorization) return;
+        const res = await fetch('/api/security/2fa/status', { headers });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) {
+          setTwoFaEnabled(Boolean(data.enabled));
+          setTwoFaRecoveryRemaining(Number(data.recoveryCodesRemaining || 0));
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeSection]);
 
   if (!isOpen) return null;
 
@@ -118,12 +269,120 @@ export function StoreSettingsModal({
         displayName: displayName.trim(),
         bio: bio.trim(),
         photoDataUrl,
+        phoneNumber: phoneNumber.trim(),
+        phoneVisible,
       });
       onNotify(isEn ? 'Profile updated!' : 'Definições do perfil guardadas!', 'success');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to save profile.' : 'Erro ao guardar perfil.'), 'error');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleStart2FaSetup = async () => {
+    setTwoFaMsg(null);
+    setTwoFaRecoveryCodes([]);
+    setTwoFaLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/security/2fa/setup', { method: 'POST', headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.otpauthUri || !data.secret) {
+        throw new Error(
+          data.error ||
+            (isEn
+              ? 'Sign in with a verified account to enable 2FA.'
+              : 'Inicie sessão com uma conta verificada para activar 2FA.')
+        );
+      }
+      const qrDataUrl = await QRCode.toDataURL(data.otpauthUri, {
+        width: 192,
+        margin: 1,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      setTwoFaSecret(data.secret);
+      setTwoFaQrDataUrl(qrDataUrl);
+      setTwoFaCode('');
+    } catch (err: any) {
+      setTwoFaMsg({
+        type: 'err',
+        text: err?.message || (isEn ? 'Could not start 2FA setup.' : 'Não foi possível iniciar o 2FA.'),
+      });
+    } finally {
+      setTwoFaLoading(false);
+    }
+  };
+
+  const handleVerify2Fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTwoFaMsg(null);
+    setTwoFaLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/security/2fa/verify', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ code: twoFaCode.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.enabled) {
+        throw new Error(data.error || (isEn ? 'Invalid verification code.' : 'Código inválido.'));
+      }
+      setTwoFaEnabled(true);
+      setTwoFaSecret('');
+      setTwoFaQrDataUrl('');
+      setTwoFaCode('');
+      setTwoFaRecoveryCodes(Array.isArray(data.recoveryCodes) ? data.recoveryCodes : []);
+      setTwoFaRecoveryRemaining(Array.isArray(data.recoveryCodes) ? data.recoveryCodes.length : 8);
+      setTwoFaMsg({
+        type: 'ok',
+        text: isEn
+          ? 'Two-factor authentication is now enabled! Save your recovery codes.'
+          : 'Autenticação de dois fatores activada! Guarde os seus códigos de recuperação.',
+      });
+      onNotify(isEn ? '2FA enabled!' : 'Segurança 2FA activada!', 'success');
+    } catch (err: any) {
+      setTwoFaMsg({
+        type: 'err',
+        text: err?.message || (isEn ? 'Verification failed.' : 'Falha ao validar código.'),
+      });
+    } finally {
+      setTwoFaLoading(false);
+    }
+  };
+
+  const handleDisable2Fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTwoFaMsg(null);
+    setTwoFaLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/security/2fa/disable', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ code: twoFaDisableCode.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || (isEn ? 'Invalid code.' : 'Código inválido.'));
+      }
+      setTwoFaEnabled(false);
+      setTwoFaDisableCode('');
+      setTwoFaRecoveryCodes([]);
+      setTwoFaRecoveryRemaining(0);
+      setTwoFaMsg({
+        type: 'ok',
+        text: isEn ? 'Two-factor authentication disabled.' : 'Autenticação de dois fatores desactivada.',
+      });
+      onNotify(isEn ? '2FA disabled.' : '2FA desactivado.', 'info');
+    } catch (err: any) {
+      setTwoFaMsg({
+        type: 'err',
+        text: err?.message || (isEn ? 'Could not disable 2FA.' : 'Não foi possível desactivar 2FA.'),
+      });
+    } finally {
+      setTwoFaLoading(false);
     }
   };
 
@@ -233,6 +492,19 @@ export function StoreSettingsModal({
 
           <button
             type="button"
+            onClick={() => setActiveSection('security')}
+            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeSection === 'security'
+                ? 'border-emerald-400 text-emerald-400'
+                : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>{isEn ? '2FA Security' : 'Segurança 2FA'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveSection('password')}
             className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeSection === 'password'
@@ -257,6 +529,19 @@ export function StoreSettingsModal({
             <span>
               {isEn ? 'Saved Products' : 'Produtos Gravados'} ({savedProducts.length})
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('support')}
+            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeSection === 'support'
+                ? 'border-emerald-400 text-emerald-400'
+                : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <LifeBuoy className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Support / Report' : 'Suporte / Reportar'}</span>
           </button>
         </div>
 
@@ -337,6 +622,66 @@ export function StoreSettingsModal({
                 />
               </div>
 
+              {/* Phone Number + Visibility Privacy Toggle */}
+              <div className="p-4 rounded-xl bg-[#0f0f13] border border-[#24242c] space-y-3">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{isEn ? 'Phone Number' : 'Número de Telefone'}</span>
+                </label>
+                <input
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder={isEn ? '+244 923 000 000' : '+244 923 000 000'}
+                  maxLength={24}
+                  className="w-full bg-[#16161a] border border-[#2d2d33] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPhoneVisible((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#16161a] border border-[#2d2d33] hover:border-emerald-500/40 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 text-left">
+                    {phoneVisible ? (
+                      <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <EyeOff className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        {phoneVisible
+                          ? isEn
+                            ? 'Visible to everyone'
+                            : 'Visível para todos'
+                          : isEn
+                            ? 'Private (hidden from others)'
+                            : 'Privado (oculto dos outros)'}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {phoneVisible
+                          ? isEn
+                            ? 'Other makers can view your phone on your public profile.'
+                            : 'Outros utilizadores podem ver o seu número no seu perfil público.'
+                          : isEn
+                            ? 'Only you and platform admins can view this number.'
+                            : 'Apenas você pode ver este número no seu perfil.'}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`w-9 h-5 rounded-full relative transition-colors shrink-0 ${
+                      phoneVisible ? 'bg-emerald-500' : 'bg-[#2d2d33]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${
+                        phoneVisible ? 'left-4.5' : 'left-0.5'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+
               {affiliateCode && (
                 <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -384,6 +729,191 @@ export function StoreSettingsModal({
                 <span>{isEn ? 'Save Profile' : 'Guardar Perfil'}</span>
               </button>
             </form>
+          )}
+
+          {activeSection === 'security' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-[#0f0f13] border border-[#24242c] flex items-start gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    twoFaEnabled
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/35'
+                  }`}
+                >
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-sm font-bold text-white">
+                    {isEn
+                      ? 'Two-Factor Authentication (Google Authenticator)'
+                      : 'Autenticação de Dois Fatores (Google Authenticator)'}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                    {twoFaEnabled
+                      ? isEn
+                        ? `Active — protected with TOTP. ${twoFaRecoveryRemaining} recovery code(s) remaining.`
+                        : `Activa — conta protegida com código temporário de 6 dígitos (${twoFaRecoveryRemaining} códigos de recuperação restantes).`
+                      : isEn
+                        ? 'Add an extra protection layer using Google Authenticator, Authy or any TOTP app.'
+                        : 'Proteja a sua conta com códigos temporários gerados pelo Google Authenticator, Authy ou outra app compatível.'}
+                  </p>
+                </div>
+              </div>
+
+              {twoFaMsg && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                    twoFaMsg.type === 'ok'
+                      ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/40 text-rose-300'
+                  }`}
+                >
+                  {twoFaMsg.type === 'ok' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                  <span>{twoFaMsg.text}</span>
+                </div>
+              )}
+
+              {twoFaRecoveryCodes.length > 0 && (
+                <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-300">
+                      {isEn
+                        ? 'Save these one-time recovery codes'
+                        : 'Guarde estes códigos de recuperação de uso único'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(twoFaRecoveryCodes.join('\n'));
+                        setCopiedRecovery(true);
+                        onNotify(isEn ? 'Recovery codes copied!' : 'Códigos copiados!', 'success');
+                        window.setTimeout(() => setCopiedRecovery(false), 1800);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#0f0f13] border border-amber-500/40 text-[11px] font-semibold text-amber-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedRecovery ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedRecovery ? (isEn ? 'Copied' : 'Copiado') : isEn ? 'Copy' : 'Copiar'}</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {twoFaRecoveryCodes.map((code) => (
+                      <div
+                        key={code}
+                        className="px-2 py-1.5 rounded-lg bg-[#0f0f13] border border-[#2d2d33] text-center font-mono text-xs text-white"
+                      >
+                        {code}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!twoFaEnabled && !twoFaQrDataUrl && (
+                <button
+                  type="button"
+                  disabled={twoFaLoading}
+                  onClick={handleStart2FaSetup}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
+                >
+                  {twoFaLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                  <span>{isEn ? 'Set Up 2FA Authenticator' : 'Activar Autenticador 2FA'}</span>
+                </button>
+              )}
+
+              {!twoFaEnabled && twoFaQrDataUrl && (
+                <form
+                  onSubmit={handleVerify2Fa}
+                  className="p-4 rounded-xl bg-[#0f0f13] border border-[#2d2d33] space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    <div className="p-2 bg-white rounded-xl shrink-0">
+                      <img src={twoFaQrDataUrl} alt="2FA QR Code" className="w-40 h-40" />
+                    </div>
+                    <div className="space-y-2.5 text-center sm:text-left min-w-0 flex-1">
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {isEn
+                          ? 'Scan this QR code with Google Authenticator or enter the key manually:'
+                          : 'Digitalize este código QR no Google Authenticator ou insira a chave manualmente:'}
+                      </p>
+                      <div className="flex items-center gap-2 bg-[#16161a] border border-[#2d2d33] rounded-lg px-3 py-2">
+                        <code className="text-xs font-mono text-emerald-300 break-all flex-1">
+                          {twoFaSecret}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(twoFaSecret);
+                            setCopiedSecret(true);
+                            window.setTimeout(() => setCopiedSecret(false), 1800);
+                          }}
+                          className="p-1 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                          title={isEn ? 'Copy secret key' : 'Copiar chave'}
+                        >
+                          {copiedSecret ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={twoFaCode}
+                      onChange={(e) => setTwoFaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={isEn ? 'Enter 6-digit code' : 'Código de 6 dígitos'}
+                      className="flex-1 bg-[#16161a] border border-[#2d2d33] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest text-white outline-none text-center sm:text-left"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={twoFaLoading || twoFaCode.length !== 6}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {twoFaLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>{isEn ? 'Verify & Enable' : 'Confirmar & Activar'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {twoFaEnabled && (
+                <form
+                  onSubmit={handleDisable2Fa}
+                  className="p-4 rounded-xl bg-[#0f0f13] border border-[#2d2d33] space-y-3 max-w-md"
+                >
+                  <label className="block text-xs font-medium text-slate-300">
+                    {isEn
+                      ? 'To disable 2FA, confirm with your 6-digit code or a recovery code:'
+                      : 'Para desactivar o 2FA, confirme com o código de 6 dígitos ou um código de recuperação:'}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={twoFaDisableCode}
+                      onChange={(e) => setTwoFaDisableCode(e.target.value.trim())}
+                      placeholder="123456"
+                      className="flex-1 bg-[#16161a] border border-[#2d2d33] focus:border-rose-500 rounded-xl px-3.5 py-2 text-sm font-mono text-white outline-none"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={twoFaLoading || !twoFaDisableCode}
+                      className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {twoFaLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isEn ? 'Disable 2FA' : 'Desactivar'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
 
           {activeSection === 'password' && (
@@ -497,6 +1027,142 @@ export function StoreSettingsModal({
                   </div>
                 ))
               )}
+            </div>
+          )}
+
+          {activeSection === 'support' && (
+            <div className="flex flex-col h-[400px] sm:h-[430px] gap-3">
+              <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#101318] border border-emerald-500/20">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <LifeBuoy className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{isEn ? 'Report a problem to Admin' : 'Reportar problema ao Administrador'}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {supportAiEnabled
+                      ? isEn
+                        ? 'Instant AI quick-replies are active while an administrator reviews your chat.'
+                        : 'As respostas rápidas da IA estão ativas enquanto um administrador analisa a sua conversa.'
+                      : isEn
+                        ? 'Direct chat with our administrator team.'
+                        : 'Conversa direta com a equipa administradora.'}
+                  </p>
+                </div>
+                {supportThread && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
+                      supportThread.status === 'resolved'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                    }`}
+                  >
+                    {supportThread.status === 'resolved'
+                      ? isEn
+                        ? 'Resolved'
+                        : 'Resolvido'
+                      : isEn
+                        ? 'Open'
+                        : 'Em aberto'}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto rounded-xl bg-[#0e0e13] border border-[#24242f] p-3 space-y-2.5 custom-scrollbar">
+                {!auth?.currentUser ? (
+                  <div className="h-full flex items-center justify-center text-center text-xs text-slate-400 px-6">
+                    {isEn
+                      ? 'Sign in with your account to open a support chat with an administrator.'
+                      : 'Inicie sessão com a sua conta para iniciar um chat de suporte com um administrador.'}
+                  </div>
+                ) : supportLoading && !supportThread ? (
+                  <div className="h-full flex items-center justify-center gap-2 text-xs text-slate-400">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>{isEn ? 'Loading support chat...' : 'A carregar suporte...'}</span>
+                  </div>
+                ) : !supportThread || supportThread.messages.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2">
+                    <LifeBuoy className="w-8 h-8 text-emerald-500/60" />
+                    <div className="text-xs font-semibold text-slate-200">
+                      {isEn ? 'How can we help you today?' : 'Como podemos ajudar hoje?'}
+                    </div>
+                    <p className="text-[11px] text-slate-400 max-w-xs">
+                      {isEn
+                        ? 'Describe a bug, payment issue, course doubt, or anything else. Our team will reply here.'
+                        : 'Descreva um erro, problema de pagamento, dúvida sobre cursos ou pedidos. Respondemos aqui mesmo.'}
+                    </p>
+                  </div>
+                ) : (
+                  supportThread.messages.map((msg) => {
+                    const isUser = msg.senderRole === 'user';
+                    const isAi = msg.senderRole === 'ai';
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                      >
+                        <div className="flex items-center gap-1.5 mb-0.5 px-1">
+                          {isAi && <Bot className="w-3 h-3 text-teal-400" />}
+                          {!isUser && !isAi && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {isUser
+                              ? isEn
+                                ? 'You'
+                                : 'Você'
+                              : isAi
+                                ? isEn
+                                  ? 'Allva AI · Quick Reply'
+                                  : 'Allva AI · Resposta Rápida'
+                                : `${msg.senderName} · ${isEn ? 'Admin' : 'Administrador'}`}
+                          </span>
+                          <span className="text-[9px] text-slate-600">
+                            {new Date(msg.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <div
+                          className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                            isUser
+                              ? 'bg-emerald-600 text-white rounded-br-sm'
+                              : isAi
+                                ? 'bg-teal-950/70 border border-teal-500/30 text-teal-100 rounded-bl-sm'
+                                : 'bg-[#1a1a24] border border-emerald-500/30 text-slate-100 rounded-bl-sm'
+                          }`}
+                        >
+                          {msg.text}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={supportEndRef} />
+              </div>
+
+              <form onSubmit={handleSendSupportMessage} className="flex items-center gap-2 shrink-0">
+                <input
+                  type="text"
+                  value={supportInput}
+                  onChange={(e) => setSupportInput(e.target.value)}
+                  disabled={!auth?.currentUser || supportSending}
+                  placeholder={
+                    isEn ? 'Describe your problem or question...' : 'Descreva o problema ou dúvida...'
+                  }
+                  className="flex-1 bg-[#0e0e13] border border-[#2d2d39] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={!auth?.currentUser || supportSending || !supportInput.trim()}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {supportSending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">{isEn ? 'Send' : 'Enviar'}</span>
+                </button>
+              </form>
             </div>
           )}
         </div>

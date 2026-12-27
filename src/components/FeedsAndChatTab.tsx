@@ -4,8 +4,10 @@ import {
   Flag,
   Hash,
   Heart,
+  ImagePlus,
   Loader2,
   MessageSquare,
+  Phone,
   Send,
   ShieldAlert,
   Trash2,
@@ -75,12 +77,51 @@ export function FeedsAndChatTab({
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [showMembersMobile, setShowMembersMobile] = useState(false);
   const [showGroupsMobile, setShowGroupsMobile] = useState(false);
+  const [chatImageFile, setChatImageFile] = useState<File | null>(null);
+  const [chatImagePreview, setChatImagePreview] = useState<string | null>(null);
+  const [chatImageCaption, setChatImageCaption] = useState('');
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; caption?: string } | null>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Report modal state
   const [reportDraft, setReportDraft] = useState<ReportDraft | null>(null);
   const [reportReason, setReportReason] = useState('');
+  const [selectedReportTag, setSelectedReportTag] = useState<string>('');
   const [submittingReport, setSubmittingReport] = useState(false);
+
+  useEffect(() => {
+    if (!reportDraft) setSelectedReportTag('');
+  }, [reportDraft]);
+
+  const reportReasonOptions = [
+    { id: 'spam', pt: 'Spam / publicidade', en: 'Spam / advertising' },
+    { id: 'offensive', pt: 'Linguagem ofensiva / abuso', en: 'Offensive language / abuse' },
+    { id: 'harassment', pt: 'Assédio', en: 'Harassment' },
+    { id: 'inappropriate', pt: 'Conteúdo impróprio', en: 'Inappropriate content' },
+    { id: 'scam', pt: 'Burla / fraude', en: 'Scam / fraud' },
+    { id: 'impersonation', pt: 'Falsa identidade', en: 'Impersonation' },
+    { id: 'other', pt: 'Outro', en: 'Other' },
+  ];
+
+  const handleSelectReportReason = (opt: { id: string; pt: string; en: string }) => {
+    const label = isEn ? opt.en : opt.pt;
+    setSelectedReportTag(opt.id);
+    if (opt.id === 'other') {
+      if (reportReasonOptions.some((o) => o.pt === reportReason || o.en === reportReason)) {
+        setReportReason('');
+      }
+      return;
+    }
+    setReportReason((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed || reportReasonOptions.some((o) => o.pt === trimmed || o.en === trimmed)) {
+        return label;
+      }
+      if (trimmed.toLowerCase().includes(label.toLowerCase())) return trimmed;
+      return `${label} — ${trimmed}`;
+    });
+  };
 
   // Public profile modal state (STRICTLY name, photo, and bio only)
   const [publicProfile, setPublicProfile] = useState<PublicUserProfile | null>(null);
@@ -229,13 +270,100 @@ export function FeedsAndChatTab({
     }
   };
 
+  const compressImageToBlob = (file: File): Promise<Blob> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(isEn ? 'Could not read image.' : 'Não foi possível ler a imagem.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error(isEn ? 'Invalid image file.' : 'Ficheiro de imagem inválido.'));
+        img.onload = () => {
+          const maxDim = 1280;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return reject(new Error('Canvas error'));
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) return reject(new Error('Compression failed'));
+              resolve(blob);
+            },
+            'image/jpeg',
+            0.82
+          );
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleSelectChatImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+      onNotify(
+        isEn ? 'Only PNG, JPEG, WEBP, or GIF images are allowed.' : 'Apenas imagens PNG, JPEG, WEBP ou GIF são permitidas.',
+        'error'
+      );
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      onNotify(isEn ? 'Image exceeds 10 MB limit.' : 'A imagem excede o limite de 10 MB.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setChatImageFile(file);
+      setChatImagePreview(String(reader.result || ''));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const clearPendingChatImage = () => {
+    setChatImageFile(null);
+    setChatImagePreview(null);
+    setChatImageCaption('');
+  };
+
   const handleSendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
-    if (!text || sendingMsg || !activeGroup?.id) return;
+    const caption = chatImageCaption.trim();
+    if ((!text && !chatImageFile) || sendingMsg || !activeGroup?.id) return;
     setSendingMsg(true);
     try {
       const headers = await getAuthHeaders();
+      let uploadedImageUrl: string | undefined;
+
+      if (chatImageFile) {
+        const compressedBlob = await compressImageToBlob(chatImageFile);
+        const uploadHeaders: Record<string, string> = {};
+        if (headers['Authorization']) {
+          uploadHeaders['Authorization'] = headers['Authorization'];
+        }
+        uploadHeaders['Content-Type'] = 'image/jpeg';
+        const uploadRes = await fetch('/api/media/upload-image', {
+          method: 'POST',
+          headers: uploadHeaders,
+          body: compressedBlob,
+        });
+        const uploadData = await uploadRes.json().catch(() => ({}));
+        if (!uploadRes.ok || !uploadData.imageUrl) {
+          throw new Error(uploadData.error || (isEn ? 'Failed to upload image.' : 'Falha ao carregar imagem.'));
+        }
+        uploadedImageUrl = uploadData.imageUrl;
+      }
+
       const res = await fetch('/api/community/messages', {
         method: 'POST',
         headers,
@@ -245,11 +373,14 @@ export function FeedsAndChatTab({
           authorName: displayName || me.displayName,
           photoDataUrl: photoDataUrl || me.photoDataUrl,
           text,
+          imageUrl: uploadedImageUrl,
+          caption: uploadedImageUrl ? caption : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erro ao enviar mensagem.');
       setChatInput('');
+      clearPendingChatImage();
       if (data.flagged) {
         onNotify(
           isEn
@@ -815,13 +946,29 @@ export function FeedsAndChatTab({
                         </div>
 
                         <div
-                          className={`rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed break-words ${
+                          className={`rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed break-words space-y-2 ${
                             isMine
                               ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white'
                               : 'bg-[#191922] border border-[#2a2a36] text-slate-200'
                           }`}
                         >
-                          {m.text}
+                          {m.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxImage({ url: m.imageUrl!, caption: m.caption || m.text })}
+                              className="block rounded-xl overflow-hidden border border-black/25 bg-black/30 max-w-[260px] cursor-zoom-in"
+                            >
+                              <img
+                                src={m.imageUrl}
+                                alt={m.caption || 'Imagem partilhada'}
+                                className="w-full max-h-64 object-cover"
+                              />
+                            </button>
+                          )}
+                          {m.caption && (
+                            <div className="text-xs italic opacity-95">{m.caption}</div>
+                          )}
+                          {m.text && <div>{m.text}</div>}
                           {m.censored && (
                             <span className="mt-1 flex items-center gap-1 text-[10px] text-amber-300 font-medium">
                               <AlertTriangle className="w-3 h-3 shrink-0" />
@@ -839,25 +986,74 @@ export function FeedsAndChatTab({
               <div ref={messagesEndRef} />
             </div>
 
+            {chatImagePreview && (
+              <div className="px-3 pt-2.5 pb-2 border-t border-[#262632] bg-[#12121a] flex items-center gap-3 shrink-0">
+                <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-emerald-500/40 shrink-0">
+                  <img src={chatImagePreview} alt={isEn ? 'Preview' : 'Pré-visualização'} className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={clearPendingChatImage}
+                    className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/75 text-white hover:bg-rose-600 cursor-pointer"
+                    aria-label={isEn ? 'Remove image' : 'Remover imagem'}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={chatImageCaption}
+                    onChange={(e) => setChatImageCaption(e.target.value)}
+                    maxLength={400}
+                    placeholder={isEn ? 'Add an optional caption for this image...' : 'Adicione uma legenda opcional para a imagem...'}
+                    className="w-full bg-[#0b0b10] border border-[#2d2d39] focus:border-emerald-500 rounded-lg px-3 py-1.5 text-xs text-white outline-none"
+                  />
+                  <span className="block text-[10px] text-slate-400 mt-1">
+                    {isEn ? 'Compressed automatically before upload' : 'Comprimida automaticamente antes do envio'}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <form
               onSubmit={handleSendChatMessage}
               className="p-3 border-t border-[#262632] bg-[#15151d] flex items-center gap-2 shrink-0"
             >
+              <input
+                ref={chatFileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={handleSelectChatImage}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => chatFileInputRef.current?.click()}
+                disabled={sendingMsg}
+                title={isEn ? 'Attach image with caption' : 'Enviar imagem com legenda'}
+                className="p-2.5 rounded-xl bg-[#0b0b10] border border-[#2d2d39] hover:border-emerald-500/60 text-slate-300 hover:text-emerald-400 cursor-pointer shrink-0 transition"
+              >
+                <ImagePlus className="w-4 h-4" />
+              </button>
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 maxLength={1200}
                 placeholder={
-                  isEn
-                    ? `Message #${activeGroup?.nameEn || 'General'}...`
-                    : `Escrever em #${activeGroup?.namePt || 'Geral'}...`
+                  chatImagePreview
+                    ? isEn
+                      ? 'Optional extra message...'
+                      : 'Mensagem adicional opcional...'
+                    : isEn
+                      ? `Message #${activeGroup?.nameEn || 'General'}...`
+                      : `Escrever em #${activeGroup?.namePt || 'Geral'}...`
                 }
                 className="flex-1 bg-[#0b0b10] border border-[#2d2d39] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white outline-none"
               />
               <button
                 type="submit"
-                disabled={sendingMsg || !chatInput.trim()}
+                disabled={sendingMsg || (!chatInput.trim() && !chatImageFile)}
                 className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 {sendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -992,9 +1188,34 @@ export function FeedsAndChatTab({
                 <div className="text-slate-400 line-clamp-2">{reportDraft.excerpt}</div>
               </div>
 
+              <div className="space-y-2.5">
+                <label className="block text-xs font-medium text-slate-300">
+                  {isEn ? 'Choose a quick reason' : 'Escolha um motivo frequente'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {reportReasonOptions.map((opt) => {
+                    const active = selectedReportTag === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectReportReason(opt)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-[#0e0e13] border-[#2d2d39] text-slate-300 hover:border-amber-500/60 hover:text-white'
+                        }`}
+                      >
+                        {isEn ? opt.en : opt.pt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  {isEn ? 'Reason for report *' : 'Motivo da denúncia *'}
+                  {isEn ? 'Reason / details *' : 'Descreva o motivo *'}
                 </label>
                 <textarea
                   rows={3}
@@ -1083,16 +1304,89 @@ export function FeedsAndChatTab({
                     <span>{isEn ? 'Loading bio...' : 'A carregar biografia...'}</span>
                   </div>
                 ) : (
-                  <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
-                    {publicProfile.bio
-                      ? publicProfile.bio
-                      : isEn
-                        ? 'This member has not added a bio yet.'
-                        : 'Este membro ainda não adicionou uma biografia.'}
-                  </p>
+                  <>
+                    <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                      {publicProfile.bio
+                        ? publicProfile.bio
+                        : isEn
+                          ? 'This member has not added a bio yet.'
+                          : 'Este membro ainda não adicionou uma biografia.'}
+                    </p>
+                    {publicProfile.phoneNumber && (
+                      <div className="pt-2 flex items-center justify-center gap-1.5 text-xs font-mono text-emerald-300">
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{publicProfile.phoneNumber}</span>
+                      </div>
+                    )}
+                    {publicProfile.userId && publicProfile.userId !== me.userId && (
+                      <div className="pt-4 mt-2 border-t border-[#24242f]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = publicProfile;
+                            setPublicProfile(null);
+                            setSelectedReportTag('');
+                            setReportReason('');
+                            setReportDraft({
+                              targetType: 'user',
+                              targetId: target.userId,
+                              reportedUserId: target.userId,
+                              reportedName: target.displayName || (isEn ? 'User' : 'Utilizador'),
+                              excerpt: target.bio
+                                ? target.bio.slice(0, 180)
+                                : isEn
+                                  ? 'Reported from public profile'
+                                  : 'Denúncia feita a partir do perfil público',
+                            });
+                          }}
+                          className="w-full px-3.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Report user' : 'Denunciar utilizador'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Image Lightbox Modal */}
+      <AnimatePresence>
+        {lightboxImage && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[80] bg-black/88 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setLightboxImage(null)}
+          >
+            <div
+              className="relative max-w-3xl max-h-[90dvh] flex flex-col items-center gap-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="self-end p-2 rounded-xl bg-[#16161c] border border-[#2d2d39] text-white hover:bg-rose-600 cursor-pointer"
+                aria-label={isEn ? 'Close image' : 'Fechar imagem'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.caption || 'Imagem'}
+                className="max-h-[75dvh] w-auto rounded-2xl border border-[#2d2d39] shadow-2xl object-contain"
+              />
+              {lightboxImage.caption && (
+                <p className="text-sm text-slate-200 text-center max-w-xl bg-[#16161c]/90 border border-[#2d2d39] px-4 py-2 rounded-xl">
+                  {lightboxImage.caption}
+                </p>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

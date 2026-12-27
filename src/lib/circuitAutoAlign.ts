@@ -572,6 +572,7 @@ export function alignAndRouteConvertedCircuit(
     if (s === "arduino_uno" || s.includes("arduino")) return "arduino_uno";
     if (s === "esp32s3") return "esp32s3";
     if (s === "esp32_cam") return "esp32_cam";
+    if (s === "xiao_esp32_sense" || s.includes("xiao")) return "xiao_esp32_sense";
     if (s === "esp32") return "esp32";
     if (s === "esp8266") return "esp8266";
     if (s === "stm32_bluepill" || s.includes("stm32")) return "stm32_bluepill";

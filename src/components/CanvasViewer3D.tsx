@@ -17,11 +17,12 @@ import { simulateDC } from "../lib/simulator";
 import { pinMap, getPcbComponentPins } from "../lib/pinmap";
 import { stepMcuSimulation, stopAllMcus } from "../lib/mcuRunner";
 import { getComponentPhysicalDimensions } from "../lib/dimensions3d";
+import { snapPointToProtoboardHole } from "../lib/protoboard_snap";
 import { calculateNets } from "./CanvasEditor";
 import { Line as Line3D } from "@react-three/drei";
 import { BuzzerAudio } from "../lib/BuzzerAudio";
 import { v4 as uuidv4 } from "uuid";
-import { Ruler, Play, Square, SlidersHorizontal } from "lucide-react";
+import { Ruler, Play, Square, SlidersHorizontal, Sun, Moon } from "lucide-react";
 
 function DimensionCaliper3D({
   widthScene,
@@ -361,12 +362,16 @@ function CurvedWire({
   baseColor,
   startY,
   endY,
+  isJumperStart = false,
+  isJumperEnd = false,
 }: {
   pts: Point[];
   isAlive: boolean;
   baseColor: string;
   startY: number;
   endY: number;
+  isJumperStart?: boolean;
+  isJumperEnd?: boolean;
 }) {
   if (!pts || pts.length < 2) return null;
 
@@ -440,32 +445,32 @@ function CurvedWire({
       {/* Start Dupont Connector Boot */}
       <group position={[Number(sPts[0].x), startY, Number(sPts[0].y)]}>
         <mesh position={[0, 3.0, 0]} castShadow>
-          <cylinderGeometry args={[1.05, 0.9, 2.2, 12]} />
-          <meshStandardMaterial color={mainColor} roughness={0.6} />
+          <cylinderGeometry args={[isJumperStart ? 1.15 : 1.05, isJumperStart ? 0.95 : 0.9, 2.4, 12]} />
+          <meshStandardMaterial color={mainColor} roughness={0.5} />
         </mesh>
         <mesh position={[0, 1.3, 0]} castShadow>
-          <boxGeometry args={[2.45, 4.2, 2.45]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.68} />
+          <boxGeometry args={[isJumperStart ? 2.65 : 2.45, 4.2, isJumperStart ? 2.65 : 2.45]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.65} />
         </mesh>
-        <mesh position={[0, -0.9, 0]}>
-          <cylinderGeometry args={[0.38, 0.38, 2.4, 8]} />
-          <meshStandardMaterial color="#fbbf24" metalness={0.92} roughness={0.22} />
+        <mesh position={[0, isJumperStart ? -1.1 : -0.9, 0]}>
+          <cylinderGeometry args={[0.38, 0.38, isJumperStart ? 3.2 : 2.4, 8]} />
+          <meshStandardMaterial color={isJumperStart ? "#e2e8f0" : "#fbbf24"} metalness={0.94} roughness={0.18} />
         </mesh>
       </group>
 
       {/* End Dupont Connector Boot */}
       <group position={[Number(sPts[sPts.length - 1].x), endY, Number(sPts[sPts.length - 1].y)]}>
         <mesh position={[0, 3.0, 0]} castShadow>
-          <cylinderGeometry args={[1.05, 0.9, 2.2, 12]} />
-          <meshStandardMaterial color={mainColor} roughness={0.6} />
+          <cylinderGeometry args={[isJumperEnd ? 1.15 : 1.05, isJumperEnd ? 0.95 : 0.9, 2.4, 12]} />
+          <meshStandardMaterial color={mainColor} roughness={0.5} />
         </mesh>
         <mesh position={[0, 1.3, 0]} castShadow>
-          <boxGeometry args={[2.45, 4.2, 2.45]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.68} />
+          <boxGeometry args={[isJumperEnd ? 2.65 : 2.45, 4.2, isJumperEnd ? 2.65 : 2.45]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.65} />
         </mesh>
-        <mesh position={[0, -0.9, 0]}>
-          <cylinderGeometry args={[0.38, 0.38, 2.4, 8]} />
-          <meshStandardMaterial color="#fbbf24" metalness={0.92} roughness={0.22} />
+        <mesh position={[0, isJumperEnd ? -1.1 : -0.9, 0]}>
+          <cylinderGeometry args={[0.38, 0.38, isJumperEnd ? 3.2 : 2.4, 8]} />
+          <meshStandardMaterial color={isJumperEnd ? "#e2e8f0" : "#fbbf24"} metalness={0.94} roughness={0.18} />
         </mesh>
       </group>
     </group>
@@ -607,6 +612,23 @@ export function CanvasViewer3D() {
   const [lightIntensity, setLightIntensity] = useState(1.0);
   const [showMeasurements, setShowMeasurements] = useState(true);
   const [measureScope, setMeasureScope] = useState<"all" | "selected">("all");
+  const [viewerTheme, setViewerTheme] = useState<"dark" | "light">(() => {
+    try {
+      return (localStorage.getItem("allvatronics_3d_viewer_theme") as "dark" | "light") || "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  const isLightMode = viewerTheme === "light";
+  const toggleViewerTheme = () => {
+    setViewerTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("allvatronics_3d_viewer_theme", next);
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isSimulating) {
@@ -725,12 +747,14 @@ export function CanvasViewer3D() {
     });
 
     if (boardEl) {
+      const w = Math.min(500, Math.max(200, Number(boardEl.width) || 200));
+      const h = Math.min(500, Math.max(200, Number(boardEl.height) || 200));
       return {
-        width: Math.max(Number(boardEl.width) || 200, 200),
-        height: Math.max(Number(boardEl.height) || 200, 200),
+        width: w,
+        height: h,
         center: {
-          x: (Number(boardEl.x) || 0) + (Number(boardEl.width) || 200) / 2,
-          y: (Number(boardEl.y) || 0) + (Number(boardEl.height) || 200) / 2,
+          x: (Number(boardEl.x) || 0) + w / 2,
+          y: (Number(boardEl.y) || 0) + h / 2,
         },
       };
     }
@@ -967,7 +991,7 @@ export function CanvasViewer3D() {
   };
 
   return (
-    <div className="w-full h-full bg-[#16161a] m-0 p-0 overflow-hidden outline-none relative">
+    <div className={`w-full h-full m-0 p-0 overflow-hidden outline-none relative transition-colors duration-300 ${isLightMode ? "bg-[#eef2f6]" : "bg-[#16161a]"}`}>
       {/* Audio Engine */}
       {elements
         .filter((el) => el.type === "component" && (el as any).componentType === "buzzer")
@@ -1004,13 +1028,30 @@ export function CanvasViewer3D() {
               </button>
             )}
           </div>
-          <div className="bg-[#16161a]/80 backdrop-blur-md px-2.5 py-1 rounded-md border border-[#2d2d33]/80 text-[10px] text-gray-400">
+          <div className={`backdrop-blur-md px-2.5 py-1 rounded-md border text-[10px] transition-colors ${isLightMode ? "bg-white/85 border-slate-300 text-slate-600" : "bg-[#16161a]/80 border-[#2d2d33]/80 text-gray-400"}`}>
             {isEn
               ? "Tap button/switch to simulate · Tap PCB or part for specs"
               : "Toque no botão/interruptor para simular · Toque na PCB ou peça para especificações"}
           </div>
         </div>
 
+        <button
+          type="button"
+          onClick={toggleViewerTheme}
+          className={`pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold shadow-lg backdrop-blur-md transition-all cursor-pointer ${
+            isLightMode
+              ? "bg-white/95 hover:bg-slate-100 text-slate-800 border-slate-300"
+              : "bg-[#16161a]/90 hover:bg-[#23232a] text-amber-300 border-[#2d2d33]"
+          }`}
+          title={
+            isLightMode
+              ? (isEn ? "Switch 3D view to Dark Mode" : "Mudar vista 3D para Modo Escuro")
+              : (isEn ? "Switch 3D view to Light Mode" : "Mudar vista 3D para Modo Claro")
+          }
+        >
+          {isLightMode ? <Moon className="w-3.5 h-3.5 text-slate-700" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+          <span>{isLightMode ? (isEn ? "Dark" : "Escuro") : (isEn ? "Light" : "Claro")}</span>
+        </button>
       </div>
 
       {/* Selected Component / PCB Measurement & Spec Card */}
@@ -1055,13 +1096,17 @@ export function CanvasViewer3D() {
           gl={{ antialias: false, powerPreference: "high-performance" }}
         >
           <Suspense fallback={null}>
-          <color attach="background" args={["#0b0d10"]} />
+          <color attach="background" args={[isLightMode ? "#e8eef5" : "#0b0d10"]} />
 
           {/* Fallback Lighting (No Environment to avoid fetch errors) */}
-          <hemisphereLight intensity={(mode === "schematic" ? 0.2 : 0.6) * lightIntensity} groundColor="#000000" />
+          <hemisphereLight
+            intensity={(isLightMode ? 1.15 : (mode === "schematic" ? 0.2 : 0.6)) * lightIntensity}
+            color={isLightMode ? "#ffffff" : "#e2e8f0"}
+            groundColor={isLightMode ? "#cbd5e1" : "#000000"}
+          />
 
           <ambientLight
-            intensity={(mode === "schematic" ? 0.1 : 0.4) * lightIntensity}
+            intensity={(isLightMode ? 0.65 : (mode === "schematic" ? 0.1 : 0.4)) * lightIntensity}
             color="#ffffff"
           />
           <directionalLight
@@ -1096,10 +1141,10 @@ export function CanvasViewer3D() {
             args={[schematicShape.width * 2, schematicShape.height * 2]}
             cellSize={10}
             cellThickness={0.8}
-            cellColor="#1a1a24"
+            cellColor={isLightMode ? "#cbd5e1" : "#1a1a24"}
             sectionSize={50}
             sectionThickness={1.2}
-            sectionColor="#2d2d3d"
+            sectionColor={isLightMode ? "#94a3b8" : "#2d2d3d"}
             fadeDistance={900}
             fadeStrength={1.5}
             visible={mode === "schematic"}
@@ -1123,9 +1168,9 @@ export function CanvasViewer3D() {
                   args={[schematicShape.width, schematicShape.height]}
                 />
                 <meshStandardMaterial
-                  color="#0f0f13"
+                  color={isLightMode ? "#f8fafc" : "#0f0f13"}
                   roughness={0.9}
-                  metalness={0.1}
+                  metalness={0.05}
                   depthWrite={true}
                   depthTest={true}
                 />
@@ -1153,7 +1198,7 @@ export function CanvasViewer3D() {
                                 dx2 > -72 && dx2 < 72 && dz2 > -96 && dz2 < 96) ||
                               (bt === "raspberry_pi" &&
                                 dx2 > -78 && dx2 < 78 && dz2 > -55 && dz2 < 55) ||
-                              ((bt === "esp32" || bt === "esp32_cam" || bt === "esp32s3") &&
+                              ((bt === "esp32" || bt === "esp32_cam" || bt === "esp32s3" || bt === "xiao_esp32_sense") &&
                                 dx2 > -36 && dx2 < 36 && dz2 > -96 && dz2 < 96) ||
                               (bt === "oled" &&
                                 dx2 > -36 && dx2 < 36 && dz2 > -62 && dz2 < 62) ||
@@ -1162,7 +1207,13 @@ export function CanvasViewer3D() {
                               (bt === "ultrasonic" &&
                                 dx2 > -36 && dx2 < 36 && dz2 > -24 && dz2 < 24) ||
                               (bt === "gps" &&
-                                dx2 > -24 && dx2 < 24 && dz2 > -28 && dz2 < 30)
+                                dx2 > -24 && dx2 < 24 && dz2 > -28 && dz2 < 30) ||
+                              (bt === "hc05" &&
+                                dx2 > -24 && dx2 < 24 && dz2 > -28 && dz2 < 28) ||
+                              (bt === "accelerometer" &&
+                                dx2 > -28 && dx2 < 28 && dz2 > -24 && dz2 < 28) ||
+                              (bt === "esp8266" &&
+                                dx2 > -26 && dx2 < 26 && dz2 > -30 && dz2 < 30)
                             );
                           });
                           if (!board) return 1.5;
@@ -1172,17 +1223,39 @@ export function CanvasViewer3D() {
                           if (bt === "raspberry_pi") return 11.2;
                           if (bt === "esp32") return 9.5;
                           if (bt === "esp32_cam") return 8.4;
+                          if (bt === "xiao_esp32_sense") return 4.2;
                           if (bt === "esp32s3") return 6.2;
                           if (bt === "oled") return 4.2;
-                          if (bt === "gas_sensor" || bt === "ultrasonic" || bt === "gps") return 3.2;
+                          if (bt === "gas_sensor" || bt === "ultrasonic" || bt === "gps" || bt === "hc05" || bt === "accelerometer" || bt === "esp8266") return 3.2;
                           return 3.5;
                         };
-                        const startY = getPinSurfaceY(Number(pts[0].x), Number(pts[0].y));
-                        const endY = getPinSurfaceY(Number(pts[pts.length - 1].x), Number(pts[pts.length - 1].y));
+                        const snapStart = snapPointToProtoboardHole(pts[0], elements, 14);
+                        const snapEnd = snapPointToProtoboardHole(pts[pts.length - 1], elements, 14);
+                        const snappedPts = pts.map((p, idx) => {
+                          if (idx === 0 && snapStart.onProtoboard) return snapStart.point;
+                          if (idx === pts.length - 1 && snapEnd.onProtoboard) return snapEnd.point;
+                          return p;
+                        });
+                        const startY = snapStart.onProtoboard
+                          ? 2.0
+                          : getPinSurfaceY(Number(snappedPts[0].x), Number(snappedPts[0].y));
+                        const endY = snapEnd.onProtoboard
+                          ? 2.0
+                          : getPinSurfaceY(Number(snappedPts[snappedPts.length - 1].x), Number(snappedPts[snappedPts.length - 1].y));
                         const isAlive = isSimulating && circuitState.active.has(el.id);
                         const baseColor = (el as any).color || "#15803d";
 
-                        return <CurvedWire pts={pts} isAlive={isAlive} baseColor={baseColor} startY={startY} endY={endY} />;
+                        return (
+                          <CurvedWire
+                            pts={snappedPts}
+                            isAlive={isAlive}
+                            baseColor={baseColor}
+                            startY={startY}
+                            endY={endY}
+                            isJumperStart={snapStart.onProtoboard}
+                            isJumperEnd={snapEnd.onProtoboard}
+                          />
+                        );
                       })()}
                     </group>
                   );
@@ -1198,6 +1271,7 @@ export function CanvasViewer3D() {
                     "raspberry_pi",
                     "esp32",
                     "esp32_cam",
+                    "xiao_esp32_sense",
                     "esp32s3",
                   ].includes(cType);
                   if (!isBg) {

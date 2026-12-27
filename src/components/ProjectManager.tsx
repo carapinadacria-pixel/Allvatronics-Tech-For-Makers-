@@ -15,6 +15,8 @@ import { useEditor, DEFAULT_BLOCKS, DEFAULT_CODE } from "../store";
 import { COUNTRY_DIAL_OPTIONS, tr } from "../lib/i18n";
 import { Trash2, Edit, Layers, Plus, CheckCircle2, Cloud, ShieldCheck, Phone, X, ArrowRight, ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import modeBeginnerImg from "../assets/images/mode_beginner_bench_1798287716556.jpg";
+import modeProImg from "../assets/images/mode_pro_lab_1798287716375.jpg";
 
 export function ProjectManager({
   onLaunchEditor,
@@ -185,7 +187,12 @@ export function ProjectManager({
     setMfaError(null);
     setMfaLoading(true);
     try {
-      await completePhoneMfaEnrollment(user, mfaVerificationId, mfaCode, mfaDisplayName || `Telemóvel (${mfaDialCode})`);
+      await completePhoneMfaEnrollment(
+        user,
+        mfaVerificationId,
+        mfaCode,
+        mfaDisplayName || (language === 'en' ? `Phone (${mfaDialCode})` : `Telemóvel (${mfaDialCode})`)
+      );
       setEnrolledCount(getEnrolledMfaFactors(user).length);
       setShowMfaModal(false);
       setMfaVerificationId(null);
@@ -510,29 +517,24 @@ export function ProjectManager({
                 key={modeKey}
                 type="button"
                 onClick={() => setUserMode(modeKey)}
-                className={`group relative rounded-xl overflow-hidden border text-left h-28 sm:h-32 transition-all cursor-pointer ${
+                className={`group relative rounded-xl overflow-hidden border text-left h-36 sm:h-44 transition-all cursor-pointer shadow-lg ${
                   isSelected
                     ? isBeginner
-                      ? "border-teal-400 ring-2 ring-teal-500/35"
-                      : "border-purple-400 ring-2 ring-purple-500/35"
+                      ? "border-teal-400 ring-2 ring-teal-500/40 shadow-teal-500/15"
+                      : "border-purple-400 ring-2 ring-purple-500/40 shadow-purple-500/15"
                     : isBeginner
                       ? "border-[#2d2d33] hover:border-teal-500/60"
                       : "border-[#2d2d33] hover:border-purple-500/60"
                 }`}
               >
                 <img
-                  src={
-                    isBeginner
-                      ? "/src/assets/images/mode_beginner_bench_1798287716556.jpg"
-                      : "/src/assets/images/mode_pro_lab_1798287716375.jpg"
-                  }
+                  src={isBeginner ? modeBeginnerImg : modeProImg}
                   alt={
                     isBeginner
                       ? tr(language, "Modo Iniciante", "Beginner Mode")
                       : tr(language, "Modo Profissional", "Pro Mode")
                   }
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
                 <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between gap-2">

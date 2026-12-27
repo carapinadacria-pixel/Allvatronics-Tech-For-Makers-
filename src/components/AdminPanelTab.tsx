@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   Ban,
+  Bot,
   CheckCircle2,
   CreditCard,
   Database,
@@ -13,13 +14,16 @@ import {
   GraduationCap,
   Hash,
   ImagePlus,
+  LifeBuoy,
   Loader2,
   MapPin,
+  MessageSquare,
   Package,
   Pencil,
   Percent,
   Plus,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -49,6 +53,7 @@ import {
   PaymentBankSettings,
   ProvinceDeliverySetting,
   SUPER_ADMIN_EMAIL,
+  SupportThread,
   TrackedUser,
   TrainerAppointmentRecord,
 } from '../lib/communityTypes';
@@ -74,6 +79,7 @@ interface AdminOverviewData {
     paidCoursesCount: number;
     pendingEnrollments: number;
     invoicesCount: number;
+    unreadSupportThreads?: number;
   };
   maintenance: MaintenanceState;
   admins: AdminRecord[];
@@ -158,7 +164,7 @@ export function AdminPanelTab({
   const isSuperAdmin = userRole === 'super_admin';
 
   const [section, setSection] = useState<
-    'overview' | 'security' | 'products' | 'community' | 'courses' | 'payments' | 'super'
+    'overview' | 'security' | 'support' | 'products' | 'community' | 'courses' | 'payments' | 'super'
   >('overview');
   const [dbTable, setDbTable] = useState<'users' | 'orders' | 'invoices' | 'partnerships' | 'affiliates'>('users');
   const [loading, setLoading] = useState(true);
@@ -167,6 +173,165 @@ export function AdminPanelTab({
   // Order details modal & invoice PDF download state
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
+
+  // Admin Support Chat & AI Quick-Reply toggle state
+  const [supportThreads, setSupportThreads] = useState<SupportThread[]>([]);
+  const [supportAiEnabled, setSupportAiEnabled] = useState(true);
+  const [selectedSupportId, setSelectedSupportId] = useState<string | null>(null);
+  const [supportReplyText, setSupportReplyText] = useState('');
+  const [supportLoading, setSupportLoading] = useState(false);
+  const [supportSending, setSupportSending] = useState(false);
+  const [supportTogglingAi, setSupportTogglingAi] = useState(false);
+  const supportEndRef = useRef<HTMLDivElement>(null);
+
+  const fetchSupportThreads = async (silent = false) => {
+    if (!silent) setSupportLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/support/threads', { headers });
+      if (res.ok) {
+        const data = await res.json();
+        const list: SupportThread[] = Array.isArray(data.threads) ? data.threads : [];
+        setSupportThreads(list);
+        setSupportAiEnabled(data.aiAutoReplyEnabled !== false);
+        setSelectedSupportId((prev) =>
+          prev && list.some((t) => t.id === prev) ? prev : list[0]?.id || null
+        );
+      }
+    } catch {
+      // Ignore transient network error
+    } finally {
+      if (!silent) setSupportLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSupportThreads(true);
+    const onSupportEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (typeof detail?.aiAutoReplyEnabled === 'boolean') {
+        setSupportAiEnabled(detail.aiAutoReplyEnabled);
+      }
+      fetchSupportThreads(true);
+    };
+    window.addEventListener('allva:support-updated', onSupportEvent);
+    return () => window.removeEventListener('allva:support-updated', onSupportEvent);
+  }, []);
+
+  useEffect(() => {
+    if (section === 'support') {
+      fetchSupportThreads(false);
+    }
+  }, [section]);
+
+  const activeSupportThread = useMemo(
+    () => supportThreads.find((t) => t.id === selectedSupportId) || supportThreads[0] || null,
+    [supportThreads, selectedSupportId]
+  );
+
+  const unreadSupportCount = useMemo(
+    () => supportThreads.filter((t) => (t.unreadForAdmin || 0) > 0 && t.status === 'open').length,
+    [supportThreads]
+  );
+
+  useEffect(() => {
+    if (section === 'support') {
+      supportEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeSupportThread?.messages?.length, section]);
+
+  const handleToggleSupportAi = async () => {
+    const next = !supportAiEnabled;
+    setSupportTogglingAi(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/support/ai-toggle', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to update AI mode.');
+      setSupportAiEnabled(Boolean(data.aiAutoReplyEnabled));
+      onNotify(
+        next
+          ? isEn
+            ? 'AI quick-replies enabled for support chat.'
+            : 'Respostas rápidas da IA ativadas no suporte.'
+          : isEn
+            ? 'AI quick-replies disabled. You will reply manually.'
+            : 'Respostas rápidas da IA desativadas. Responderá manualmente.',
+        'info'
+      );
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to toggle AI.' : 'Erro ao alternar IA.'), 'error');
+    } finally {
+      setSupportTogglingAi(false);
+    }
+  };
+
+  const handleSendSupportReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = supportReplyText.trim();
+    if (!activeSupportThread || !text || supportSending) return;
+    setSupportSending(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/admin/support/threads/${encodeURIComponent(activeSupportThread.id)}/reply`,
+        {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to send reply.');
+      if (data.thread) {
+        setSupportThreads((prev) =>
+          prev
+            .map((t) => (t.id === data.thread.id ? data.thread : t))
+            .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+        );
+      }
+      setSupportReplyText('');
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to send reply.' : 'Erro ao enviar resposta.'), 'error');
+    } finally {
+      setSupportSending(false);
+    }
+  };
+
+  const handleUpdateSupportStatus = async (threadId: string, status: 'open' | 'resolved') => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/admin/support/threads/${encodeURIComponent(threadId)}/status`,
+        {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to update status.');
+      if (data.thread) {
+        setSupportThreads((prev) => prev.map((t) => (t.id === data.thread.id ? data.thread : t)));
+      }
+      onNotify(
+        status === 'resolved'
+          ? isEn
+            ? 'Ticket marked as resolved.'
+            : 'Conversa marcada como resolvida.'
+          : isEn
+            ? 'Ticket reopened.'
+            : 'Conversa reaberta.',
+        'success'
+      );
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to update status.' : 'Erro ao atualizar estado.'), 'error');
+    }
+  };
 
   // Super Admin Payments & Delivery Settings state
   const [bankForm, setBankForm] = useState<PaymentBankSettings>(DEFAULT_BANK_SETTINGS);
@@ -302,7 +467,7 @@ export function AdminPanelTab({
       const localMatch = overview?.invoices?.find((i) => i.invoiceNumber === orderId);
       if (localMatch) {
         await generateInvoicePdf(localMatch, bankForm);
-        onNotify(`Fatura ${orderId} descarregada em PDF!`, 'success');
+        onNotify(isEn ? `Invoice ${orderId} downloaded as PDF!` : `Fatura ${orderId} descarregada em PDF!`, 'success');
         return;
       }
       const headers = await getAuthHeaders();
@@ -311,12 +476,12 @@ export function AdminPanelTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.invoice) {
-        throw new Error(data.error || 'Fatura não encontrada.');
+        throw new Error(data.error || (isEn ? 'Invoice not found.' : 'Fatura não encontrada.'));
       }
       await generateInvoicePdf(data.invoice, bankForm);
-      onNotify(`Fatura ${orderId} descarregada em PDF!`, 'success');
+      onNotify(isEn ? `Invoice ${orderId} downloaded as PDF!` : `Fatura ${orderId} descarregada em PDF!`, 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Falha ao descarregar fatura PDF.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to download PDF invoice.' : 'Falha ao descarregar fatura PDF.'), 'error');
     } finally {
       setDownloadingInvoiceId(null);
     }
@@ -338,7 +503,7 @@ export function AdminPanelTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error || 'Erro ao guardar configurações.');
+        throw new Error(data.error || (isEn ? 'Failed to save settings.' : 'Erro ao guardar configurações.'));
       }
       if (data.bankSettings) setBankForm(data.bankSettings);
       if (Array.isArray(data.provinceDeliverySettings)) {
@@ -347,9 +512,14 @@ export function AdminPanelTab({
       if (onSettingsUpdated && data.bankSettings && data.provinceDeliverySettings) {
         onSettingsUpdated(data.bankSettings, data.provinceDeliverySettings);
       }
-      onNotify('Coordenadas bancárias e preços de entrega atualizados em tempo real!', 'success');
+      onNotify(
+        isEn
+          ? 'Bank details and delivery fees updated in real time!'
+          : 'Coordenadas bancárias e preços de entrega atualizados em tempo real!',
+        'success'
+      );
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao guardar pagamentos e entregas.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to save payment and delivery settings.' : 'Erro ao guardar pagamentos e entregas.'), 'error');
     } finally {
       setSavingPayDelivery(false);
     }
@@ -399,7 +569,7 @@ export function AdminPanelTab({
     e.preventDefault();
     const priceKz = Number(newProdPrice);
     if (!newProdName.trim() || !priceKz || priceKz <= 0) {
-      onNotify('Preencha o nome e um preço válido em AOA.', 'error');
+      onNotify(isEn ? 'Enter a name and a valid price in AOA.' : 'Preencha o nome e um preço válido em AOA.', 'error');
       return;
     }
     setSavingNewProd(true);
@@ -450,7 +620,7 @@ export function AdminPanelTab({
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || 'Erro ao adicionar produto.');
+        throw new Error(d.error || (isEn ? 'Failed to add product.' : 'Erro ao adicionar produto.'));
       }
       setNewProdName('');
       setNewProdPrice('');
@@ -461,9 +631,14 @@ export function AdminPanelTab({
       setNewProdSpecs('');
       setNewProdVariants([]);
       await Promise.all([onCatalogRefresh(), fetchOverview()]);
-      onNotify('Produto adicionado à loja com código AT-... automático!', 'success');
+      onNotify(
+        isEn
+          ? 'Product added to the store with an automatic AT-... code!'
+          : 'Produto adicionado à loja com código AT-... automático!',
+        'success'
+      );
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao adicionar produto.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to add product.' : 'Erro ao adicionar produto.'), 'error');
     } finally {
       setSavingNewProd(false);
     }
@@ -511,13 +686,13 @@ export function AdminPanelTab({
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || 'Erro ao atualizar produto.');
+        throw new Error(d.error || (isEn ? 'Failed to update product.' : 'Erro ao atualizar produto.'));
       }
       setEditingProd(null);
       await Promise.all([onCatalogRefresh(), fetchOverview()]);
-      onNotify('Produto atualizado em tempo real!', 'success');
+      onNotify(isEn ? 'Product updated in real time!' : 'Produto atualizado em tempo real!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao atualizar produto.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to update product.' : 'Erro ao atualizar produto.'), 'error');
     } finally {
       setSavingEditProd(false);
     }
@@ -540,11 +715,11 @@ export function AdminPanelTab({
         body: JSON.stringify({ commissions: parsed }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Falha ao guardar comissões.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to save commissions.' : 'Falha ao guardar comissões.'));
       await Promise.all([onCatalogRefresh(), fetchOverview()]);
-      onNotify('Percentagens de comissão de afiliado atualizadas!', 'success');
+      onNotify(isEn ? 'Affiliate commission percentages updated!' : 'Percentagens de comissão de afiliado atualizadas!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao guardar comissões.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to save commissions.' : 'Erro ao guardar comissões.'), 'error');
     } finally {
       setSavingCatCommissions(false);
     }
@@ -560,9 +735,9 @@ export function AdminPanelTab({
       if (!res.ok) throw new Error();
       setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
       await Promise.all([onCatalogRefresh(), fetchOverview()]);
-      onNotify('Produto removido/ocultado da loja.', 'info');
+      onNotify(isEn ? 'Product removed/hidden from the store.' : 'Produto removido/ocultado da loja.', 'info');
     } catch {
-      onNotify('Erro ao remover produto.', 'error');
+      onNotify(isEn ? 'Failed to remove product.' : 'Erro ao remover produto.', 'error');
     }
   };
 
@@ -577,9 +752,9 @@ export function AdminPanelTab({
       if (!res.ok) throw new Error();
       setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
       await Promise.all([onCatalogRefresh(), fetchOverview()]);
-      onNotify('Produto restaurado e visível na loja!', 'success');
+      onNotify(isEn ? 'Product restored and visible in the store!' : 'Produto restaurado e visível na loja!', 'success');
     } catch {
-      onNotify('Erro ao restaurar produto.', 'error');
+      onNotify(isEn ? 'Failed to restore product.' : 'Erro ao restaurar produto.', 'error');
     }
   };
 
@@ -588,7 +763,7 @@ export function AdminPanelTab({
     e.target.value = '';
     if (!file) return;
     if (file.size > 45 * 1024 * 1024) {
-      onNotify('O vídeo excede o limite de 45 MB.', 'error');
+      onNotify(isEn ? 'Video exceeds the 45 MB limit.' : 'O vídeo excede o limite de 45 MB.', 'error');
       return;
     }
     setUploadingFeedVideo(true);
@@ -605,11 +780,11 @@ export function AdminPanelTab({
         body: file,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.videoUrl) throw new Error(data.error || 'Falha ao enviar vídeo.');
+      if (!res.ok || !data.videoUrl) throw new Error(data.error || (isEn ? 'Failed to upload video.' : 'Falha ao enviar vídeo.'));
       setFeedVideoUrl(data.videoUrl);
-      onNotify('Vídeo anexado à publicação do Feed!', 'success');
+      onNotify(isEn ? 'Video attached to the Feed post!' : 'Vídeo anexado à publicação do Feed!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao carregar vídeo.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to upload video.' : 'Erro ao carregar vídeo.'), 'error');
     } finally {
       setUploadingFeedVideo(false);
     }
@@ -626,7 +801,7 @@ export function AdminPanelTab({
         headers,
         body: JSON.stringify({
           title: feedTitle.trim(),
-          category: feedCategory.trim() || 'Novidade',
+          category: feedCategory.trim() || (isEn ? 'Update' : 'Novidade'),
           caption: feedCaption.trim(),
           imageUrl: feedImage.trim(),
           videoUrl: feedVideoUrl.trim(),
@@ -638,9 +813,9 @@ export function AdminPanelTab({
       setFeedImage('');
       setFeedVideoUrl('');
       await fetchOverview();
-      onNotify('Publicação lançada no Feed!', 'success');
+      onNotify(isEn ? 'Post published to the Feed!' : 'Publicação lançada no Feed!', 'success');
     } catch {
-      onNotify('Erro ao publicar no Feed.', 'error');
+      onNotify(isEn ? 'Failed to publish to Feed.' : 'Erro ao publicar no Feed.', 'error');
     } finally {
       setPublishingFeed(false);
     }
@@ -651,7 +826,7 @@ export function AdminPanelTab({
       const headers = await getAuthHeaders();
       await fetch(`/api/admin/feeds/${encodeURIComponent(feedId)}`, { method: 'DELETE', headers });
       await fetchOverview();
-      onNotify('Feed removido.', 'info');
+      onNotify(isEn ? 'Feed post removed.' : 'Feed removido.', 'info');
     } catch {}
   };
 
@@ -676,9 +851,9 @@ export function AdminPanelTab({
       setGroupNamePt('');
       setGroupDesc('');
       await fetchOverview();
-      onNotify('Nova área científica criada!', 'success');
+      onNotify(isEn ? 'New scientific group created!' : 'Nova área científica criada!', 'success');
     } catch {
-      onNotify('Erro ao criar área.', 'error');
+      onNotify(isEn ? 'Failed to create group.' : 'Erro ao criar área.', 'error');
     } finally {
       setCreatingGroup(false);
     }
@@ -693,9 +868,9 @@ export function AdminPanelTab({
       });
       if (!res.ok) throw new Error();
       await fetchOverview();
-      onNotify('Área removida.', 'info');
+      onNotify(isEn ? 'Group removed.' : 'Área removida.', 'info');
     } catch {
-      onNotify('O grupo Geral não pode ser removido.', 'error');
+      onNotify(isEn ? 'The General group cannot be removed.' : 'O grupo Geral não pode ser removido.', 'error');
     }
   };
 
@@ -708,7 +883,7 @@ export function AdminPanelTab({
         body: JSON.stringify({ status }),
       });
       await fetchOverview();
-      onNotify('Estado da denúncia atualizado.', 'success');
+      onNotify(isEn ? 'Report status updated.' : 'Estado da denúncia atualizado.', 'success');
     } catch {}
   };
 
@@ -719,7 +894,7 @@ export function AdminPanelTab({
         `/api/admin/messages/${encodeURIComponent(groupId)}/${encodeURIComponent(msgId)}`,
         { method: 'DELETE', headers }
       );
-      onNotify('Mensagem ofensiva removida do grupo.', 'info');
+      onNotify(isEn ? 'Offensive message removed from the group.' : 'Mensagem ofensiva removida do grupo.', 'info');
     } catch {}
   };
 
@@ -734,7 +909,12 @@ export function AdminPanelTab({
         body: JSON.stringify({ userId: user.userId, email: user.email }),
       });
       await fetchOverview();
-      onNotify(user.banned ? 'Utilizador reativado.' : 'Utilizador removido/suspenso.', 'info');
+      onNotify(
+        user.banned
+          ? isEn ? 'User reactivated.' : 'Utilizador reativado.'
+          : isEn ? 'User suspended/removed.' : 'Utilizador removido/suspenso.',
+        'info'
+      );
     } catch {}
   };
 
@@ -753,9 +933,9 @@ export function AdminPanelTab({
       if (!res.ok) throw new Error(data.error);
       setRoleEmail('');
       await fetchOverview();
-      onNotify('Permissão administrativa atualizada!', 'success');
+      onNotify(isEn ? 'Admin permission updated!' : 'Permissão administrativa atualizada!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao adicionar administrador.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to add administrator.' : 'Erro ao adicionar administrador.'), 'error');
     } finally {
       setSavingRole(false);
     }
@@ -767,7 +947,7 @@ export function AdminPanelTab({
       const headers = await getAuthHeaders();
       await fetch(`/api/admin/roles/${encodeURIComponent(email)}`, { method: 'DELETE', headers });
       await fetchOverview();
-      onNotify('Administrador removido.', 'info');
+      onNotify(isEn ? 'Administrator removed.' : 'Administrador removido.', 'info');
     } catch {}
   };
 
@@ -788,12 +968,16 @@ export function AdminPanelTab({
       await fetchOverview();
       onNotify(
         enabled
-          ? 'Modo de manutenção ATIVADO. Apenas administradores podem entrar.'
+          ? isEn
+            ? 'Maintenance mode ENABLED. Only administrators can sign in.'
+            : 'Modo de manutenção ATIVADO. Apenas administradores podem entrar.'
+          : isEn
+          ? 'Platform reopened to the public.'
           : 'Plataforma reaberta ao público.',
         enabled ? 'info' : 'success'
       );
     } catch {
-      onNotify('Falha ao atualizar manutenção.', 'error');
+      onNotify(isEn ? 'Failed to update maintenance mode.' : 'Falha ao atualizar manutenção.', 'error');
     } finally {
       setSavingMaint(false);
     }
@@ -808,11 +992,11 @@ export function AdminPanelTab({
         { method: 'POST', headers }
       );
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Falha ao autorizar formador.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to authorize instructor.' : 'Falha ao autorizar formador.'));
       await fetchOverview();
-      onNotify('Candidato autorizado como Formador de Cursos Pagos!', 'success');
+      onNotify(isEn ? 'Applicant authorized as a Paid Courses Instructor!' : 'Candidato autorizado como Formador de Cursos Pagos!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao autorizar formador.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to authorize instructor.' : 'Erro ao autorizar formador.'), 'error');
     }
   };
 
@@ -826,14 +1010,16 @@ export function AdminPanelTab({
         body: JSON.stringify({ status }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Falha ao atualizar inscrição.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to update enrollment.' : 'Falha ao atualizar inscrição.'));
       await fetchOverview();
       onNotify(
-        status === 'approved' ? 'Inscrição aprovada e acesso desbloqueado!' : 'Inscrição recusada.',
+        status === 'approved'
+          ? isEn ? 'Enrollment approved and access unlocked!' : 'Inscrição aprovada e acesso desbloqueado!'
+          : isEn ? 'Enrollment declined.' : 'Inscrição recusada.',
         status === 'approved' ? 'success' : 'info'
       );
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao rever inscrição.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to review enrollment.' : 'Erro ao rever inscrição.'), 'error');
     }
   };
 
@@ -846,11 +1032,11 @@ export function AdminPanelTab({
         headers,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Falha ao apagar curso.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete course.' : 'Falha ao apagar curso.'));
       await fetchOverview();
-      onNotify('Curso pago apagado definitivamente.', 'info');
+      onNotify(isEn ? 'Paid course permanently deleted.' : 'Curso pago apagado definitivamente.', 'info');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao apagar curso.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to delete course.' : 'Erro ao apagar curso.'), 'error');
     }
   };
 
@@ -863,11 +1049,11 @@ export function AdminPanelTab({
         { method: 'DELETE', headers }
       );
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Falha ao apagar vídeo.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete video.' : 'Falha ao apagar vídeo.'));
       await fetchOverview();
-      onNotify('Vídeo removido do curso.', 'info');
+      onNotify(isEn ? 'Video removed from the course.' : 'Vídeo removido do curso.', 'info');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao apagar vídeo.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to delete video.' : 'Erro ao apagar vídeo.'), 'error');
     }
   };
 
@@ -880,11 +1066,11 @@ export function AdminPanelTab({
         { method: 'DELETE', headers }
       );
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Falha ao apagar exercício.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete exercise.' : 'Falha ao apagar exercício.'));
       await fetchOverview();
-      onNotify('Exercício removido do curso.', 'info');
+      onNotify(isEn ? 'Exercise removed from the course.' : 'Exercício removido do curso.', 'info');
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao apagar exercício.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to delete exercise.' : 'Erro ao apagar exercício.'), 'error');
     }
   };
 
@@ -944,6 +1130,15 @@ export function AdminPanelTab({
             id: 'security',
             label: `${isEn ? 'Reports & Security' : 'Denúncias & Segurança'} (${m.openReports})`,
             icon: AlertTriangle,
+          },
+          {
+            id: 'support',
+            label: `${isEn ? 'Support (Chat)' : 'Suporte (Chat)'}${
+              (unreadSupportCount || m.unreadSupportThreads || 0) > 0
+                ? ` (${unreadSupportCount || m.unreadSupportThreads || 0})`
+                : ''
+            }`,
+            icon: LifeBuoy,
           },
           { id: 'products', label: isEn ? 'Store Products' : 'Loja & Produtos', icon: Package },
           { id: 'community', label: isEn ? 'Feeds & Areas' : 'Feeds & Áreas', icon: Hash },
@@ -2941,6 +3136,248 @@ export function AdminPanelTab({
               >
                 Fechar
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION: Support Chat (User ↔ Admin) with AI Quick-Reply Toggle */}
+      {section === 'support' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-[#14141c] border border-[#262632]">
+            <div className="space-y-0.5">
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <LifeBuoy className="w-4 h-4 text-emerald-400" />
+                <span>{isEn ? 'User Support Inbox' : 'Suporte aos Utilizadores (Chat)'}</span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                {isEn
+                  ? 'Reply directly to user reports and toggle automatic AI quick-replies on or off.'
+                  : 'Responda diretamente aos problemas reportados e ative ou desative as respostas prontas da IA.'}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={handleToggleSupportAi}
+                disabled={supportTogglingAi}
+                className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+                  supportAiEnabled
+                    ? 'bg-teal-500/15 border-teal-400/50 text-teal-200'
+                    : 'bg-[#1a1a24] border-[#2d2d39] text-slate-300 hover:text-white'
+                }`}
+              >
+                {supportTogglingAi ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Bot className={`w-3.5 h-3.5 ${supportAiEnabled ? 'text-teal-300' : 'text-slate-500'}`} />
+                )}
+                <span>
+                  {isEn ? 'AI Quick Replies:' : 'IA Respostas Prontas:'}{' '}
+                  <strong>{supportAiEnabled ? 'ON' : 'OFF'}</strong>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fetchSupportThreads(false)}
+                className="px-3 py-2 rounded-xl bg-[#1a1a24] hover:bg-[#232332] border border-[#2d2d39] text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${supportLoading ? 'animate-spin' : ''}`} />
+                <span>{isEn ? 'Refresh' : 'Atualizar'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[480px]">
+            {/* Left: Thread list */}
+            <div className="lg:col-span-4 rounded-2xl bg-[#14141c] border border-[#262632] flex flex-col overflow-hidden max-h-[540px]">
+              <div className="px-4 py-3 border-b border-[#24242f] text-xs font-bold text-slate-300 flex items-center justify-between">
+                <span>{isEn ? 'Conversations' : 'Conversas'}</span>
+                <span className="text-[11px] text-slate-400">{supportThreads.length}</span>
+              </div>
+              <div className="flex-1 overflow-y-auto divide-y divide-[#1e1e28] custom-scrollbar">
+                {supportLoading && supportThreads.length === 0 ? (
+                  <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-400">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>{isEn ? 'Loading...' : 'A carregar...'}</span>
+                  </div>
+                ) : supportThreads.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-400 space-y-2">
+                    <MessageSquare className="w-7 h-7 mx-auto text-slate-600" />
+                    <p>
+                      {isEn
+                        ? 'No support messages yet.'
+                        : 'Ainda não há mensagens de suporte.'}
+                    </p>
+                  </div>
+                ) : (
+                  supportThreads.map((t) => {
+                    const active = activeSupportThread?.id === t.id;
+                    const lastMsg = t.messages[t.messages.length - 1];
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedSupportId(t.id)}
+                        className={`w-full text-left p-3.5 transition-colors cursor-pointer ${
+                          active ? 'bg-emerald-500/10 border-l-2 border-emerald-400' : 'hover:bg-[#1b1b26]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="text-xs font-bold text-white truncate">{t.userName}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {(t.unreadForAdmin || 0) > 0 && t.status === 'open' && (
+                              <span className="w-2 h-2 rounded-full bg-amber-400" />
+                            )}
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                                t.status === 'resolved'
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-amber-500/15 text-amber-300'
+                              }`}
+                            >
+                              {t.status === 'resolved'
+                                ? isEn
+                                  ? 'Resolved'
+                                  : 'Resolvido'
+                                : isEn
+                                  ? 'Open'
+                                  : 'Aberto'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate mb-1">{t.userEmail}</div>
+                        <div className="text-[11px] text-slate-300 line-clamp-1">
+                          {lastMsg ? lastMsg.text : '—'}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Right: Active conversation */}
+            <div className="lg:col-span-8 rounded-2xl bg-[#14141c] border border-[#262632] flex flex-col overflow-hidden h-[540px]">
+              {!activeSupportThread ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center text-xs text-slate-400 gap-2 p-8">
+                  <LifeBuoy className="w-8 h-8 text-slate-600" />
+                  <span>
+                    {isEn
+                      ? 'Select a support conversation to view and reply.'
+                      : 'Selecione uma conversa de suporte para ler e responder.'}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="px-4 py-3 border-b border-[#24242f] flex flex-wrap items-center justify-between gap-2 bg-[#111118]">
+                    <div>
+                      <div className="text-sm font-bold text-white">{activeSupportThread.userName}</div>
+                      <div className="text-[11px] text-slate-400">{activeSupportThread.userEmail}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateSupportStatus(
+                          activeSupportThread.id,
+                          activeSupportThread.status === 'resolved' ? 'open' : 'resolved'
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                        activeSupportThread.status === 'resolved'
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                          : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                      }`}
+                    >
+                      {activeSupportThread.status === 'resolved'
+                        ? isEn
+                          ? 'Reopen Ticket'
+                          : 'Reabrir'
+                        : isEn
+                          ? 'Mark Resolved'
+                          : 'Marcar Resolvido'}
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar bg-[#0e0e13]">
+                    {activeSupportThread.messages.map((msg) => {
+                      const isAdminMsg = msg.senderRole === 'admin';
+                      const isAiMsg = msg.senderRole === 'ai';
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isAdminMsg || isAiMsg ? 'items-end' : 'items-start'}`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-0.5 px-1">
+                            {isAiMsg && <Bot className="w-3 h-3 text-teal-400" />}
+                            {isAdminMsg && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              {isAiMsg
+                                ? isEn
+                                  ? 'Allva AI · Auto Reply'
+                                  : 'Allva AI · Resposta Pronta'
+                                : isAdminMsg
+                                  ? `${msg.senderName} · Admin`
+                                  : msg.senderName}
+                            </span>
+                            <span className="text-[9px] text-slate-600">
+                              {new Date(msg.createdAt).toLocaleString([], {
+                                day: '2-digit',
+                                month: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <div
+                            className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                              isAdminMsg
+                                ? 'bg-emerald-600 text-white rounded-br-sm'
+                                : isAiMsg
+                                  ? 'bg-teal-950/80 border border-teal-500/40 text-teal-100 rounded-br-sm'
+                                  : 'bg-[#1a1a24] border border-[#2d2d39] text-slate-100 rounded-bl-sm'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div ref={supportEndRef} />
+                  </div>
+
+                  <form
+                    onSubmit={handleSendSupportReply}
+                    className="p-3 border-t border-[#24242f] bg-[#111118] flex items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={supportReplyText}
+                      onChange={(e) => setSupportReplyText(e.target.value)}
+                      placeholder={
+                        isEn
+                          ? 'Write your reply as administrator...'
+                          : 'Escreva a sua resposta como administrador...'
+                      }
+                      className="flex-1 bg-[#0e0e13] border border-[#2d2d39] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={supportSending || !supportReplyText.trim()}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      {supportSending ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isEn ? 'Reply' : 'Responder'}</span>
+                    </button>
+                  </form>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -19,6 +19,12 @@
           "type": "string",
           "maxLength": 32
         },
+        "phoneVisible": {
+          "type": "boolean"
+        },
+        "twoFactorEnabled": {
+          "type": "boolean"
+        },
         "name": {
           "type": "string",
           "maxLength": 120

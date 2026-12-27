@@ -27,6 +27,7 @@ import {
 } from '../data/storeCatalog';
 import { AppLanguage } from '../store';
 import { AdminRole, ProvinceDeliverySetting } from '../lib/communityTypes';
+import { AllvaLogoConstellationBackdrop } from './AllvaLogoConstellationBackdrop';
 
 export interface PartnershipSubmission {
   id: string;
@@ -67,50 +68,37 @@ export function StoreAboutTab({
   const info = ALLVATRONICS_COMPANY_INFO;
 
   return (
-    <div className="space-y-10 pb-16">
-      {/* Main Company Profile Card (PDF Page 2) */}
-      <section className="rounded-2xl bg-[#16161a] border border-[#2d2d33] p-6 md:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        <div className="lg:col-span-7 space-y-4">
-          <div className="text-xs font-semibold text-emerald-400 tracking-wide">
-            {info.brand} · {info.tagline} · Angola
-          </div>
-          <h1
-            style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
-            className="text-3xl md:text-4xl font-bold text-white leading-tight"
-          >
-            {isEn
-              ? 'Making electronics, IoT, and robotics accessible across Angola.'
-              : 'A tornar a electrónica, IoT e robótica mais acessíveis em Angola.'}
-          </h1>
-          <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-            {isEn ? info.whoWeAreEn : info.whoWeArePt}
-          </p>
-          <p className="text-sm text-slate-400 leading-relaxed">
-            {isEn ? info.whatWeSupplyEn : info.whatWeSupplyPt}
-          </p>
-
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={onOpenStore}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer"
+    <div className="relative rounded-2xl overflow-hidden">
+      <AllvaLogoConstellationBackdrop
+        mode="absolute"
+        blurClassName="blur-[4px]"
+        overlayClassName="bg-[#0b0c12]/62 backdrop-blur-[8px]"
+      />
+      <div className="relative z-10 space-y-10 pb-16 pt-2 px-1 sm:px-2">
+        {/* Main Company Profile Card (PDF Page 2) */}
+        <section className="rounded-2xl bg-[#16161a]/80 backdrop-blur-md border border-[#2d2d33] p-6 md:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <div className="text-xs font-semibold text-emerald-400 tracking-wide">
+              {info.brand} · {info.tagline} · Angola
+            </div>
+            <h1
+              style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
+              className="text-3xl md:text-4xl font-bold text-white leading-tight"
             >
-              <ShoppingBag className="w-4 h-4" />
-              <span>{isEn ? 'Browse Store' : 'Ver Catálogo da Loja'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPrototyping}
-              className="px-5 py-2.5 rounded-xl bg-[#0f0f13] hover:bg-[#1f1f29] border border-indigo-500/40 text-indigo-300 text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              <Cpu className="w-4 h-4" />
-              <span>{isEn ? 'Launch Prototyping' : 'Ir para Prototipagem'}</span>
-            </button>
+              {isEn
+                ? 'Making electronics, IoT, and robotics accessible across Angola.'
+                : 'A tornar a electrónica, IoT e robótica mais acessíveis em Angola.'}
+            </h1>
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+              {isEn ? info.whoWeAreEn : info.whoWeArePt}
+            </p>
+            <p className="text-sm text-slate-400 leading-relaxed">
+              {isEn ? info.whatWeSupplyEn : info.whatWeSupplyPt}
+            </p>
           </div>
-        </div>
 
         {/* Official HQ & Contacts Card */}
-        <div className="lg:col-span-5 rounded-2xl bg-[#0f0f13] border border-[#2d2d33] p-6 space-y-4">
+        <div className="lg:col-span-5 rounded-2xl bg-[#0f0f13]/80 backdrop-blur-md border border-[#2d2d33] p-6 space-y-4">
           <div className="flex items-center gap-3">
             <img
               src="/assets/aistudio/IMG_8017_c360fe63.jpeg"
@@ -158,7 +146,7 @@ export function StoreAboutTab({
 
       {/* Equipa, Público-Alvo & Serviços Reais (PDF Page 2) */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-6 rounded-2xl bg-[#16161a] border border-[#2d2d33] space-y-4">
+        <div className="p-6 rounded-2xl bg-[#16161a]/80 backdrop-blur-md border border-[#2d2d33] space-y-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
               <Cpu className="w-5 h-5" />
@@ -183,7 +171,7 @@ export function StoreAboutTab({
           </ul>
         </div>
 
-        <div className="p-6 rounded-2xl bg-[#16161a] border border-[#2d2d33] space-y-4">
+        <div className="p-6 rounded-2xl bg-[#16161a]/80 backdrop-blur-md border border-[#2d2d33] space-y-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
               <Users className="w-5 h-5" />
@@ -192,12 +180,15 @@ export function StoreAboutTab({
               <h2 className="text-base font-semibold text-white">
                 {isEn ? 'Team & Target Community' : 'Equipa AllvaTronics & Público-Alvo'}
               </h2>
-              <p className="text-xs text-slate-400">
-                {isEn
-                  ? 'Engineers, educators & maker community based in Lubango'
-                  : 'Equipa técnica e comunidade maker sediada no Lubango, Huíla'}
-              </p>
             </div>
+          </div>
+
+          <div className="relative rounded-xl overflow-hidden border border-[#2d2d33] aspect-[16/10] bg-[#0f0f13]">
+            <img
+              src="/assets/aistudio/IMG_4943_77e8df4f.png"
+              alt={isEn ? 'AllvaTronics Team (5 members)' : 'Equipa AllvaTronics (5 membros)'}
+              className="w-full h-full object-cover object-top"
+            />
           </div>
 
           <p className="text-sm text-slate-300 leading-relaxed">
@@ -222,7 +213,7 @@ export function StoreAboutTab({
         </div>
       </section>
 
-      <section className="rounded-2xl bg-gradient-to-r from-emerald-950/50 via-[#16161a] to-indigo-950/50 border border-[#2d2d33] p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="rounded-2xl bg-gradient-to-r from-emerald-950/60 via-[#16161a]/85 to-indigo-950/60 backdrop-blur-md border border-[#2d2d33] p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h3 className="text-lg font-bold text-white">
             {isEn
@@ -244,6 +235,7 @@ export function StoreAboutTab({
           <ArrowRight className="w-4 h-4" />
         </button>
       </section>
+      </div>
     </div>
   );
 }
@@ -504,19 +496,49 @@ export function StoreHelpPartnersTab({
     }
   };
 
-  const quickPrompts = isEn
-    ? [
-        'How much are Arduino UNO, ESP32 & Servo SG90?',
-        'What are the AllvaTronics Lubango HQ contacts?',
-        'How does delivery work across Angola?',
-        'How can I join as an AllvaTronics Affiliate?',
-      ]
-    : [
-        'Quanto custam o Arduino UNO, ESP32 e Servo SG90?',
-        'Quais são os contactos e sede da AllvaTronics?',
-        'Como funcionam as entregas nas 21 províncias?',
-        'Como funciona o programa Afiliado AllvaTronics?',
-      ];
+  const preparedAnswers: Record<string, string> = isEn
+    ? {
+        'How much are Arduino UNO, ESP32 & Servo SG90?':
+          'Official AllvaTronics prices:\n• Arduino UNO Compatible: 13.500 AOA\n• ESP32 DevKit WROOM-32: 15.850 AOA\n• Servo Motor SG90: 7.000 AOA\nYou can add them directly from the **Loja** tab.',
+        'What are the AllvaTronics Lubango HQ contacts?':
+          'Headquarters: **Lubango, Huíla, Angola**\n• Phone / WhatsApp: +244 946 644 558 | +244 954 847 832\n• Email: allvatronics@gmail.com\n• Social: @allvatronics',
+        'How does delivery work across Angola?':
+          'We deliver across all **21 provinces of Angola**, dispatched from Lubango and partner hubs. Huíla deliveries are free; neighboring southern provinces and national destinations show exact fees at checkout.',
+        'How can I join as an AllvaTronics Affiliate?':
+          'Open the **Afiliados** form right inside **Ajuda & Parcerias**, fill in your details and submit. You receive your personal referral code immediately to earn commissions on every sale by category.',
+      }
+    : {
+        'Quanto custam o Arduino UNO, ESP32 e Servo SG90?':
+          'Preços oficiais da AllvaTronics:\n• Arduino UNO Compatível: 13.500 AOA\n• ESP32 DevKit WROOM-32: 15.850 AOA\n• Servo Motor SG90: 7.000 AOA\nPode adicionar qualquer um diretamente na aba **Loja**.',
+        'Quais são os contactos e sede da AllvaTronics?':
+          'Sede: **Lubango, Huíla, Angola**\n• Telefone / WhatsApp: +244 946 644 558 | +244 954 847 832\n• E-mail: allvatronics@gmail.com\n• Redes sociais: @allvatronics',
+        'Como funcionam as entregas nas 21 províncias?':
+          'Fazemos entregas em todas as **21 províncias de Angola** a partir de Lubango e parceiros nacionais. Na Huíla a entrega é gratuita e para as restantes províncias o valor exato aparece no carrinho ao finalizar a encomenda.',
+        'Como funciona o programa Afiliado AllvaTronics?':
+          'Preencha o formulário **Afiliados** nesta aba de **Ajuda & Parcerias**. Ao submeter, recebe imediatamente o seu código pessoal para divulgar e ganhar comissão por categoria em cada venda confirmada.',
+      };
+
+  const quickPrompts = Object.keys(preparedAnswers);
+
+  const sendStoreAiQuestionInstant = async (overrideText?: string) => {
+    const question = (overrideText ?? chatInput).trim();
+    if (!question || chatLoading) return;
+    const prepared = preparedAnswers[question];
+    if (prepared) {
+      const now = Date.now();
+      setChatMessages((prev) => [
+        ...prev,
+        { id: `${now}-u`, sender: 'user', text: question },
+        { id: `${now + 1}-a`, sender: 'ai', text: prepared },
+      ]);
+      if (!overrideText) setChatInput('');
+      window.setTimeout(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 40);
+      return;
+    }
+    await sendStoreAiQuestion(overrideText);
+  };
 
   return (
     <div className="space-y-8 pb-16">
@@ -652,7 +674,7 @@ export function StoreHelpPartnersTab({
                     key={q}
                     type="button"
                     disabled={chatLoading}
-                    onClick={() => sendStoreAiQuestion(q)}
+                    onClick={() => sendStoreAiQuestionInstant(q)}
                     className="px-2.5 py-1.5 rounded-lg bg-[#191922] hover:bg-[#222230] border border-[#2d2d38] hover:border-emerald-500/50 text-[11px] text-slate-200 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
                     {q}
@@ -664,7 +686,7 @@ export function StoreHelpPartnersTab({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  sendStoreAiQuestion();
+                  sendStoreAiQuestionInstant();
                 }}
                 className="p-2.5 border-t border-[#2d2d33] bg-[#14141b] flex items-center gap-2 shrink-0"
               >

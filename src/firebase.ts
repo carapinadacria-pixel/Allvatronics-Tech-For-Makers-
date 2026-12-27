@@ -15,12 +15,20 @@ import {
   MultiFactorResolver,
 } from 'firebase/auth';
 import { getFirestore, initializeFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+// Default web config provided for project allvatronics-tech (overridable via VITE_FIREBASE_* env vars)
+const DEFAULT_ALLVATRONICS_CONFIG = {
+  apiKey: "AIzaSyASMP3ajlixtN593uOOpgo00FvHD2X7LvU",
+  authDomain: "allvatronics-tech.firebaseapp.com",
+  projectId: "allvatronics-tech",
+  storageBucket: "allvatronics-tech.firebasestorage.app",
+  messagingSenderId: "472803894046",
+  appId: "1:472803894046:web:f1c5346c017abdf1e5df0f",
+  firestoreDatabaseId: "(default)",
+};
 
 const env = (import.meta as any).env || {};
-const baseConfig = firebaseConfig as any;
 const resolvedFirebaseConfig: any = {
-  ...baseConfig,
+  ...DEFAULT_ALLVATRONICS_CONFIG,
   ...(env.VITE_FIREBASE_API_KEY ? { apiKey: env.VITE_FIREBASE_API_KEY } : {}),
   ...(env.VITE_FIREBASE_AUTH_DOMAIN ? { authDomain: env.VITE_FIREBASE_AUTH_DOMAIN } : {}),
   ...(env.VITE_FIREBASE_PROJECT_ID ? { projectId: env.VITE_FIREBASE_PROJECT_ID } : {}),
@@ -43,7 +51,8 @@ if (!isRemixed) {
   try {
     const isExistingApp = getApps().length > 0;
     app = isExistingApp ? getApp() : initializeApp(resolvedFirebaseConfig);
-    const dbId = configAny.firestoreDatabaseId || undefined;
+    const rawDbId = String(configAny.firestoreDatabaseId || '').trim();
+    const dbId = !rawDbId || rawDbId === '(default)' ? undefined : rawDbId;
     const firestoreSettings = {
       experimentalForceLongPolling: true,
       experimentalLongPollingOptions: { timeoutSeconds: 15 },
@@ -84,7 +93,7 @@ async function testConnection() {
       ...(controller ? { signal: controller.signal } : {}),
     });
     if (res.status === 404) {
-      console.warn(`Firestore database '${targetDb}' is not enabled yet in project ${projectId}.`);
+      console.info(`Firestore database '${targetDb}' awaiting initialization in project ${projectId}.`);
       return;
     }
     // 200 or 403 (PERMISSION_DENIED) confirms the Firestore backend is live and enforcing rules.
@@ -128,6 +137,8 @@ export const getAccessToken = async (): Promise<string | null> => {
 
 export const ensureUserProfile = async (user: User, fallbackName?: string) => {
   if (isRemixed || !db || !user || user.isAnonymous) return;
+  const isVerified = Boolean(user.emailVerified || (user.phoneNumber && user.phoneNumber.length >= 6));
+  if (!isVerified) return;
   try {
     const userRef = doc(db, "users", user.uid);
     const snap = await getDoc(userRef);

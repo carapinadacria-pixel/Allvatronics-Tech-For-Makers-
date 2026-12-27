@@ -131,6 +131,41 @@ export function getSemanticPinsForComponent(compType: string, pinCount: number, 
   return Array.from({ length: count }, (_, i) => `P${i + 1}`);
 }
 
+function resolveFr4HexColor(boardColor?: string): string {
+  const c = (boardColor || 'green').trim().toLowerCase();
+  if (c.startsWith('#')) return c;
+  if (c === 'red') return '#611111';
+  if (c === 'blue') return '#0f235e';
+  if (c === 'black') return '#1a1a1a';
+  if (c === 'white') return '#d4d4d4';
+  if (c === 'purple') return '#331366';
+  return '#0f4225';
+}
+
+function resolveTraceHexColor(traceColor?: string): string {
+  const c = (traceColor || 'silver').trim().toLowerCase();
+  if (c.startsWith('#')) return c;
+  if (c === 'gold') return '#fbbf24';
+  if (c === 'copper' || c === 'bronze') return '#b45309';
+  return '#e2e8f0';
+}
+
+function detectPcbRole(compType: string, schType?: string): 'connector' | 'component' {
+  const t = (schType || compType || '').toLowerCase();
+  if (
+    t.includes('usb') ||
+    t.includes('hdmi') ||
+    t.includes('jack') ||
+    t.includes('switch') ||
+    t.includes('pushbutton') ||
+    t.includes('potentiometer') ||
+    t.includes('pinheader')
+  ) {
+    return 'connector';
+  }
+  return 'component';
+}
+
 function get3DAppearanceForPcbPart(compType: string, schType?: string): {
   shapeType: string;
   hexColor: string;
@@ -139,52 +174,216 @@ function get3DAppearanceForPcbPart(compType: string, schType?: string): {
   roughness: number;
   emissive?: string;
   emissiveIntensity?: number;
+  subShapes?: any[];
 } {
   const t = (schType || compType || '').toLowerCase();
   if (t.includes('arduino')) {
-    return { shapeType: 'rounded_box', hexColor: '#0284c7', scale: [8.5, 1.5, 11.5], metalness: 0.25, roughness: 0.4 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#0284c7',
+      scale: [8.5, 1.8, 11.5],
+      metalness: 0.25,
+      roughness: 0.4,
+      subShapes: [
+        { type: 'rounded_box', args: [8.2, 0.35, 11.2], position: [0, -0.7, 0], color: '#0369a1', metalness: 0.2, roughness: 0.45 },
+        { type: 'rounded_box', args: [2.2, 1.4, 2.8], position: [-1.7, 0.2, -4.6], color: '#cbd5e1', metalness: 0.92, roughness: 0.18 },
+        { type: 'cylinder', args: [0.65, 0.65, 1.8, 20], position: [2.3, 0.05, -4.6], rotation: [Math.PI / 2, 0, 0], color: '#0f172a', metalness: 0.2, roughness: 0.5 },
+        { type: 'box', args: [1.5, 0.55, 4.6], position: [0.6, -0.25, 0.8], color: '#111827', metalness: 0.2, roughness: 0.5 },
+        { type: 'box', args: [0.65, 0.95, 8.2], position: [-3.4, -0.05, 0.5], color: '#18181b', metalness: 0.15, roughness: 0.6 },
+        { type: 'box', args: [0.65, 0.95, 8.2], position: [3.4, -0.05, 0.5], color: '#18181b', metalness: 0.15, roughness: 0.6 },
+      ],
+    };
   }
   if (t.includes('esp32') || t.includes('esp8266') || t.includes('stm32') || t.includes('raspberry')) {
-    return { shapeType: 'rounded_box', hexColor: '#1e293b', scale: [6.8, 1.4, 10.5], metalness: 0.35, roughness: 0.35 };
+    const isRpi = t.includes('raspberry');
+    return {
+      shapeType: 'custom',
+      hexColor: isRpi ? '#15803d' : '#1e293b',
+      scale: isRpi ? [10.2, 2.2, 7.0] : [5.2, 1.5, 9.6],
+      metalness: 0.35,
+      roughness: 0.35,
+      subShapes: isRpi
+        ? [
+            { type: 'rounded_box', args: [10.0, 0.35, 6.8], position: [0, -0.9, 0], color: '#15803d', metalness: 0.2, roughness: 0.45 },
+            { type: 'rounded_box', args: [2.2, 1.6, 2.2], position: [4.0, 0.05, 1.8], color: '#cbd5e1', metalness: 0.9, roughness: 0.2 },
+            { type: 'rounded_box', args: [2.2, 1.6, 2.0], position: [4.0, 0.05, -0.8], color: '#cbd5e1', metalness: 0.9, roughness: 0.2 },
+            { type: 'box', args: [7.6, 0.9, 0.8], position: [-0.8, -0.25, -2.5], color: '#111827', metalness: 0.3, roughness: 0.5 },
+            { type: 'rounded_box', args: [2.1, 0.4, 2.1], position: [-0.5, -0.5, 0.4], color: '#0f172a', metalness: 0.7, roughness: 0.3 },
+          ]
+        : [
+            { type: 'rounded_box', args: [5.0, 0.35, 9.4], position: [0, -0.55, 0], color: '#1e293b', metalness: 0.25, roughness: 0.4 },
+            { type: 'rounded_box', args: [3.4, 0.62, 3.6], position: [0, -0.05, -1.6], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+            { type: 'rounded_box', args: [1.5, 0.5, 1.1], position: [0, -0.15, 4.1], color: '#94a3b8', metalness: 0.9, roughness: 0.22 },
+            { type: 'box', args: [0.55, 0.65, 6.8], position: [-2.05, -0.4, -0.2], color: '#0f172a', metalness: 0.4, roughness: 0.4 },
+            { type: 'box', args: [0.55, 0.65, 6.8], position: [2.05, -0.4, -0.2], color: '#0f172a', metalness: 0.4, roughness: 0.4 },
+          ],
+    };
   }
   if (t.includes('battery_9v') || t.includes('battery') || t.includes('powersupply')) {
-    return { shapeType: 'rounded_box', hexColor: '#0f172a', scale: [5.5, 3.2, 8.5], metalness: 0.45, roughness: 0.35 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#0f172a',
+      scale: [5.5, 3.2, 8.5],
+      metalness: 0.45,
+      roughness: 0.35,
+      subShapes: [
+        { type: 'rounded_box', args: [5.4, 2.8, 8.2], position: [0, -0.15, 0], color: '#0f172a', metalness: 0.45, roughness: 0.38 },
+        { type: 'rounded_box', args: [5.45, 0.6, 2.2], position: [0, -0.15, 3.0], color: '#d97706', metalness: 0.65, roughness: 0.3 },
+        { type: 'cylinder', args: [0.45, 0.45, 0.55, 18], position: [-1.1, 1.4, -4.15], rotation: [Math.PI / 2, 0, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+        { type: 'cylinder', args: [0.55, 0.55, 0.55, 18], position: [1.1, 1.4, -4.15], rotation: [Math.PI / 2, 0, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+      ],
+    };
   }
   if (t.includes('cr2032')) {
-    return { shapeType: 'cylinder', hexColor: '#cbd5e1', scale: [4.2, 1.0, 4.2], metalness: 0.9, roughness: 0.2 };
+    return { shapeType: 'cylinder', hexColor: '#cbd5e1', scale: [4.2, 0.95, 4.2], metalness: 0.92, roughness: 0.18 };
   }
   if (t.includes('led')) {
-    return { shapeType: 'capsule', hexColor: '#ef4444', scale: [1.6, 2.4, 1.6], metalness: 0.1, roughness: 0.15, emissive: '#ef4444', emissiveIntensity: 1.8 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#ef4444',
+      scale: [1.7, 2.4, 1.7],
+      metalness: 0.1,
+      roughness: 0.15,
+      emissive: '#ef4444',
+      emissiveIntensity: 1.6,
+      subShapes: [
+        { type: 'cylinder', args: [0.72, 0.82, 0.28, 24], position: [0, -0.55, 0], color: '#dc2626', metalness: 0.1, roughness: 0.2, opacity: 0.9 },
+        { type: 'capsule', args: [0.62, 0.72, 12, 24], position: [0, 0.1, 0], color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 1.6, metalness: 0.05, roughness: 0.12, opacity: 0.85 },
+        { type: 'cylinder', args: [0.09, 0.09, 0.75, 10], position: [-0.26, -0.92, 0], color: '#cbd5e1', metalness: 0.95, roughness: 0.2 },
+        { type: 'cylinder', args: [0.09, 0.09, 0.75, 10], position: [0.26, -0.92, 0], color: '#cbd5e1', metalness: 0.95, roughness: 0.2 },
+      ],
+    };
   }
   if (t.includes('lamp')) {
-    return { shapeType: 'sphere', hexColor: '#fde047', scale: [3.2, 3.2, 3.2], metalness: 0.05, roughness: 0.15, emissive: '#facc15', emissiveIntensity: 1.6 };
+    return { shapeType: 'sphere', hexColor: '#fde047', scale: [3.2, 3.2, 3.2], metalness: 0.05, roughness: 0.15, emissive: '#facc15', emissiveIntensity: 1.5 };
   }
-  if (t.includes('resistor') || t.includes('pad')) {
-    return { shapeType: 'rounded_box', hexColor: '#d6b48c', scale: [3.0, 1.0, 1.3], metalness: 0.15, roughness: 0.6 };
+  if (t.includes('resistor')) {
+    return {
+      shapeType: 'custom',
+      hexColor: '#d6b48c',
+      scale: [3.6, 1.0, 1.2],
+      metalness: 0.1,
+      roughness: 0.55,
+      subShapes: [
+        { type: 'capsule', args: [0.42, 1.3, 8, 20], position: [0, 0.05, 0], rotation: [0, 0, Math.PI / 2], color: '#d6b48c', metalness: 0.08, roughness: 0.55 },
+        { type: 'cylinder', args: [0.44, 0.44, 0.18, 20], position: [-0.45, 0.05, 0], rotation: [0, 0, Math.PI / 2], color: '#ef4444', roughness: 0.4 },
+        { type: 'cylinder', args: [0.44, 0.44, 0.18, 20], position: [0, 0.05, 0], rotation: [0, 0, Math.PI / 2], color: '#ef4444', roughness: 0.4 },
+        { type: 'cylinder', args: [0.44, 0.44, 0.18, 20], position: [0.45, 0.05, 0], rotation: [0, 0, Math.PI / 2], color: '#78350f', roughness: 0.4 },
+        { type: 'cylinder', args: [0.09, 0.09, 3.4, 10], position: [0, 0.05, 0], rotation: [0, 0, Math.PI / 2], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+      ],
+    };
   }
   if (t.includes('capacitor')) {
-    return { shapeType: 'cylinder', hexColor: '#0369a1', scale: [1.9, 2.6, 1.9], metalness: 0.35, roughness: 0.35 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#0369a1',
+      scale: [2.0, 2.7, 2.0],
+      metalness: 0.35,
+      roughness: 0.35,
+      subShapes: [
+        { type: 'cylinder', args: [0.9, 0.9, 2.3, 28], position: [0, -0.05, 0], color: '#0369a1', metalness: 0.35, roughness: 0.35 },
+        { type: 'cylinder', args: [0.76, 0.76, 0.12, 24], position: [0, 1.12, 0], color: '#e2e8f0', metalness: 0.9, roughness: 0.2 },
+        { type: 'cylinder', args: [0.1, 0.1, 0.55, 10], position: [-0.32, -1.32, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+        { type: 'cylinder', args: [0.1, 0.1, 0.55, 10], position: [0.32, -1.32, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+      ],
+    };
   }
   if (t.includes('dip') || t.includes('timer555') || t.includes('opamp') || t.includes('ic') || t.includes('sop') || t.includes('qfp') || t.includes('bga')) {
-    return { shapeType: 'rounded_box', hexColor: '#111827', scale: [3.2, 1.1, 3.8], metalness: 0.2, roughness: 0.45 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#111827',
+      scale: [3.2, 1.1, 3.8],
+      metalness: 0.2,
+      roughness: 0.45,
+      subShapes: [
+        { type: 'rounded_box', args: [2.8, 0.75, 3.6], position: [0, 0.05, 0], color: '#111827', metalness: 0.18, roughness: 0.5 },
+        { type: 'box', args: [0.3, 0.5, 3.1], position: [-1.45, -0.25, 0], color: '#cbd5e1', metalness: 0.9, roughness: 0.22 },
+        { type: 'box', args: [0.3, 0.5, 3.1], position: [1.45, -0.25, 0], color: '#cbd5e1', metalness: 0.9, roughness: 0.22 },
+      ],
+    };
   }
   if (t.includes('oled')) {
-    return { shapeType: 'rounded_box', hexColor: '#0f172a', scale: [5.5, 1.2, 4.8], metalness: 0.25, roughness: 0.2, emissive: '#0ea5e9', emissiveIntensity: 0.6 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#0f172a',
+      scale: [5.6, 1.2, 4.9],
+      metalness: 0.25,
+      roughness: 0.2,
+      subShapes: [
+        { type: 'rounded_box', args: [5.5, 0.35, 4.8], position: [0, -0.35, 0], color: '#1e3a8a', metalness: 0.2, roughness: 0.4 },
+        { type: 'rounded_box', args: [5.0, 0.45, 3.6], position: [0, 0.05, 0.1], color: '#020617', metalness: 0.15, roughness: 0.1 },
+        { type: 'box', args: [4.3, 0.1, 2.7], position: [0, 0.3, 0.1], color: '#0ea5e9', emissive: '#0ea5e9', emissiveIntensity: 0.75, metalness: 0.1, roughness: 0.1 },
+      ],
+    };
   }
   if (t.includes('switch') || t.includes('pushbutton')) {
-    return { shapeType: 'rounded_box', hexColor: '#334155', scale: [2.4, 1.6, 2.4], metalness: 0.3, roughness: 0.45 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#334155',
+      scale: [2.4, 1.7, 2.4],
+      metalness: 0.3,
+      roughness: 0.45,
+      subShapes: [
+        { type: 'rounded_box', args: [2.2, 0.95, 2.2], position: [0, -0.3, 0], color: '#334155', metalness: 0.25, roughness: 0.45 },
+        { type: 'cylinder', args: [0.68, 0.72, 0.72, 24], position: [0, 0.48, 0], color: '#0f172a', metalness: 0.1, roughness: 0.45 },
+      ],
+    };
   }
   if (t.includes('buzzer') || t.includes('speaker')) {
-    return { shapeType: 'cylinder', hexColor: '#18181b', scale: [3.4, 2.2, 3.4], metalness: 0.2, roughness: 0.55 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#18181b',
+      scale: [3.4, 2.2, 3.4],
+      metalness: 0.2,
+      roughness: 0.55,
+      subShapes: [
+        { type: 'cylinder', args: [1.65, 1.65, 2.0, 32], position: [0, 0, 0], color: '#18181b', metalness: 0.2, roughness: 0.5 },
+        { type: 'cylinder', args: [0.42, 0.42, 0.22, 24], position: [0, 1.0, 0], color: '#94a3b8', metalness: 0.85, roughness: 0.25 },
+      ],
+    };
   }
   if (t.includes('usb')) {
-    return { shapeType: 'rounded_box', hexColor: '#94a3b8', scale: [2.4, 1.2, 2.6], metalness: 0.88, roughness: 0.2 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#94a3b8',
+      scale: [2.6, 1.25, 2.6],
+      metalness: 0.9,
+      roughness: 0.2,
+      subShapes: [
+        { type: 'rounded_box', args: [2.5, 1.15, 2.4], position: [0, 0, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.18 },
+        { type: 'box', args: [1.9, 0.6, 0.3], position: [0, 0, 1.15], color: '#0f172a', metalness: 0.2, roughness: 0.6 },
+      ],
+    };
   }
   if (t.includes('motor')) {
-    return { shapeType: 'cylinder', hexColor: '#64748b', scale: [3.5, 4.5, 3.5], metalness: 0.8, roughness: 0.28 };
+    return {
+      shapeType: 'custom',
+      hexColor: '#64748b',
+      scale: [3.5, 4.5, 3.5],
+      metalness: 0.8,
+      roughness: 0.28,
+      subShapes: [
+        { type: 'cylinder', args: [1.6, 1.6, 3.4, 32], position: [0, -0.3, 0], color: '#94a3b8', metalness: 0.85, roughness: 0.25 },
+        { type: 'cylinder', args: [0.35, 0.35, 1.4, 20], position: [0, 1.85, 0], color: '#cbd5e1', metalness: 0.95, roughness: 0.18 },
+      ],
+    };
   }
   if (t.includes('relay')) {
     return { shapeType: 'rounded_box', hexColor: '#0284c7', scale: [4.2, 3.2, 5.2], metalness: 0.15, roughness: 0.4 };
+  }
+  if (t.includes('ultrasonic')) {
+    return {
+      shapeType: 'custom',
+      hexColor: '#0284c7',
+      scale: [8.8, 3.0, 3.2],
+      metalness: 0.2,
+      roughness: 0.35,
+      subShapes: [
+        { type: 'rounded_box', args: [8.6, 2.8, 0.45], position: [0, 0, -0.9], color: '#0369a1', metalness: 0.2, roughness: 0.4 },
+        { type: 'cylinder', args: [1.35, 1.35, 2.0, 28], position: [-2.4, 0, 0.2], rotation: [Math.PI / 2, 0, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+        { type: 'cylinder', args: [1.35, 1.35, 2.0, 28], position: [2.4, 0, 0.2], rotation: [Math.PI / 2, 0, 0], color: '#cbd5e1', metalness: 0.92, roughness: 0.2 },
+      ],
+    };
   }
   return { shapeType: 'rounded_box', hexColor: '#334155', scale: [3.0, 1.4, 3.0], metalness: 0.35, roughness: 0.4 };
 }
@@ -231,22 +430,25 @@ export function buildCreatorImportFromPcb(
   const boardThickness = 1.6;
   const board3DW = Math.max(24, Number((boardW * SCALE).toFixed(2)));
   const board3DD = Math.max(18, Number((boardH * SCALE).toFixed(2)));
+  const fr4Hex = resolveFr4HexColor(board?.boardColor);
+  const traceHex = resolveTraceHexColor(board?.traceColor);
 
   parts.push({
     id: `pcb_board_${Date.now()}`,
     name: `Placa PCB Base (${projectName || 'Circuito'})`,
     category: 'PCB Importada',
+    pcbRole: 'board',
     color: 'text-emerald-400',
-    hexColor: board?.boardColor || '#065f46',
+    hexColor: fr4Hex,
     cost: 0,
     pins: [],
     defaultLogic: '',
     shapeType: board?.boardShape === 'circle' ? 'cylinder' : 'rounded_box',
-    bevelRadius: 0.2,
-    metalness: 0.25,
-    roughness: 0.42,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.12,
+    bevelRadius: 0.14,
+    metalness: 0.18,
+    roughness: 0.36,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.14,
     emissive: '#000000',
     emissiveIntensity: 0,
     opacity: 1,
@@ -256,6 +458,94 @@ export function buildCreatorImportFromPcb(
       rotation: [0, 0, 0],
       scale: [board3DW, boardThickness, board3DD],
     },
+  });
+
+  // 4 Corner brass/gold mounting holes for authentic PCB look & AI standoff alignment
+  const holeInset = Math.min(2.6, board3DW * 0.08, board3DD * 0.08);
+  const cornerPositions: Array<[number, number, string]> = [
+    [-board3DW / 2 + holeInset, -board3DD / 2 + holeInset, 'FL'],
+    [board3DW / 2 - holeInset, -board3DD / 2 + holeInset, 'FR'],
+    [-board3DW / 2 + holeInset, board3DD / 2 - holeInset, 'BL'],
+    [board3DW / 2 - holeInset, board3DD / 2 - holeInset, 'BR'],
+  ];
+  cornerPositions.forEach(([hx, hz, label]) => {
+    parts.push({
+      id: `pcb_hole_${label}_${Date.now()}`,
+      name: `Furo Fixação PCB (${label})`,
+      category: 'PCB Importada — Furo',
+      pcbRole: 'hole',
+      color: 'text-amber-300',
+      hexColor: '#d4af37',
+      cost: 0,
+      pins: [],
+      defaultLogic: '',
+      shapeType: 'custom',
+      metalness: 0.92,
+      roughness: 0.22,
+      opacity: 1,
+      transparent: false,
+      subShapes: [
+        { type: 'cylinder', args: [0.95, 0.95, boardThickness + 0.14, 24], position: [0, 0, 0], color: '#d4af37', metalness: 0.92, roughness: 0.2 },
+        { type: 'cylinder', args: [0.55, 0.55, boardThickness + 0.22, 24], position: [0, 0, 0], color: '#0b0d10', metalness: 0.1, roughness: 0.9 },
+      ],
+      transform: {
+        position: [Number(hx.toFixed(2)), boardThickness / 2, Number(hz.toFixed(2))],
+        rotation: [0, 0, 0],
+        scale: [1.9, boardThickness + 0.2, 1.9],
+      },
+    });
+  });
+
+  // Real 3D PCB copper/silver/gold trace segments on the board surface
+  let traceCountExported = 0;
+  traces.forEach((tr, tIdx) => {
+    if (!tr.points || tr.points.length < 2) return;
+    const isBottom = tr.layer === 'bottom';
+    const traceY = isBottom ? -0.09 : boardThickness + 0.09;
+    const traceWidth = Math.max(0.26, Math.min(1.1, (Number(tr.width) || 3) * SCALE * 1.15));
+    const traceH = 0.16;
+
+    for (let i = 0; i < tr.points.length - 1; i++) {
+      const p1 = tr.points[i];
+      const p2 = tr.points[i + 1];
+      const x1 = (p1.x - centerX) * SCALE;
+      const z1 = (p1.y - centerY) * SCALE;
+      const x2 = (p2.x - centerX) * SCALE;
+      const z2 = (p2.y - centerY) * SCALE;
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.08) continue;
+
+      const mx = Number(((x1 + x2) / 2).toFixed(2));
+      const mz = Number(((z1 + z2) / 2).toFixed(2));
+      const angle = Number((-Math.atan2(dz, dx)).toFixed(4));
+
+      parts.push({
+        id: `pcb_trace_${tIdx}_${i}_${Date.now()}`,
+        name: `Trilha PCB ${isBottom ? 'Bottom' : 'Top'} #${tIdx + 1}.${i + 1}`,
+        category: 'PCB Importada — Trilha',
+        pcbRole: 'trace',
+        color: 'text-amber-400',
+        hexColor: traceHex,
+        cost: 0,
+        pins: [],
+        defaultLogic: '',
+        shapeType: 'rounded_box',
+        bevelRadius: 0.04,
+        metalness: 0.92,
+        roughness: 0.22,
+        clearcoat: 0.35,
+        opacity: 1,
+        transparent: false,
+        transform: {
+          position: [mx, traceY, mz],
+          rotation: [0, angle, 0],
+          scale: [Number((len + traceWidth * 0.65).toFixed(2)), traceH, Number(traceWidth.toFixed(2))],
+        },
+      });
+      traceCountExported++;
+    }
   });
 
   // Lookup matching schematic component for richer names/types/pins
@@ -292,22 +582,27 @@ export function buildCreatorImportFromPcb(
     const appearance = get3DAppearanceForPcbPart(pc.componentType, schType);
     const partId = `pcb_part_${pc.id || idx}`;
     const partName = `${pc.name || matchingSch?.name || pc.componentType}${pc.value ? ` (${pc.value})` : ''}`;
+    const isBottom = (pc as any).layer === 'bottom';
 
     const px = Number(((pc.x - centerX) * SCALE).toFixed(2));
     const pz = Number(((pc.y - centerY) * SCALE).toFixed(2));
-    const py = Number((boardThickness + appearance.scale[1] / 2 - 0.08).toFixed(2));
+    const py = isBottom
+      ? Number((-appearance.scale[1] / 2 + 0.08).toFixed(2))
+      : Number((boardThickness + appearance.scale[1] / 2 - 0.08).toFixed(2));
     const rotY = Number((-((pc.rotation || 0) * Math.PI) / 180).toFixed(4));
 
     parts.push({
       id: partId,
       name: partName,
       category: 'Eletrônica PCB',
+      pcbRole: detectPcbRole(pc.componentType, schType),
       color: 'text-teal-300',
       hexColor: appearance.hexColor,
       cost: 0,
       pins: semanticPins,
       defaultLogic: '',
       shapeType: appearance.shapeType,
+      subShapes: appearance.subShapes,
       bevelRadius: 0.12,
       metalness: appearance.metalness,
       roughness: appearance.roughness,
@@ -319,15 +614,16 @@ export function buildCreatorImportFromPcb(
       transparent: false,
       transform: {
         position: [px, py, pz],
-        rotation: [0, rotY, 0],
+        rotation: [isBottom ? Math.PI : 0, rotY, 0],
         scale: appearance.scale,
       },
     });
 
     pcbIdToCreatorInfo.set(pc.id, { partId, partName, pins: semanticPins });
 
-    // Record PCB pad world coords for trace matching
+    // Record PCB pad world coords AND emit visible metallic solder pad rings
     const rad = ((pc.rotation || 0) * Math.PI) / 180;
+    const padSubShapes: any[] = [];
     localPcbPins.forEach((lp, pIdx) => {
       const wx = pc.x + lp.x * Math.cos(rad) - lp.y * Math.sin(rad);
       const wy = pc.y + lp.x * Math.sin(rad) + lp.y * Math.cos(rad);
@@ -339,7 +635,45 @@ export function buildCreatorImportFromPcb(
         wx,
         wy,
       });
+
+      const relX = Number(((wx - centerX) * SCALE - px).toFixed(2));
+      const relZ = Number(((wy - centerY) * SCALE - pz).toFixed(2));
+      if (padSubShapes.length < 48) {
+        padSubShapes.push({
+          type: 'cylinder',
+          args: [0.34, 0.34, 0.18, 16],
+          position: [relX, 0, relZ],
+          color: traceHex,
+          metalness: 0.94,
+          roughness: 0.18,
+        });
+      }
     });
+
+    if (padSubShapes.length > 0 && pc.componentType !== 'mounting_hole') {
+      parts.push({
+        id: `pcb_pads_${pc.id || idx}`,
+        name: `Ilhas/Pads (${partName})`,
+        category: 'PCB Importada — Pad',
+        pcbRole: 'pad',
+        color: 'text-slate-300',
+        hexColor: traceHex,
+        cost: 0,
+        pins: [],
+        defaultLogic: '',
+        shapeType: 'custom',
+        subShapes: padSubShapes,
+        metalness: 0.94,
+        roughness: 0.18,
+        opacity: 1,
+        transparent: false,
+        transform: {
+          position: [px, isBottom ? -0.05 : boardThickness + 0.05, pz],
+          rotation: [0, 0, 0],
+          scale: [1, 0.2, 1],
+        },
+      });
+    }
 
     // Record Schematic pin coords for netlist fallback matching
     if (matchingSch) {
@@ -373,12 +707,14 @@ export function buildCreatorImportFromPcb(
         id: partId,
         name: partName,
         category: 'Eletrônica PCB',
+        pcbRole: detectPcbRole(sc.componentType),
         color: 'text-teal-300',
         hexColor: appearance.hexColor,
         cost: 0,
         pins: semanticPins,
         defaultLogic: '',
         shapeType: appearance.shapeType,
+        subShapes: appearance.subShapes,
         bevelRadius: 0.12,
         metalness: appearance.metalness,
         roughness: appearance.roughness,

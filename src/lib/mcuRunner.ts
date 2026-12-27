@@ -7,6 +7,7 @@ const MCU_TYPES = [
   'esp32',
   'esp32s3',
   'esp32_cam',
+  'xiao_esp32_sense',
   'raspberry_pi',
   'attiny85',
   'stm32_bluepill',
@@ -49,6 +50,12 @@ export function mapMcuPinIndex(type: string, pin: any): number {
     if (left.includes(p)) return left.indexOf(p);
     if (right.includes(p)) return right.indexOf(p) + 8;
     if (p === 'GND') return 1;
+  } else if (type === 'xiao_esp32_sense') {
+    const left = ['0', '1', '2', '3', '4', '5', '6'];
+    const right = ['5V', 'GND', '3V3', '10', '9', '8', '7'];
+    if (left.includes(p)) return left.indexOf(p);
+    if (right.includes(p)) return right.indexOf(p) + 7;
+    if (p === 'GND') return 8;
   } else if (type === 'attiny85') {
     const left = ['RESET', 'PB3', 'PB4', 'GND'];
     const right = ['VCC', 'PB2', 'PB1', 'PB0'];
@@ -242,6 +249,10 @@ export function stepMcuSimulation(elements: any[], isSimulating: boolean, global
       Mcu.pins[11] = 0.0;
       Mcu.pins[14] = 3.3;
       Mcu.pins[15] = 0.0;
+    } else if (pType === 'xiao_esp32_sense') {
+      Mcu.pins[7] = 5.0;
+      Mcu.pins[8] = 0.0;
+      Mcu.pins[9] = 3.3;
     } else if (pType === 'attiny85') {
       Mcu.pins[3] = 0.0;
       Mcu.pins[4] = 5.0;
@@ -267,7 +278,7 @@ export function stepMcuSimulation(elements: any[], isSimulating: boolean, global
       Mcu.pins[38] = 0.0;
     }
 
-    const vHigh = ['esp32', 'esp32s3', 'esp32_cam', 'esp8266', 'stm32_bluepill', 'raspberry_pi'].includes(pType) ? 3.3 : 5.0;
+    const vHigh = ['esp32', 'esp32s3', 'esp32_cam', 'xiao_esp32_sense', 'esp8266', 'stm32_bluepill', 'raspberry_pi'].includes(pType) ? 3.3 : 5.0;
 
     Mcu.pinMode = (pin: any, modeVal: number) => {
       const idx = mapMcuPinIndex(pType, pin);

@@ -13,7 +13,7 @@ import {
   Download,
   Play,
   Square,
-  Wand2,
+  Bot,
   FolderOpen,
   Settings,
   Sun,
@@ -450,7 +450,7 @@ export function Toolbar({
           )}
           title={isEn ? "AI Assistant" : "Assistente IA"}
         >
-          <Wand2 className={cn("w-4 h-4", aiWorking.electronics && "animate-spin text-teal-300")} />
+          <Bot className={cn("w-4 h-4", aiWorking.electronics && "animate-pulse text-teal-300")} />
           <span className="hidden md:inline">
             {aiWorking.electronics ? (isEn ? "Answering..." : "Respondendo...") : "IA Chat"}
           </span>

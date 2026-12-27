@@ -68,3 +68,54 @@ export function calculatePinOffsetsForProtoboard(
   // Clear offsets if no pins snapped
   return { pinOffsets: {} };
 }
+
+export function isPointNearProtoboard(pt: Point, elements: any[], margin = 12): boolean {
+  if (!pt) return false;
+  return elements.some((el) => {
+    if (el.type !== 'component' || el.componentType !== 'protoboard') return false;
+    const rad = -((el.rotation || 0) * Math.PI) / 180;
+    const dx = pt.x - el.x;
+    const dy = pt.y - el.y;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    return Math.abs(lx) <= 305 + margin && Math.abs(ly) <= 105 + margin;
+  });
+}
+
+export function snapPointToProtoboardHole(
+  pt: Point,
+  elements: any[],
+  maxDist = 14
+): { point: Point; onProtoboard: boolean } {
+  if (!pt) return { point: pt, onProtoboard: false };
+  const pbs = elements.filter((e) => e.type === 'component' && e.componentType === 'protoboard');
+  if (pbs.length === 0) return { point: pt, onProtoboard: false };
+
+  const holes = pinMap['protoboard'] || [];
+  let bestDist = maxDist;
+  let bestHole: Point | null = null;
+
+  for (const pb of pbs) {
+    const rad = ((pb.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    // Quick bounding box reject
+    const dx0 = pt.x - pb.x;
+    const dy0 = pt.y - pb.y;
+    const lx = dx0 * cos + dy0 * sin;
+    const ly = -dx0 * sin + dy0 * cos;
+    if (Math.abs(lx) > 315 + maxDist || Math.abs(ly) > 115 + maxDist) continue;
+
+    for (const h of holes) {
+      const hx = pb.x + h.x * cos - h.y * sin;
+      const hy = pb.y + h.x * sin + h.y * cos;
+      const d = Math.hypot(pt.x - hx, pt.y - hy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestHole = { x: Math.round(hx * 100) / 100, y: Math.round(hy * 100) / 100 };
+      }
+    }
+  }
+
+  return bestHole ? { point: bestHole, onProtoboard: true } : { point: pt, onProtoboard: false };
+}

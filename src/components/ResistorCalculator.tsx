@@ -143,12 +143,17 @@ function formatCapNum(value: number): string {
 export function ResistorCalculator({
   onClose,
   inline = false,
+  onModeChange,
 }: {
   onClose?: () => void;
   inline?: boolean;
+  onModeChange?: (mode: "resistor" | "capacitor") => void;
 }) {
   const { language } = useEditor();
   const [calcMode, setCalcMode] = useState<"resistor" | "capacitor">("resistor");
+  React.useEffect(() => {
+    onModeChange?.(calcMode);
+  }, [calcMode, onModeChange]);
 
   // Resistor bands state
   const [band1, setBand1] = useState(1); // Brown

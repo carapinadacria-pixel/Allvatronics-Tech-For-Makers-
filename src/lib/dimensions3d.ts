@@ -50,6 +50,16 @@ const REGISTRY: Record<string, PhysicalDimensionSpec> = {
     sceneH: 18,
     packageNote: 'Câmera OV2640',
   },
+  xiao_esp32_sense: {
+    label: 'XIAO ESP32S3 Sense',
+    lengthMm: 21.0,
+    widthMm: 17.5,
+    heightMm: 15.0,
+    sceneW: 36,
+    sceneD: 42,
+    sceneH: 20,
+    packageNote: 'OV2640 + Mic + USB-C',
+  },
   esp8266: {
     label: 'NodeMCU ESP8266',
     lengthMm: 49.0,

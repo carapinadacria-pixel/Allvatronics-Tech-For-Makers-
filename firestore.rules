@@ -36,12 +36,14 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'name', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'phoneNumber', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phoneNumber', 'phoneVisible', 'twoFactorEnabled', 'name', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == request.auth.uid
         && data.email is string
         && data.email.size() <= 320
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
+        && (!('phoneVisible' in data) || data.phoneVisible is bool)
+        && (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool)
         && data.name is string
         && data.name.size() <= 120
         && data.createdAt is timestamp
@@ -136,7 +138,7 @@ service cloud.firestore {
         && isValidUser(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phoneNumber', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phoneNumber', 'phoneVisible', 'twoFactorEnabled', 'updatedAt'])
         && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
       allow delete: if false;
     }

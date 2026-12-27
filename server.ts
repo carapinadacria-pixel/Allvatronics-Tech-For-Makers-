@@ -29,16 +29,12 @@ const SUPER_ADMIN_EMAIL = "weyaalberto27@gmail.com";
 let adminAuthInstance: ReturnType<typeof getAdminAuth> | null = null;
 async function initFirebaseAdminIfReady() {
   try {
-    let projectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || "";
-    if (!projectId) {
-      try {
-        const cfgRaw = await fs.readFile(path.resolve(process.cwd(), "firebase-applet-config.json"), "utf8");
-        const cfg = JSON.parse(cfgRaw);
-        projectId = String(cfg?.projectId || "");
-      } catch {}
-    }
+    const projectId =
+      process.env.VITE_FIREBASE_PROJECT_ID ||
+      process.env.FIREBASE_PROJECT_ID ||
+      "allvatronics-tech";
     if (getAdminApps().length === 0) {
-      initAdminApp(projectId ? { projectId } : undefined);
+      initAdminApp({ projectId });
     }
     adminAuthInstance = getAdminAuth();
   } catch (err) {
@@ -79,6 +75,17 @@ interface ServerUserProfile {
   displayName: string;
   bio: string;
   photoDataUrl?: string;
+  phoneNumber?: string;
+  phoneVisible?: boolean;
+  twoFactorEnabled?: boolean;
+  updatedAt: string;
+}
+
+interface ServerTwoFactorRecord {
+  secret: string;
+  pendingSecret?: string;
+  recoveryHashes: string[];
+  enabled: boolean;
   updatedAt: string;
 }
 
@@ -167,6 +174,8 @@ interface ServerChatMessage {
   authorName: string;
   photoDataUrl?: string;
   text: string;
+  imageUrl?: string;
+  caption?: string;
   censored?: boolean;
   createdAt: string;
 }
@@ -197,6 +206,7 @@ interface ServerStoreDb {
   saved: Record<string, string[]>;
   notes: Record<string, ServerStoreNote[]>;
   profiles: Record<string, ServerUserProfile>;
+  twoFactorSecrets: Record<string, ServerTwoFactorRecord>;
   orders: any[];
   partnerships: any[];
   affiliates: ServerAffiliateRecord[];
@@ -220,6 +230,29 @@ interface ServerStoreDb {
   affiliateSales: any[];
   bankSettings: PaymentBankSettings;
   provinceDeliverySettings: ProvinceDeliverySetting[];
+  supportThreads?: ServerSupportThread[];
+  supportAiAutoReplyEnabled?: boolean;
+}
+
+interface ServerSupportMessage {
+  id: string;
+  senderRole: "user" | "admin" | "ai";
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+interface ServerSupportThread {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  status: "open" | "resolved";
+  messages: ServerSupportMessage[];
+  unreadForAdmin: number;
+  unreadForUser: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 const ANGOLA_SHIPPING_BY_PROVINCE: Record<string, number> = {
@@ -268,6 +301,215 @@ function sanitizeSafeVideoUrl(raw: any): string {
     if (u.protocol === "https:" || u.protocol === "http:") return u.toString();
   } catch {}
   return "";
+}
+
+function sanitizePhoneNumber(raw: any): string {
+  const s = String(raw || "").replace(/[^\d+\s\-()]/g, "").trim().slice(0, 24);
+  if (!s) return "";
+  const digits = s.replace(/\D/g, "");
+  if (digits.length < 6 || digits.length > 20) return "";
+  return s;
+}
+
+function sanitizeSafeChatImageUrl(raw: any): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return "";
+  if (/^\/api\/uploads\/img-[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp|gif)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^\/assets\/[a-zA-Z0-9._/-]+\.(jpg|jpeg|png|webp|gif)$/i.test(trimmed) && !trimmed.includes("..")) {
+    return trimmed;
+  }
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "https:") return "";
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "0.0.0.0" ||
+      host === "169.254.169.254" ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return "";
+    }
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+function detectImageFormat(buf: Buffer): { ext: string; mime: string } | null {
+  if (buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  ) {
+    return { ext: ".png", mime: "image/png" };
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: ".jpg", mime: "image/jpeg" };
+  }
+  // GIF: GIF87a / GIF89a
+  const gifSig = buf.subarray(0, 6).toString("ascii");
+  if (gifSig === "GIF87a" || gifSig === "GIF89a") {
+    return { ext: ".gif", mime: "image/gif" };
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { ext: ".webp", mime: "image/webp" };
+  }
+  return null;
+}
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function base32Encode(buf: Buffer): string {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (let i = 0; i < buf.length; i++) {
+    value = (value << 8) | buf[i];
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return out;
+}
+
+function base32Decode(str: string): Buffer {
+  const clean = str.toUpperCase().replace(/[^A-Z2-7]/g, "");
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (let i = 0; i < clean.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(clean[i]);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function generateTotpSecret(): string {
+  return base32Encode(crypto.randomBytes(20));
+}
+
+function computeTotpCode(secretBase32: string, stepCounter: number): string {
+  const key = base32Decode(secretBase32);
+  const counterBuf = Buffer.alloc(8);
+  const hi = Math.floor(stepCounter / 0x100000000);
+  const lo = stepCounter >>> 0;
+  counterBuf.writeUInt32BE(hi, 0);
+  counterBuf.writeUInt32BE(lo, 4);
+  const hmac = crypto.createHmac("sha1", key).update(counterBuf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const codeInt =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(codeInt % 1000000).padStart(6, "0");
+}
+
+function verifyTotpCode(secretBase32: string, rawCode: string, windowSteps = 1): boolean {
+  const code = String(rawCode || "").replace(/\D/g, "");
+  if (!secretBase32 || code.length !== 6) return false;
+  const step = Math.floor(Date.now() / 1000 / 30);
+  const codeBuf = Buffer.from(code, "utf8");
+  for (let delta = -windowSteps; delta <= windowSteps; delta++) {
+    const expected = Buffer.from(computeTotpCode(secretBase32, step + delta), "utf8");
+    if (expected.length === codeBuf.length && crypto.timingSafeEqual(expected, codeBuf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hashRecoveryCode(code: string): string {
+  const normalized = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const salt = crypto.randomBytes(12).toString("hex");
+  const hash = crypto.scryptSync(normalized, salt, 32).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+function verifyRecoveryCodeAgainstHashes(
+  rawCode: string,
+  hashes: string[]
+): { matched: boolean; remaining: string[] } {
+  const normalized = String(rawCode || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (!normalized || normalized.length < 6) return { matched: false, remaining: hashes };
+  for (let i = 0; i < hashes.length; i++) {
+    const entry = hashes[i];
+    const [salt, storedHex] = entry.split(":");
+    if (!salt || !storedHex) continue;
+    const derived = crypto.scryptSync(normalized, salt, 32);
+    const stored = Buffer.from(storedHex, "hex");
+    if (derived.length === stored.length && crypto.timingSafeEqual(derived, stored)) {
+      return {
+        matched: true,
+        remaining: [...hashes.slice(0, i), ...hashes.slice(i + 1)],
+      };
+    }
+  }
+  return { matched: false, remaining: hashes };
+}
+
+function generateRecoveryCodes(count = 8): string[] {
+  const codes: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const hex = crypto.randomBytes(4).toString("hex").toUpperCase();
+    codes.push(`${hex.slice(0, 4)}-${hex.slice(4, 8)}`);
+  }
+  return codes;
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function createRateLimiter(bucketName: string, maxRequests: number, windowMs: number) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    if (rateBuckets.size > 2500) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (v.resetAt <= now) rateBuckets.delete(k);
+      }
+    }
+    const clientIp = String(req.headers["x-forwarded-for"] || req.ip || "local")
+      .split(",")[0]
+      .trim();
+    const key = `${bucketName}:${clientIp}`;
+    const current = rateBuckets.get(key);
+    if (!current || current.resetAt <= now) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    if (current.count >= maxRequests) {
+      const retrySec = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+      res.setHeader("Retry-After", String(retrySec));
+      return res.status(429).json({
+        error: `Muitos pedidos em pouco tempo. Aguarde ${retrySec}s e tente novamente.`,
+      });
+    }
+    current.count += 1;
+    return next();
+  };
 }
 
 const DEFAULT_CHAT_GROUPS: ServerChatGroup[] = [
@@ -384,6 +626,7 @@ const DEFAULT_STORE_DB: ServerStoreDb = {
   saved: {},
   notes: {},
   profiles: {},
+  twoFactorSecrets: {},
   orders: [],
   partnerships: [],
   affiliates: [],
@@ -422,6 +665,8 @@ const DEFAULT_STORE_DB: ServerStoreDb = {
   affiliateSales: [],
   bankSettings: structuredClone(DEFAULT_BANK_SETTINGS),
   provinceDeliverySettings: structuredClone(DEFAULT_PROVINCE_DELIVERY_SETTINGS),
+  supportThreads: [],
+  supportAiAutoReplyEnabled: true,
 };
 
 const OBSCENE_WORDS = [
@@ -563,6 +808,10 @@ async function readStoreDb(): Promise<ServerStoreDb> {
       saved: parsed?.saved && typeof parsed.saved === "object" ? parsed.saved : {},
       notes: parsed?.notes && typeof parsed.notes === "object" ? parsed.notes : {},
       profiles: parsed?.profiles && typeof parsed.profiles === "object" ? parsed.profiles : {},
+      twoFactorSecrets:
+        parsed?.twoFactorSecrets && typeof parsed.twoFactorSecrets === "object"
+          ? parsed.twoFactorSecrets
+          : {},
       orders: Array.isArray(parsed?.orders) ? parsed.orders : [],
       partnerships: Array.isArray(parsed?.partnerships) ? parsed.partnerships : [],
       affiliates: Array.isArray(parsed?.affiliates) ? parsed.affiliates : [],
@@ -625,6 +874,11 @@ async function readStoreDb(): Promise<ServerStoreDb> {
         parsed.provinceDeliverySettings.length > 0
           ? parsed.provinceDeliverySettings
           : structuredClone(DEFAULT_PROVINCE_DELIVERY_SETTINGS),
+      supportThreads: Array.isArray(parsed?.supportThreads) ? parsed.supportThreads : [],
+      supportAiAutoReplyEnabled:
+        typeof parsed?.supportAiAutoReplyEnabled === "boolean"
+          ? parsed.supportAiAutoReplyEnabled
+          : true,
     };
   } catch {
     return structuredClone(DEFAULT_STORE_DB);
@@ -1149,11 +1403,20 @@ async function startServer() {
     return Array.from(byUser.values()).map((u) => ({ ...u, online: true }));
   };
 
-  const broadcastWs = (payload: any, opts?: { adminsOnly?: boolean; groupId?: string }) => {
+  const broadcastWs = (
+    payload: any,
+    opts?: { adminsOnly?: boolean; groupId?: string; userId?: string; adminsAndUserId?: string }
+  ) => {
     const raw = JSON.stringify(payload);
     for (const [sock, meta] of liveClients.entries()) {
       if (sock.readyState !== WebSocket.OPEN) continue;
-      if (opts?.adminsOnly && meta.role !== "admin" && meta.role !== "super_admin") continue;
+      if (opts?.adminsAndUserId) {
+        const isAdm = meta.role === "admin" || meta.role === "super_admin";
+        if (!isAdm && meta.userId !== opts.adminsAndUserId) continue;
+      } else {
+        if (opts?.adminsOnly && meta.role !== "admin" && meta.role !== "super_admin") continue;
+        if (opts?.userId && meta.userId !== opts.userId) continue;
+      }
       if (opts?.groupId && meta.activeGroupId !== opts.groupId) continue;
       try {
         sock.send(raw);
@@ -1389,9 +1652,119 @@ async function startServer() {
   // Validate Claude API environment variables at startup (never prints secret values)
   validateAnthropicConfig();
 
-  // Generous limit for high-resolution circuit photo uploads
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  // Baseline security headers + scoped allowed-origin CORS for official Vercel production domain
+  const ALLOWED_ORIGINS = new Set([
+    "https://allvatronics-tech-for-makers.vercel.app",
+    "https://allvatronics-tech-for-Makers.vercel.app",
+  ]);
+  app.use((req, res, next) => {
+    const origin = String(req.headers.origin || "").trim();
+    if (origin && (ALLOWED_ORIGINS.has(origin) || origin.endsWith(".run.app"))) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Video-Mime");
+      if (req.method === "OPTIONS") {
+        return res.sendStatus(204);
+      }
+    }
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("X-DNS-Prefetch-Control", "off");
+    res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    res.setHeader(
+      "Content-Security-Policy",
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://www.google.com https://www.recaptcha.net",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' data: blob: https:",
+        "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://*.run.app https://allvatronics-tech-for-makers.vercel.app https://allvatronics-tech-for-Makers.vercel.app",
+        "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://www.recaptcha.net",
+        "worker-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'self'",
+      ].join("; ")
+    );
+    next();
+  });
+  app.disable("x-powered-by");
+
+  // Scoped higher body limits ONLY for routes that legitimately receive high-res circuit photos
+  const largeJsonParser = express.json({ limit: "25mb" });
+  app.use("/api/photo-to-circuit", largeJsonParser);
+  app.use("/api/ai-chat", largeJsonParser);
+
+  // Tight default JSON/form limits for all other routes
+  app.use(express.json({ limit: "2mb" }));
+  app.use(express.urlencoded({ limit: "2mb", extended: true }));
+
+  // Lightweight per-IP rate limiting on AI, uploads, chat, profile & 2FA routes
+  app.use("/api/generate-parts", createRateLimiter("gen-parts", 20, 60_000));
+  app.use("/api/ai-chat", createRateLimiter("ai-chat", 35, 60_000));
+  app.use("/api/photo-to-circuit", createRateLimiter("photo-circuit", 15, 60_000));
+  app.use("/api/media/upload-image", createRateLimiter("img-upload", 20, 60_000));
+  app.use("/api/community/messages", createRateLimiter("chat-msg", 40, 60_000));
+  app.use("/api/store/profile", createRateLimiter("profile-save", 20, 60_000));
+  app.use("/api/security/2fa", createRateLimiter("twofa", 15, 60_000));
+
+  // Compressed image upload for Community Chat (magic-bytes validated, stored inside STORE_UPLOADS_DIR)
+  app.post(
+    "/api/media/upload-image",
+    express.raw({
+      type: ["image/jpeg", "image/png", "image/webp", "image/gif", "application/octet-stream"],
+      limit: "4mb",
+    }),
+    async (req, res) => {
+      try {
+        const caller = await resolveVerifiedCaller(req);
+        const db = await readStoreDb();
+        const role = resolveRoleForEmail(db, caller.verified ? caller.email : "");
+        if (db.maintenance.enabled && role === "user") {
+          return res.status(503).json({ error: "Plataforma em manutenção." });
+        }
+        if (isBannedUser(db, caller.userId, caller.email)) {
+          return res.status(403).json({ error: "A sua conta foi suspensa pela moderação." });
+        }
+
+        const bodyBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.from([]);
+        if (bodyBuf.length === 0) {
+          return res.status(400).json({ error: "Ficheiro de imagem vazio." });
+        }
+        if (bodyBuf.length > 4 * 1024 * 1024) {
+          return res.status(413).json({ error: "A imagem excede o limite de 4 MB." });
+        }
+        const detected = detectImageFormat(bodyBuf);
+        if (!detected) {
+          return res.status(400).json({
+            error: "Formato de imagem não suportado. Use apenas JPG, PNG, WEBP ou GIF.",
+          });
+        }
+        const fileName = `img-${Date.now()}-${crypto.randomBytes(6).toString("hex")}${detected.ext}`;
+        const destPath = path.resolve(STORE_UPLOADS_DIR, fileName);
+        if (!destPath.startsWith(STORE_UPLOADS_DIR + path.sep)) {
+          return res.status(400).json({ error: "Caminho de ficheiro inválido." });
+        }
+        await fs.mkdir(STORE_UPLOADS_DIR, { recursive: true });
+        await fs.writeFile(destPath, bodyBuf);
+        res.json({
+          imageUrl: `/api/uploads/${fileName}`,
+          mimeType: detected.mime,
+          sizeBytes: bodyBuf.length,
+        });
+      } catch (err) {
+        console.error("[media/upload-image error]:", err);
+        res.status(500).json({ error: "Falha ao guardar imagem no servidor." });
+      }
+    }
+  );
 
   // Local video upload (Admin, Super Admin, Formador) stored cleanly on disk
   app.post(
@@ -1466,10 +1839,22 @@ async function startServer() {
       }
       const ext = path.extname(filename).toLowerCase();
       const contentType =
-        ext === ".webm" ? "video/webm" : ext === ".mov" ? "video/quicktime" : "video/mp4";
+        ext === ".jpg" || ext === ".jpeg"
+          ? "image/jpeg"
+          : ext === ".png"
+            ? "image/png"
+            : ext === ".webp"
+              ? "image/webp"
+              : ext === ".gif"
+                ? "image/gif"
+                : ext === ".webm"
+                  ? "video/webm"
+                  : ext === ".mov"
+                    ? "video/quicktime"
+                    : "video/mp4";
       const fileSize = stat.size;
       const range = req.headers.range;
-      if (range) {
+      if (range && contentType.startsWith("video/")) {
         const parts = range.replace(/bytes=/, "").split("-");
         const start = Math.max(0, parseInt(parts[0], 10) || 0);
         const end = parts[1] ? Math.min(fileSize - 1, parseInt(parts[1], 10) || fileSize - 1) : fileSize - 1;
@@ -1479,13 +1864,16 @@ async function startServer() {
           "Accept-Ranges": "bytes",
           "Content-Length": chunkSize,
           "Content-Type": contentType,
+          "X-Content-Type-Options": "nosniff",
         });
         fsSync.createReadStream(filePath, { start, end }).pipe(res);
       } else {
         res.writeHead(200, {
           "Content-Length": fileSize,
-          "Accept-Ranges": "bytes",
+          "Accept-Ranges": contentType.startsWith("video/") ? "bytes" : "none",
           "Content-Type": contentType,
+          "Cache-Control": contentType.startsWith("image/") ? "public, max-age=86400" : "no-cache",
+          "X-Content-Type-Options": "nosniff",
         });
         fsSync.createReadStream(filePath).pipe(res);
       }
@@ -1528,15 +1916,17 @@ async function startServer() {
       const interaction = await generateWithFallback(ai, {
         preferredModels: ["gemini-helium", "gemini-3.5-flash-lite"],
         input: `You are an elite Industrial CAD & Product Architect at Allva AI.
-Design an ULTRA-REALISTIC, FAITHFUL, PROPORTIONAL 3D hardware & industrial assembly for: "${prompt}".
+Design an ULTRA-REALISTIC, PHOTOREALISTIC-PROPORTION, INDUSTRIAL-GRADE 3D hardware assembly for: "${prompt}".
 ${researchSummary ? `\nREAL-WORLD REFERENCE RESEARCH (FOLLOW CLOSELY):\n${researchSummary}\n` : ""}
-MANDATORY BLENDER-GRADE SUBDIVISION & CURVED CAD RULES:
-1. AVOID raw dry "box" cubes on visible organic/ergonomic housings, arm links, covers, or chassis:
-   - Use "subd_box" (smooth Catmull-Clark subdivided chamfered prism with bevelRadius 0.12-0.35, subdivisions: 2, optional taperTop 0.78-0.96), "rounded_box" (crisp bevelRadius 0.08-0.24), "wedge" (true sloped triangular ramps/windshields/pillars/spoilers), and "cylinder" with end caps/collars for joints, bearings, axles, and wheels.
-   - Use "tube_curve" (4-7 smooth control points with spherical end caps), "curved_hook" (ergonomic arms/stems/hastes), "curved_panel" (archHeight 0.15-0.45, wrapDepth 0.12-0.28), "curved_glass" (archHeight 0.15-0.40, opacity 0.28-0.42), "curved_bumper", "fender_arch", and "lathe" (machined turned profiles) wherever real hardware curves.
+MANDATORY MIXED-GEOMETRY CAD RULES (STRAIGHT + CURVED + THIN + THICK):
+1. EXPLICITLY COMBINE ALL FOUR GEOMETRY FAMILIES in every assembly so it looks machined and engineered — never blocky and never blobby:
+   - STRAIGHT structural members: "rounded_box" / "subd_box" (crisp chamfered plates, chassis decks, battery bays, mounts) and "wedge" (angled windshields, fairings, aero splitters, gussets).
+   - CURVED organic/ergonomic surfaces: "curved_panel" (archHeight 0.14-0.45, wrapDepth 0.12-0.28), "curved_glass" (tinted canopies/visors/headlights, opacity 0.28-0.42), "fender_arch", "curved_bumper", "curved_hook", "tube_curve" (cables, exhausts, roll cages, arms with 4-7 smooth points), and "lathe" (machined rims, bells, lenses, housings).
+   - THIN precision details (scale 0.04-0.18 on one axis): decorative trims, heat-sink fins, PCB boards (#065f46), cooling louvers, spoilers, antennas, bezels, gasket rings, and protective skid plates.
+   - THICK load-bearing volumes (scale 0.35-1.20+): core chassis blocks, motor stators, gearboxes, battery packs, tire treads, wheel hubs, and actuator knuckles.
    - STRICT ANTI-BLOB RULE: NEVER stack large "sphere" or giant "torus" rings to fake a vehicle, robot, or device body.
-2. Build 22 to 42 richly layered physical parts (or composite "custom" sub-assemblies with detailed 'subShapes') matching the real object's exact L:W:H proportions, recognizable silhouette, authentic materials/colors, optical glass + bezels, fasteners, grilles, and internal PCB (#065f46) + battery.
-3. ZERO FLOATING PARTS: Every link, bolt, cap, joint, and actuator must physically seat into its parent body with 0.12-0.25 overlap, and bases/wheels/feet must touch Y=0.
+2. Build 26 to 44 richly layered physical parts (or composite "custom" sub-assemblies with detailed 'subShapes') matching the real object's exact L:W:H proportions, recognizable silhouette, contrasting PBR materials (matte rubber, brushed metalness 0.85, glossy clearcoat 0.8, glass, PCB green, emissive LEDs), optical bezels, fasteners, grilles, and internal electronics.
+3. ZERO FLOATING PARTS: Every thin trim, link, bolt, cap, joint, wheel, and actuator must physically seat into its parent body with 0.08-0.22 overlap, and bases/wheels/feet must touch Y=0.
 Return strictly valid JSON array matching the schema.`,
         generation_config: {
           thinking_level: "minimal",
@@ -1687,19 +2077,68 @@ Please directly output the C++ logic code (setup, loop functions) that should ru
           }))
         : [];
 
-      const simplifiedCreatorParts = Array.isArray(creatorParts)
-        ? creatorParts.slice(0, 60).map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            category: p.category,
-            shapeType: p.shapeType,
-            hexColor: p.hexColor,
-            pins: Array.isArray(p.pins) ? p.pins : undefined,
-            position: p.transform?.position || p.position,
-            rotation: p.transform?.rotation || p.rotation,
-            scale: p.transform?.scale || p.scale,
-          }))
-        : [];
+      const rawCreatorParts = Array.isArray(creatorParts) ? creatorParts : [];
+      const pcbBoardPart = rawCreatorParts.find(
+        (p: any) => p?.pcbRole === "board" || String(p?.category || "").toLowerCase().includes("pcb importada") && String(p?.name || "").toLowerCase().includes("placa")
+      );
+      const pcbHoleParts = rawCreatorParts.filter(
+        (p: any) => p?.pcbRole === "hole" || String(p?.name || "").toLowerCase().includes("furo fixação pcb")
+      );
+      const pcbConnectorParts = rawCreatorParts.filter(
+        (p: any) => p?.pcbRole === "connector" || /usb|jack|switch|button|botão|hdmi|header/i.test(String(p?.name || ""))
+      );
+      const pcbComponentParts = rawCreatorParts.filter(
+        (p: any) => p?.pcbRole === "component" || String(p?.category || "").toLowerCase().includes("eletrônica pcb")
+      );
+      const pcbEnvelope = pcbBoardPart
+        ? (() => {
+            const bPos = pcbBoardPart.transform?.position || [0, 0.8, 0];
+            const bScale = pcbBoardPart.transform?.scale || [40, 1.6, 30];
+            let maxTopY = (bPos[1] || 0) + (bScale[1] || 1.6) / 2;
+            let minBottomY = (bPos[1] || 0) - (bScale[1] || 1.6) / 2;
+            pcbComponentParts.concat(pcbConnectorParts).forEach((cp: any) => {
+              const py = Number(cp?.transform?.position?.[1]) || 0;
+              const sy = Number(cp?.transform?.scale?.[1]) || 1;
+              maxTopY = Math.max(maxTopY, py + sy / 2);
+              minBottomY = Math.min(minBottomY, py - sy / 2);
+            });
+            return {
+              boardCenter: bPos,
+              boardWidthX: Number(bScale[0]) || 40,
+              boardThicknessY: Number(bScale[1]) || 1.6,
+              boardDepthZ: Number(bScale[2]) || 30,
+              maxComponentTopY: Number(maxTopY.toFixed(2)),
+              minBottomY: Number(minBottomY.toFixed(2)),
+              recommendedInnerHeight: Number(Math.max(8, (maxTopY - minBottomY) + 4.5).toFixed(2)),
+              mountingHoles: pcbHoleParts.map((h: any) => ({
+                name: h.name,
+                x: Number((h.transform?.position?.[0] || 0).toFixed(2)),
+                z: Number((h.transform?.position?.[2] || 0).toFixed(2)),
+              })),
+              connectors: pcbConnectorParts.slice(0, 16).map((c: any) => ({
+                name: c.name,
+                pos: c.transform?.position,
+                scale: c.transform?.scale,
+              })),
+            };
+          })()
+        : null;
+
+      const simplifiedCreatorParts = rawCreatorParts
+        .filter((p: any) => p?.pcbRole !== "trace" && p?.pcbRole !== "pad")
+        .slice(0, 60)
+        .map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          pcbRole: p.pcbRole,
+          shapeType: p.shapeType,
+          hexColor: p.hexColor,
+          pins: Array.isArray(p.pins) ? p.pins : undefined,
+          position: p.transform?.position || p.position,
+          rotation: p.transform?.rotation || p.rotation,
+          scale: p.transform?.scale || p.scale,
+        }));
 
       const historyStr = Array.isArray(messages)
         ? messages.map((m: any) => `${m.sender === "ai" ? "Assistant" : "User"}: ${m.text || ""}`).join("\n")
@@ -1729,16 +2168,22 @@ MODELAGEM ESTILO BLENDER SUBD + ACABAMENTO INDUSTRIAL:
 - Inclua núcleo interno técnico realista (PCB #065f46, bateria #1e293b, bobinas #b45309, rolamentos #94a3b8) bem alojado dentro da carcaça sem atravessar ou flutuar fora dela.
 - MATERIAIS PBR COM CONTRASTE REAL: Metais escovados/anodizados (metalness 0.88–1.0, roughness 0.14–0.26), plásticos foscos técnicos/ABS (metalness 0.04, roughness 0.52–0.72), pintura automotiva/clearcoat (clearcoat 1.0, roughness 0.22), borracha (roughness 0.88, metalness 0.02), vidro ótico (ior 1.52, opacity 0.34, clearcoat 1.0), LEDs (emissiveIntensity 1.6–3.0).
 
-MODO MAQUETE / PROTÓTIPO COM PCB IMPORTADA (QUANDO JÁ HOUVER COMPONENTES ELETRÔNICOS NA ÁREA 3D):
-- Se "Peças Atuais na Área 3D" contiver placa PCB ou componentes eletrónicos importados, use \`"replace": false\` e modele carcaça SubD, suportes de fixação, aberturas de conectores e tampa perfeitamente assentada em volta da PCB sem desconectar nada!
+MODO ENGENHARIA MECÂNICA COM PCB IMPORTADA (OBRIGATÓRIO QUANDO HOUVER ENVELOPE PCB):
+- Se "Envelope da Placa PCB" estiver presente abaixo, USE SEMPRE \`"replace": false\` (NUNCA apague, não desloque nem cubra de forma cega a placa/trilhas/componentes!).
+- Modele um gabinete / carcaça profissional exatamente adaptado às dimensões reais da placa:
+  1. **Base inferior** (folga interna de +1.8 a +2.4 unidades por lado em X e Z, espessura de parede 1.2–1.6, apoiada abaixo dos componentes inferiores).
+  2. **4 suportes / espaçadores (standoffs) + parafusos/furos** exatamente alinhados às coordenadas \`(x, z)\` de \`mountingHoles\` da PCB, sustentando a base da placa sem atravessar trilhas.
+  3. **Paredes laterais com altura livre >= \`recommendedInnerHeight\`** deixando margem confortável acima do componente mais alto (\`maxComponentTopY\`).
+  4. **Recortes / molduras de acesso** nas paredes laterais alinhados às posições de \`connectors\` (USB, botões, displays, interruptores, LEDs) — construa paredes em segmentos em volta das aberturas para deixar passagens reais!
+  5. **Tampa superior** levemente translúcida (\`opacity: 0.42–0.58\`, \`transparent: true\`) ou removível com encaixe e aberturas de ventilação/display, para que o utilizador consiga ver a placa ajustada lá dentro.
 
-FORMATO DE SAÍDA OBRIGATÓRIO (32 a 54 peças coesas e bem encaixadas):
-Escreva apenas 1 frase curta em Português apresentando o modelo orgânico/industrial criado, e imediatamente envie o bloco JSON válido (SEM comentários e SEM vírgulas extras):
+FORMATO DE SAÍDA OBRIGATÓRIO (24 a 54 peças coesas e bem encaixadas):
+Escreva apenas 1 frase curta em Português apresentando o modelo/ajuste criado, e imediatamente envie o bloco JSON válido (SEM comentários e SEM vírgulas extras):
 \`\`\`json
 {
   "action": "build_3d",
   "projectName": "NOME DO PROJETO",
-  "replace": true,
+  "replace": ${pcbEnvelope ? "false" : "true"},
   "parts": [
     {
       "shapeType": "subd_box" | "rounded_box" | "lathe" | "tube_curve" | "curved_panel" | "curved_glass" | "curved_bumper" | "fender_arch" | "cylinder" | "wedge" | "capsule" | "cone" | "custom",
@@ -1763,6 +2208,7 @@ Escreva apenas 1 frase curta em Português apresentando o modelo orgânico/indus
 }
 \`\`\`
 
+${pcbEnvelope ? `Envelope da Placa PCB Importada (USE ESTAS MEDIDAS EXACTAS):\n${JSON.stringify(pcbEnvelope)}\n` : ""}
 Peças Atuais na Área 3D (JSON):
 ${simplifiedCreatorParts.length > 0 ? JSON.stringify(simplifiedCreatorParts) : "Área vazia"}
 
@@ -1886,11 +2332,13 @@ Assistant:`;
           }
 
           const stream = await createStreamWithFallback(ai, {
-            preferredModels: allvaCreatorMode ? ["gemini-helium", "gemini-3.5-flash-lite"] : undefined,
+            preferredModels: allvaCreatorMode
+              ? ["gemini-helium", "gemini-3.5-flash-lite"]
+              : ["gemini-3.5-flash-lite", "gemini-helium"],
             input: buildInputBlocks(buildSystemPrompt(researchNotes)),
             generation_config: {
               thinking_level: "minimal",
-              max_output_tokens: allvaCreatorMode ? 14336 : 4096,
+              max_output_tokens: allvaCreatorMode ? 14336 : 1536,
             },
           });
 
@@ -2305,9 +2753,10 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       const interaction = await generateWithFallback(null, {
         input: historyStr || "Olá, preciso de ajuda na loja AllvaTronics.",
         system_instruction: systemInstruction,
-        preferredModels: ["gemini-helium", "gemini-3.5-flash-lite"],
+        preferredModels: ["gemini-3.5-flash-lite", "gemini-helium"],
         generation_config: {
           thinking_level: "minimal",
+          max_output_tokens: 700,
         },
       });
 
@@ -2346,12 +2795,16 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       }
 
       const savedIds = Array.isArray(db.saved[userId]) ? db.saved[userId] : [];
-      const profile = db.profiles[userId] || {
+      const rawProfile = db.profiles[userId];
+      const profile: ServerUserProfile = {
         userId,
-        displayName: "",
-        bio: "",
-        photoDataUrl: "",
-        updatedAt: "",
+        displayName: rawProfile?.displayName || "",
+        bio: rawProfile?.bio || "",
+        photoDataUrl: rawProfile?.photoDataUrl || "",
+        phoneNumber: rawProfile?.phoneNumber || "",
+        phoneVisible: Boolean(rawProfile?.phoneVisible),
+        twoFactorEnabled: Boolean(db.twoFactorSecrets[userId]?.enabled),
+        updatedAt: rawProfile?.updatedAt || "",
       };
 
       const userPartnerships = db.partnerships
@@ -2472,9 +2925,32 @@ DELIVERY, AFFILIATES & PROTOTYPING:
 
   app.post("/api/store/profile", async (req, res) => {
     try {
-      const userId = sanitizeUserId(req.body?.userId);
+      const caller = await resolveVerifiedCaller(req);
+      const requestedId = sanitizeUserId(req.body?.userId);
+      const userId = caller.verified ? caller.userId : requestedId;
+
+      if (!caller.verified && requestedId && requestedId !== "guest") {
+        const snapshot = await readStoreDb();
+        if (snapshot.users[requestedId]?.email || snapshot.profiles[requestedId]?.updatedAt) {
+          return res.status(401).json({
+            error: "Sessão verificada necessária para editar este perfil.",
+          });
+        }
+      }
+
       const displayName = String(req.body?.displayName || "").trim().slice(0, 80);
       const bio = String(req.body?.bio || "").trim().slice(0, 400);
+      const hasPhoneField = req.body?.phoneNumber !== undefined;
+      const rawPhone = String(req.body?.phoneNumber || "").trim();
+      const safePhone = hasPhoneField ? sanitizePhoneNumber(rawPhone) : undefined;
+      if (hasPhoneField && rawPhone && !safePhone) {
+        return res.status(400).json({
+          error: "Número de telefone inválido (use entre 6 e 20 dígitos).",
+        });
+      }
+      const hasPhoneVisible = req.body?.phoneVisible !== undefined;
+      const phoneVisible = Boolean(req.body?.phoneVisible);
+
       const safePhoto =
         req.body?.photoDataUrl !== undefined ? sanitizePhotoUrl(req.body.photoDataUrl) : undefined;
 
@@ -2491,6 +2967,9 @@ DELIVERY, AFFILIATES & PROTOTYPING:
           displayName: displayName || existing?.displayName || "",
           bio,
           photoDataUrl: safePhoto !== undefined ? safePhoto : existing?.photoDataUrl || "",
+          phoneNumber: hasPhoneField ? safePhone || "" : existing?.phoneNumber || "",
+          phoneVisible: hasPhoneVisible ? phoneVisible : Boolean(existing?.phoneVisible),
+          twoFactorEnabled: Boolean(db.twoFactorSecrets[userId]?.enabled),
           updatedAt: new Date().toISOString(),
         };
         db.profiles[userId] = next;
@@ -2519,6 +2998,138 @@ DELIVERY, AFFILIATES & PROTOTYPING:
     } catch (err) {
       console.error("[store/profile error]:", err);
       res.status(500).json({ error: "Falha ao atualizar perfil." });
+    }
+  });
+
+  // TOTP Two-Factor Authentication (Google Authenticator, RFC 6238)
+  // Secrets and hashed recovery codes stay strictly inside server-side twoFactorSecrets.
+  app.get("/api/security/2fa/status", async (req, res) => {
+    try {
+      const caller = await resolveVerifiedCaller(req);
+      if (!caller.verified) {
+        return res.status(401).json({ error: "Inicie sessão para consultar a segurança 2FA." });
+      }
+      const db = await readStoreDb();
+      const rec = db.twoFactorSecrets[caller.userId];
+      res.json({
+        enabled: Boolean(rec?.enabled),
+        pending: Boolean(!rec?.enabled && rec?.pendingSecret),
+        recoveryCodesRemaining: Array.isArray(rec?.recoveryHashes) ? rec.recoveryHashes.length : 0,
+        updatedAt: rec?.updatedAt || "",
+      });
+    } catch (err) {
+      console.error("[security/2fa/status error]:", err);
+      res.status(500).json({ error: "Falha ao verificar estado 2FA." });
+    }
+  });
+
+  app.post("/api/security/2fa/setup", async (req, res) => {
+    try {
+      const caller = await resolveVerifiedCaller(req);
+      if (!caller.verified) {
+        return res.status(401).json({ error: "Inicie sessão para configurar a autenticação de dois fatores." });
+      }
+      const secret = generateTotpSecret();
+      const accountLabel = encodeURIComponent(caller.email || caller.userId);
+      const issuer = encodeURIComponent("AllvaTronics Pro");
+      const otpauthUri = `otpauth://totp/${issuer}:${accountLabel}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+
+      await mutateStoreDb((db) => {
+        const existing = db.twoFactorSecrets[caller.userId];
+        db.twoFactorSecrets[caller.userId] = {
+          secret: existing?.enabled ? existing.secret : "",
+          pendingSecret: secret,
+          recoveryHashes: existing?.recoveryHashes || [],
+          enabled: Boolean(existing?.enabled),
+          updatedAt: new Date().toISOString(),
+        };
+      });
+
+      res.json({ secret, otpauthUri });
+    } catch (err) {
+      console.error("[security/2fa/setup error]:", err);
+      res.status(500).json({ error: "Falha ao gerar chave 2FA." });
+    }
+  });
+
+  app.post("/api/security/2fa/verify", async (req, res) => {
+    try {
+      const caller = await resolveVerifiedCaller(req);
+      if (!caller.verified) {
+        return res.status(401).json({ error: "Inicie sessão para confirmar o código 2FA." });
+      }
+      const code = String(req.body?.code || "").trim();
+      const recoveryCodes = generateRecoveryCodes(8);
+
+      const outcome = await mutateStoreDb((db) => {
+        const rec = db.twoFactorSecrets[caller.userId];
+        if (!rec?.pendingSecret) {
+          return { error: "Inicie primeiro a configuração do autenticador 2FA.", status: 400 };
+        }
+        if (!verifyTotpCode(rec.pendingSecret, code, 1)) {
+          return { error: "Código de 6 dígitos inválido ou expirado.", status: 400 };
+        }
+        const now = new Date().toISOString();
+        db.twoFactorSecrets[caller.userId] = {
+          secret: rec.pendingSecret,
+          pendingSecret: undefined,
+          recoveryHashes: recoveryCodes.map(hashRecoveryCode),
+          enabled: true,
+          updatedAt: now,
+        };
+        if (db.profiles[caller.userId]) {
+          db.profiles[caller.userId].twoFactorEnabled = true;
+          db.profiles[caller.userId].updatedAt = now;
+        }
+        return { enabled: true, recoveryCodes };
+      });
+
+      if ((outcome as any).error) {
+        return res.status((outcome as any).status || 400).json({ error: (outcome as any).error });
+      }
+      res.json(outcome);
+    } catch (err) {
+      console.error("[security/2fa/verify error]:", err);
+      res.status(500).json({ error: "Falha ao activar 2FA." });
+    }
+  });
+
+  app.post("/api/security/2fa/disable", async (req, res) => {
+    try {
+      const caller = await resolveVerifiedCaller(req);
+      if (!caller.verified) {
+        return res.status(401).json({ error: "Inicie sessão para desactivar 2FA." });
+      }
+      const code = String(req.body?.code || "").trim();
+
+      const outcome = await mutateStoreDb((db) => {
+        const rec = db.twoFactorSecrets[caller.userId];
+        if (!rec?.enabled || !rec.secret) {
+          return { error: "A autenticação de dois fatores não está activa.", status: 400 };
+        }
+        const totpOk = verifyTotpCode(rec.secret, code, 1);
+        const recCheck = !totpOk
+          ? verifyRecoveryCodeAgainstHashes(code, rec.recoveryHashes || [])
+          : { matched: false, remaining: rec.recoveryHashes || [] };
+        if (!totpOk && !recCheck.matched) {
+          return { error: "Indique um código 2FA ou código de recuperação válido.", status: 403 };
+        }
+        const now = new Date().toISOString();
+        delete db.twoFactorSecrets[caller.userId];
+        if (db.profiles[caller.userId]) {
+          db.profiles[caller.userId].twoFactorEnabled = false;
+          db.profiles[caller.userId].updatedAt = now;
+        }
+        return { enabled: false };
+      });
+
+      if ((outcome as any).error) {
+        return res.status((outcome as any).status || 400).json({ error: (outcome as any).error });
+      }
+      res.json(outcome);
+    } catch (err) {
+      console.error("[security/2fa/disable error]:", err);
+      res.status(500).json({ error: "Falha ao desactivar 2FA." });
     }
   });
 
@@ -3506,17 +4117,25 @@ DELIVERY, AFFILIATES & PROTOTYPING:
     }
   });
 
-  // Strict Public Profile endpoint: exposes ONLY displayName, bio, and photoDataUrl
+  // Public Profile endpoint: exposes displayName, bio, photoDataUrl, and phoneNumber ONLY if phoneVisible or owner/admin
   app.get("/api/users/public-profile", async (req, res) => {
     try {
       const targetUserId = sanitizeUserId(req.query.userId || "");
       if (!targetUserId || targetUserId === "guest") {
         return res.status(400).json({ error: "Utilizador inválido." });
       }
+      const caller = await resolveVerifiedCaller(req);
       const db = await readStoreDb();
       const prof = db.profiles[targetUserId];
       const tracked = db.users[targetUserId];
       const liveMeta = Array.from(liveClients.values()).find((m) => m.userId === targetUserId);
+      const callerRole = caller.verified ? resolveRoleForEmail(db, caller.email) : "user";
+      const canSeePrivatePhone =
+        Boolean(prof?.phoneVisible) ||
+        (caller.verified &&
+          (caller.userId === targetUserId ||
+            callerRole === "admin" ||
+            callerRole === "super_admin"));
       const displayName =
         prof?.displayName || tracked?.displayName || liveMeta?.displayName || "Maker";
       const bio = prof?.bio || "";
@@ -3528,6 +4147,8 @@ DELIVERY, AFFILIATES & PROTOTYPING:
           displayName,
           bio,
           photoDataUrl,
+          phoneVisible: Boolean(prof?.phoneVisible),
+          ...(canSeePrivatePhone && prof?.phoneNumber ? { phoneNumber: prof.phoneNumber } : {}),
         },
       });
     } catch (err) {
@@ -3558,10 +4179,16 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       const caller = await resolveVerifiedCaller(req);
       const groupId = String(req.body?.groupId || "geral").trim().slice(0, 64);
       const rawText = String(req.body?.text || "").trim().slice(0, 1200);
+      const rawImageUrl = req.body?.imageUrl;
+      const safeImageUrl = rawImageUrl ? sanitizeSafeChatImageUrl(rawImageUrl) : "";
+      if (rawImageUrl && !safeImageUrl) {
+        return res.status(400).json({ error: "Endereço de imagem inválido." });
+      }
+      const rawCaption = String(req.body?.caption || "").trim().slice(0, 400);
       const fallbackName = String(req.body?.authorName || "").trim().slice(0, 60);
       const fallbackPhoto = sanitizeSafeMediaUrl(req.body?.photoDataUrl || "");
 
-      if (!rawText) {
+      if (!rawText && !safeImageUrl) {
         return res.status(400).json({ error: "A mensagem não pode estar vazia." });
       }
 
@@ -3585,7 +4212,10 @@ DELIVERY, AFFILIATES & PROTOTYPING:
         const profile = db.profiles[userId];
         const authorName = profile?.displayName || caller.displayName || fallbackName || "Maker";
         const photoDataUrl = profile?.photoDataUrl || caller.photoDataUrl || fallbackPhoto || "";
-        const { sanitizedText, flagged, hitCount } = sanitizeObsceneContent(rawText);
+        const textCheck = sanitizeObsceneContent(rawText);
+        const captionCheck = sanitizeObsceneContent(rawCaption);
+        const flagged = textCheck.flagged || captionCheck.flagged;
+        const hitCount = textCheck.hitCount + captionCheck.hitCount;
 
         const newMsg: ServerChatMessage = {
           id: `msg-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
@@ -3594,7 +4224,9 @@ DELIVERY, AFFILIATES & PROTOTYPING:
           email,
           authorName,
           photoDataUrl,
-          text: sanitizedText,
+          text: textCheck.sanitizedText,
+          ...(safeImageUrl ? { imageUrl: safeImageUrl } : {}),
+          ...(captionCheck.sanitizedText ? { caption: captionCheck.sanitizedText } : {}),
           censored: flagged,
           createdAt: new Date().toISOString(),
         };
@@ -3616,7 +4248,7 @@ DELIVERY, AFFILIATES & PROTOTYPING:
             reporterUserId: "system",
             reporterName: "Filtro Anti-Obsceno",
             reason: `${hitCount} termo(s) impróprio(s) substituído(s) por asteriscos`,
-            excerpt: sanitizedText.slice(0, 220),
+            excerpt: (textCheck.sanitizedText || captionCheck.sanitizedText || "[Imagem]").slice(0, 220),
             status: "open",
             createdAt: new Date().toISOString(),
           };
@@ -3782,6 +4414,277 @@ DELIVERY, AFFILIATES & PROTOTYPING:
     } catch (err) {
       console.error("[community/report error]:", err);
       res.status(500).json({ error: "Falha ao registar denúncia." });
+    }
+  });
+
+  // --- USER ↔ ADMIN SUPPORT CHAT WITH AI AUTO-REPLY TOGGLE ---
+  function generateSupportAutoReply(rawText: string): string {
+    const text = normalizeForFilter(rawText || "");
+    const isEnglish =
+      /\b(hello|hi|help|issue|problem|error|bug|login|password|payment|invoice|order|course|store|account|report|thanks|thank you|cant|cannot|not working|reset)\b/.test(
+        text
+      ) && !/\b(ola|bom dia|boa tarde|boa noite|erro|problema|ajuda|conta|senha|palavra|passe|curso|loja|pagamento|fatura|pedido|encomenda|denuncia|obrigado|nao)\b/.test(text);
+
+    if (/(senha|palavra|passe|login|entrar|password|reset|signin|sign in|2fa|codigo|autentica)/.test(text)) {
+      return isEnglish
+        ? "Quick AI Support: For sign-in or password issues, click 'Forgot password' on the login screen to receive a Firebase reset email. If you use Google sign-in, choose the same email account. An administrator has also received your ticket and can step in if needed."
+        : "Suporte Rápido IA: Para problemas de acesso ou palavra-passe, use a opção 'Esqueci a palavra-passe' no ecrã de login para receber o link de recuperação por e-mail. Se entrou com Google, utilize o mesmo endereço. Um administrador também recebeu a sua mensagem caso precise de ajuda manual.";
+    }
+    if (/(pagamento|fatura|express|iban|bai|atlantico|comprovativo|payment|invoice|receipt|transfer)/.test(text)) {
+      return isEnglish
+        ? "Quick AI Support: Thank you for reaching out about payments or invoices. Please share your invoice number (AT-...) or order reference here so our team can verify it quickly. An administrator will review your message shortly."
+        : "Suporte Rápido IA: Obrigado por contactar sobre pagamentos ou faturas. Por favor indique aqui o número da fatura ou referência do pedido para agilizar a verificação. Um administrador irá rever o seu caso em breve.";
+    }
+    if (/(3d|pcb|esquematic|schematic|creator|allvacreator|simula|editor|bug|travar|erro|error|crash|lento|slow)/.test(text)) {
+      return isEnglish
+        ? "Quick AI Support: Got it! For editor, PCB, or AllvaCreator 3D issues, please mention which screen you were on and what action triggered the issue. Refreshing the page clears temporary cache while your saved projects remain intact. Our admin team has been notified."
+        : "Suporte Rápido IA: Registado! Para problemas no editor, PCB ou AllvaCreator 3D, indique em que ecrã estava e o que fez antes do erro acontecer. Atualizar a página costuma limpar falhas temporárias sem perder projetos guardados. A equipa administradora já foi notificada.";
+    }
+    if (/(curso|aula|certificado|formador|inscricao|course|lesson|trainer|enroll)/.test(text)) {
+      return isEnglish
+        ? "Quick AI Support: Regarding courses and enrollments, paid course approvals are confirmed by our admins/trainers once payment is checked. Free courses are unlocked automatically. Share the course name here if you need priority follow-up."
+        : "Suporte Rápido IA: Sobre cursos e inscrições, os cursos pagos são aprovados pela administração/formadores após validação do pagamento, e os gratuitos ficam logo disponíveis. Se precisar de acompanhamento prioritário, diga-nos o nome do curso aqui.";
+    }
+    if (/(loja|encomenda|pedido|produto|entrega|stock|envio|store|order|shipping|delivery|product)/.test(text)) {
+      return isEnglish
+        ? "Quick AI Support: Thanks for asking about the store or delivery! Shipping fees and pickup points depend on your province (free pickup at Lubango HQ). Include your order details or product name here and an admin will confirm stock & delivery timing."
+        : "Suporte Rápido IA: Obrigado pelo contacto sobre a loja ou entregas! As taxas de envio variam por província (levantamento gratuito na sede do Lubango). Indique o produto ou referência da encomenda e um administrador confirmará disponibilidade e prazo.";
+    }
+    if (/(denuncia|abuso|ofensa|spam|burla|report|ban|suspend|conta|security|seguranca)/.test(text)) {
+      return isEnglish
+        ? "Quick AI Support: We take safety and community guidelines seriously. Please include the member name or context here (you can also use the Report button inside Chat or on the user's profile). An administrator will review your report promptly."
+        : "Suporte Rápido IA: Levamos a segurança da comunidade muito a sério. Indique aqui o nome do utilizador e os detalhes do ocorrido (também pode usar o botão Denunciar no chat ou no perfil). Um administrador irá analisar o seu reporte com prioridade.";
+    }
+    return isEnglish
+      ? "Quick AI Support: Thanks for contacting AllvaTronics Support! Your message has been received and logged for our admin team. Feel free to add any extra details (screen, order/course name, or steps) while an administrator prepares a personal reply."
+      : "Suporte Rápido IA: Obrigado por contactar o Suporte AllvaTronics! A sua mensagem foi recebida e encaminhada para a equipa administradora. Pode acrescentar mais detalhes (ecrã, nome do curso/pedido ou o que aconteceu) enquanto um administrador prepara a resposta.";
+  }
+
+  app.get("/api/support/my-thread", async (req, res) => {
+    try {
+      const caller = await resolveVerifiedCaller(req);
+      if (!caller.verified) {
+        return res.status(401).json({ error: "Autenticação necessária para aceder ao suporte." });
+      }
+      const result = await mutateStoreDb((db) => {
+        if (!Array.isArray(db.supportThreads)) db.supportThreads = [];
+        const thread = db.supportThreads.find((t) => t.userId === caller.userId) || null;
+        if (thread && thread.unreadForUser > 0) {
+          thread.unreadForUser = 0;
+        }
+        return {
+          thread,
+          aiAutoReplyEnabled: db.supportAiAutoReplyEnabled !== false,
+        };
+      });
+      res.json(result);
+    } catch (err) {
+      console.error("[support/my-thread GET error]:", err);
+      res.status(500).json({ error: "Falha ao carregar o seu suporte." });
+    }
+  });
+
+  app.post("/api/support/my-thread/messages", async (req, res) => {
+    try {
+      const caller = await resolveVerifiedCaller(req);
+      if (!caller.verified) {
+        return res.status(401).json({ error: "Autenticação necessária para enviar mensagem ao suporte." });
+      }
+      const text = String(req.body?.text || "").trim().slice(0, 1200);
+      if (!text) {
+        return res.status(400).json({ error: "Escreva uma mensagem antes de enviar." });
+      }
+      const outcome = await mutateStoreDb((db) => {
+        if (!Array.isArray(db.supportThreads)) db.supportThreads = [];
+        const now = new Date().toISOString();
+        let thread = db.supportThreads.find((t) => t.userId === caller.userId);
+        const profileName = db.profiles[caller.userId]?.displayName || caller.displayName || caller.email.split("@")[0] || "Maker";
+        if (!thread) {
+          thread = {
+            id: `sup-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+            userId: caller.userId,
+            userEmail: caller.email,
+            userName: profileName,
+            status: "open",
+            messages: [],
+            unreadForAdmin: 0,
+            unreadForUser: 0,
+            createdAt: now,
+            updatedAt: now,
+          };
+          db.supportThreads.unshift(thread);
+        } else {
+          thread.userName = profileName;
+          thread.userEmail = caller.email || thread.userEmail;
+          thread.status = "open";
+        }
+
+        const userMsg: ServerSupportMessage = {
+          id: `sm-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+          senderRole: "user",
+          senderName: profileName,
+          text,
+          createdAt: now,
+        };
+        thread.messages.push(userMsg);
+        thread.unreadForAdmin = (thread.unreadForAdmin || 0) + 1;
+        thread.updatedAt = now;
+
+        const aiEnabled = db.supportAiAutoReplyEnabled !== false;
+        let aiMsg: ServerSupportMessage | null = null;
+        if (aiEnabled) {
+          aiMsg = {
+            id: `sm-ai-${Date.now() + 1}-${crypto.randomBytes(3).toString("hex")}`,
+            senderRole: "ai",
+            senderName: "Allva AI (Suporte)",
+            text: generateSupportAutoReply(text),
+            createdAt: new Date(Date.now() + 50).toISOString(),
+          };
+          thread.messages.push(aiMsg);
+          thread.updatedAt = aiMsg.createdAt;
+        }
+        if (thread.messages.length > 200) {
+          thread.messages = thread.messages.slice(-200);
+        }
+        return {
+          thread: structuredClone(thread),
+          aiAutoReplyEnabled: aiEnabled,
+          aiReplied: Boolean(aiMsg),
+        };
+      });
+
+      broadcastWs(
+        {
+          type: "support:updated",
+          threadId: outcome.thread.id,
+          userId: outcome.thread.userId,
+          senderRole: outcome.aiReplied ? "ai" : "user",
+          userName: outcome.thread.userName,
+          aiAutoReplyEnabled: outcome.aiAutoReplyEnabled,
+        },
+        { adminsAndUserId: outcome.thread.userId }
+      );
+      res.json(outcome);
+    } catch (err) {
+      console.error("[support/my-thread/messages POST error]:", err);
+      res.status(500).json({ error: "Falha ao enviar mensagem de suporte." });
+    }
+  });
+
+  app.get("/api/admin/support/threads", async (req, res) => {
+    try {
+      const ctx = await requireAdminMiddleware(req, res);
+      if (!ctx) return;
+      const threads = Array.isArray(ctx.db.supportThreads)
+        ? [...ctx.db.supportThreads].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))
+        : [];
+      res.json({
+        threads,
+        aiAutoReplyEnabled: ctx.db.supportAiAutoReplyEnabled !== false,
+      });
+    } catch (err) {
+      console.error("[admin/support/threads GET error]:", err);
+      res.status(500).json({ error: "Falha ao listar conversas de suporte." });
+    }
+  });
+
+  app.post("/api/admin/support/threads/:threadId/reply", async (req, res) => {
+    try {
+      const ctx = await requireAdminMiddleware(req, res);
+      if (!ctx) return;
+      const threadId = String(req.params.threadId || "").trim();
+      const text = String(req.body?.text || "").trim().slice(0, 1200);
+      if (!threadId || !text) {
+        return res.status(400).json({ error: "Mensagem de resposta obrigatória." });
+      }
+      const updated = await mutateStoreDb((db) => {
+        if (!Array.isArray(db.supportThreads)) db.supportThreads = [];
+        const thread = db.supportThreads.find((t) => t.id === threadId);
+        if (!thread) return null;
+        const now = new Date().toISOString();
+        const adminName = ctx.caller.displayName || ctx.caller.email.split("@")[0] || "Admin";
+        thread.messages.push({
+          id: `sm-adm-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+          senderRole: "admin",
+          senderName: adminName,
+          text,
+          createdAt: now,
+        });
+        if (thread.messages.length > 200) {
+          thread.messages = thread.messages.slice(-200);
+        }
+        thread.unreadForAdmin = 0;
+        thread.unreadForUser = (thread.unreadForUser || 0) + 1;
+        thread.updatedAt = now;
+        return structuredClone(thread);
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Conversa de suporte não encontrada." });
+      }
+      broadcastWs(
+        {
+          type: "support:updated",
+          threadId: updated.id,
+          userId: updated.userId,
+          senderRole: "admin",
+          userName: updated.userName,
+        },
+        { adminsAndUserId: updated.userId }
+      );
+      res.json({ thread: updated });
+    } catch (err) {
+      console.error("[admin/support/reply POST error]:", err);
+      res.status(500).json({ error: "Falha ao responder ao utilizador." });
+    }
+  });
+
+  app.post("/api/admin/support/threads/:threadId/status", async (req, res) => {
+    try {
+      const ctx = await requireAdminMiddleware(req, res);
+      if (!ctx) return;
+      const threadId = String(req.params.threadId || "").trim();
+      const status = req.body?.status === "resolved" ? "resolved" : "open";
+      const updated = await mutateStoreDb((db) => {
+        if (!Array.isArray(db.supportThreads)) db.supportThreads = [];
+        const thread = db.supportThreads.find((t) => t.id === threadId);
+        if (!thread) return null;
+        thread.status = status;
+        if (status === "resolved") thread.unreadForAdmin = 0;
+        thread.updatedAt = new Date().toISOString();
+        return structuredClone(thread);
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Conversa de suporte não encontrada." });
+      }
+      broadcastWs(
+        {
+          type: "support:updated",
+          threadId: updated.id,
+          userId: updated.userId,
+          status: updated.status,
+        },
+        { adminsAndUserId: updated.userId }
+      );
+      res.json({ thread: updated });
+    } catch (err) {
+      console.error("[admin/support/status POST error]:", err);
+      res.status(500).json({ error: "Falha ao atualizar estado da conversa." });
+    }
+  });
+
+  app.post("/api/admin/support/ai-toggle", async (req, res) => {
+    try {
+      const ctx = await requireAdminMiddleware(req, res);
+      if (!ctx) return;
+      const enabled = Boolean(req.body?.enabled);
+      await mutateStoreDb((db) => {
+        db.supportAiAutoReplyEnabled = enabled;
+      });
+      broadcastWs({ type: "support:settings", aiAutoReplyEnabled: enabled });
+      res.json({ aiAutoReplyEnabled: enabled });
+    } catch (err) {
+      console.error("[admin/support/ai-toggle POST error]:", err);
+      res.status(500).json({ error: "Falha ao alterar modo de resposta IA." });
     }
   });
 
@@ -4046,6 +4949,9 @@ DELIVERY, AFFILIATES & PROTOTYPING:
           paidCoursesCount: db.paidCourses.length,
           pendingEnrollments: db.courseEnrollments.filter((e) => e.status === "pending").length,
           invoicesCount: db.invoices.length,
+          unreadSupportThreads: Array.isArray(db.supportThreads)
+            ? db.supportThreads.filter((t) => (t.unreadForAdmin || 0) > 0 && t.status === "open").length
+            : 0,
         },
         maintenance: db.maintenance,
         admins: db.admins,

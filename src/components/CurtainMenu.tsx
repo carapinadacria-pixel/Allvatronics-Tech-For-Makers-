@@ -4,6 +4,8 @@ import { LogOut, ShieldCheck, X } from 'lucide-react';
 import { AppLanguage } from '../store';
 import { AdminRole } from '../lib/communityTypes';
 import { HERO_MAKER_KIT_PREVIEW } from '../data/storeCatalog';
+import menuCoursesImg from '../assets/images/menu_courses_lab_1798369501243.jpg';
+import menuHelpPartnersImg from '../assets/images/menu_help_partners_1798369503224.jpg';
 import { PortalTab } from './StoreWelcomeTab';
 
 export interface CurtainMenuItem {
@@ -22,15 +24,15 @@ const BASE_CURTAIN_ITEMS: CurtainMenuItem[] = [
     labelEn: 'Home',
     subtitlePt: 'Apresentação, citações & novidades',
     subtitleEn: 'Overview, quotes & highlights',
-    previewImg: '/assets/aistudio/IMG_8017_c360fe63.jpeg',
+    previewImg: '/assets/aistudio/IMG_0585_f1af1c10.jpeg',
   },
   {
     id: 'about',
-    labelPt: 'Sobre',
-    labelEn: 'About',
+    labelPt: 'Sobre a AllvaTronics',
+    labelEn: 'About AllvaTronics',
     subtitlePt: 'A nossa equipa, serviços & visão',
     subtitleEn: 'Our team, services & vision',
-    previewImg: '/assets/aistudio/IMG_3700_3d4e0e37.jpeg',
+    previewImg: '/assets/aistudio/IMG_4943_77e8df4f.png',
   },
   {
     id: 'store',
@@ -54,7 +56,7 @@ const BASE_CURTAIN_ITEMS: CurtainMenuItem[] = [
     labelEn: 'Courses',
     subtitlePt: 'Cursos grátis com quizzes & cursos pagos com formador',
     subtitleEn: 'Free courses with quizzes & paid trainer courses',
-    previewImg: HERO_MAKER_KIT_PREVIEW,
+    previewImg: menuCoursesImg,
   },
   {
     id: 'prototyping',
@@ -62,7 +64,7 @@ const BASE_CURTAIN_ITEMS: CurtainMenuItem[] = [
     labelEn: 'Prototyping',
     subtitlePt: 'Hub de Estudo, PCB 2D/3D & AllvaCreator',
     subtitleEn: 'Study Hub, 2D/3D PCB & AllvaCreator',
-    previewImg: '/assets/aistudio/IMG_3700_3d4e0e37.jpeg',
+    previewImg: '/assets/aistudio/IMG_0581_338457b2.jpeg',
   },
   {
     id: 'help_partners',
@@ -70,7 +72,7 @@ const BASE_CURTAIN_ITEMS: CurtainMenuItem[] = [
     labelEn: 'Help & Partners',
     subtitlePt: 'Assistente IA, afiliados & entregas nacionais',
     subtitleEn: 'AI Assistant, affiliates & delivery hubs',
-    previewImg: HERO_MAKER_KIT_PREVIEW,
+    previewImg: menuHelpPartnersImg,
   },
 ];
 
@@ -128,7 +130,9 @@ export function CurtainMenu({
   const items = isAdmin ? [...baseWithAffiliate, ADMIN_ITEM] : baseWithAffiliate;
 
   const [hoverIdx, setHoverIdx] = useState(0);
-  const [carouselPaused, setCarouselPaused] = useState(false);
+  const navScrollRef = React.useRef<HTMLElement | null>(null);
+  const scrollDirRef = React.useRef<-1 | 0 | 1>(0);
+  const itemRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -142,9 +146,45 @@ export function CurtainMenu({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, activeTab, isAdmin, isAffiliate, isGuest]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let rafId = 0;
+    const tick = () => {
+      const el = navScrollRef.current;
+      if (el && scrollDirRef.current !== 0) {
+        const isDesktop = window.innerWidth >= 1024;
+        if (isDesktop) {
+          el.scrollTop += scrollDirRef.current * 4.5;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isOpen]);
+
+  const handleNavMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    const el = navScrollRef.current;
+    if (!el || window.innerWidth < 1024) {
+      scrollDirRef.current = 0;
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const relY = (e.clientY - rect.top) / Math.max(rect.height, 1);
+    if (relY > 0.72) scrollDirRef.current = 1;
+    else if (relY < 0.28) scrollDirRef.current = -1;
+    else scrollDirRef.current = 0;
+  };
+
+  const handleItemHover = (idx: number) => {
+    setHoverIdx(idx);
+    if (window.innerWidth >= 1024) {
+      itemRefs.current[idx]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
   const currentItem = items[hoverIdx] || items[0];
   const padNum = (n: number) => String(n).padStart(2, '0');
-  const carouselItems = [...items, ...items];
 
   return (
     <AnimatePresence>
@@ -192,32 +232,41 @@ export function CurtainMenu({
               </button>
             </div>
 
-            {/* Center Editorial Split: Links (with compact mobile thumbnail) + Desktop Auto-Scroll Carousel */}
+            {/* Center Editorial Split: Auto-Scrolling Links (Desktop) + Static Preview Image */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center py-4 sm:py-6 my-auto">
-              <nav className="lg:col-span-7 flex flex-col space-y-1.5 sm:space-y-2.5">
-                {items.map((item, idx) => {
-                  const isActive = item.id !== 'prototyping' && activeTab === item.id;
-                  const isHovered = hoverIdx === idx;
-                  const isAdminLink = item.id === 'admin';
-                  return (
-                    <motion.button
-                      key={item.id}
-                      type="button"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{
-                        delay: 0.1 + idx * 0.04,
-                        duration: 0.42,
-                        ease: [0.16, 1, 0.3, 1],
-                      }}
-                      onMouseEnter={() => setHoverIdx(idx)}
-                      onFocus={() => setHoverIdx(idx)}
-                      onClick={() => {
-                        onClose();
-                        onNavigate(item.id);
-                      }}
-                      className="group flex items-center justify-between lg:justify-start gap-3 sm:gap-4 text-left py-1.5 cursor-pointer focus:outline-none min-h-[48px]"
-                    >
+              <div className="relative lg:col-span-7">
+                <div className="hidden lg:block pointer-events-none absolute top-0 inset-x-0 h-8 bg-gradient-to-b from-[#0b0b0f] to-transparent z-10" />
+                <div className="hidden lg:block pointer-events-none absolute bottom-0 inset-x-0 h-10 bg-gradient-to-t from-[#0b0b0f] to-transparent z-10" />
+                <nav
+                  ref={navScrollRef}
+                  onMouseMove={handleNavMouseMove}
+                  onMouseLeave={() => { scrollDirRef.current = 0; }}
+                  className="flex flex-col space-y-1.5 sm:space-y-2.5 lg:max-h-[420px] lg:overflow-y-auto lg:pr-3 lg:py-4 scrollbar-hide scroll-smooth"
+                >
+                  {items.map((item, idx) => {
+                    const isActive = item.id !== 'prototyping' && activeTab === item.id;
+                    const isHovered = hoverIdx === idx;
+                    const isAdminLink = item.id === 'admin';
+                    return (
+                      <motion.button
+                        key={item.id}
+                        ref={(el) => { itemRefs.current[idx] = el; }}
+                        type="button"
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                          delay: 0.1 + idx * 0.04,
+                          duration: 0.42,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        onMouseEnter={() => handleItemHover(idx)}
+                        onFocus={() => handleItemHover(idx)}
+                        onClick={() => {
+                          onClose();
+                          onNavigate(item.id);
+                        }}
+                        className="group flex items-center justify-between lg:justify-start gap-3 sm:gap-4 text-left py-1.5 cursor-pointer focus:outline-none min-h-[48px] shrink-0"
+                      >
                       <div className="flex items-baseline gap-3 sm:gap-4 min-w-0">
                         <span
                           className={`text-xs font-mono tabular-nums transition-colors shrink-0 ${
@@ -268,16 +317,13 @@ export function CurtainMenu({
                     </motion.button>
                   );
                 })}
-              </nav>
+                </nav>
+              </div>
 
-              {/* Right Column (Desktop ONLY): Continuous Smooth Auto-Scrolling Carousel (pauses on hover) */}
-              <div
-                className="hidden lg:flex lg:col-span-5 flex-col items-end h-full max-h-[540px]"
-                onMouseEnter={() => setCarouselPaused(true)}
-                onMouseLeave={() => setCarouselPaused(false)}
-              >
-                <div className="w-full max-w-[390px] flex items-center justify-between mb-2.5 px-1">
-                  <span className="text-[11px] font-medium text-slate-400">
+              {/* Right Column (Desktop ONLY): Static Image Preview synced with active/hovered section */}
+              <div className="hidden lg:flex lg:col-span-5 flex-col items-end">
+                <div className="w-full max-w-[400px] flex items-center justify-between mb-2.5 px-1">
+                  <span className="text-xs font-medium text-slate-300">
                     {isEn ? currentItem.labelEn : currentItem.labelPt}
                   </span>
                   <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
@@ -285,66 +331,37 @@ export function CurtainMenu({
                   </span>
                 </div>
 
-                <div className="relative w-full max-w-[390px] flex-1 overflow-hidden rounded-2xl border border-white/10 bg-[#12121a] shadow-2xl">
-                  <div className="pointer-events-none absolute top-0 inset-x-0 h-12 bg-gradient-to-b from-[#0b0b0f] to-transparent z-10" />
-                  <div className="pointer-events-none absolute bottom-0 inset-x-0 h-14 bg-gradient-to-t from-[#0b0b0f] to-transparent z-10" />
-
-                  <div
-                    className="flex flex-col gap-3 p-3 will-change-transform"
-                    style={{
-                      animation: 'allvaMenuCarousel 26s linear infinite',
-                      animationPlayState: carouselPaused ? 'paused' : 'running',
-                    }}
-                  >
-                    {carouselItems.map((cItem, cIdx) => {
-                      const realIdx = cIdx % items.length;
-                      const isCardActive = hoverIdx === realIdx || (cItem.id !== 'prototyping' && activeTab === cItem.id);
-                      return (
-                        <button
-                          key={`${cItem.id}-${cIdx}`}
-                          type="button"
-                          onMouseEnter={() => setHoverIdx(realIdx)}
-                          onClick={() => {
-                            onClose();
-                            onNavigate(cItem.id);
-                          }}
-                          className={`group relative w-full h-36 rounded-xl overflow-hidden border text-left shrink-0 transition-all cursor-pointer ${
-                            isCardActive
-                              ? 'border-emerald-400/70 shadow-lg shadow-emerald-950/50'
-                              : 'border-white/10 hover:border-white/30'
-                          }`}
-                        >
-                          <img
-                            src={cItem.previewImg}
-                            alt={isEn ? cItem.labelEn : cItem.labelPt}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-                          <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-white leading-tight truncate">
-                                {isEn ? cItem.labelEn : cItem.labelPt}
-                              </div>
-                              <p className="text-[11px] text-slate-300 leading-snug truncate mt-0.5">
-                                {isEn ? cItem.subtitleEn : cItem.subtitlePt}
-                              </p>
-                            </div>
-                            <span className="font-mono text-[10px] text-emerald-300 tabular-nums shrink-0">
-                              {padNum(realIdx + 1)}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate(currentItem.id);
+                  }}
+                  className="group relative w-full max-w-[400px] aspect-[4/3] overflow-hidden rounded-2xl border border-white/15 bg-[#12121a] shadow-2xl text-left cursor-pointer"
+                >
+                  <AnimatePresence mode="wait">
+                    <motion.img
+                      key={currentItem.id}
+                      src={currentItem.previewImg}
+                      alt={isEn ? currentItem.labelEn : currentItem.labelPt}
+                      referrerPolicy="no-referrer"
+                      initial={{ opacity: 0.2, scale: 1.03 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0.2 }}
+                      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                      className="w-full h-full object-cover"
+                    />
+                  </AnimatePresence>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                  <div className="absolute bottom-4 left-4 right-4">
+                    <div className="text-lg font-bold text-white leading-tight">
+                      {isEn ? currentItem.labelEn : currentItem.labelPt}
+                    </div>
+                    <p className="text-xs text-slate-200 leading-relaxed mt-1">
+                      {isEn ? currentItem.subtitleEn : currentItem.subtitlePt}
+                    </p>
                   </div>
-                </div>
-                <style>{`
-                  @keyframes allvaMenuCarousel {
-                    0% { transform: translateY(0%); }
-                    100% { transform: translateY(-50%); }
-                  }
-                `}</style>
+                </button>
               </div>
             </div>
 

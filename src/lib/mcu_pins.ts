@@ -19,6 +19,12 @@ export const mcuLabels: Record<string, string[]> = {
     // Right side (8 pins)
     "3V3", "GND", "RX", "TX", "GND", "D16", "D0", "GND"
   ],
+  xiao_esp32_sense: [
+    // Left side (7 pins)
+    "D0", "D1", "D2", "D3", "D4", "D5", "D6",
+    // Right side (7 pins)
+    "5V", "GND", "3V3", "D10", "D9", "D8", "D7"
+  ],
   esp32s3: [
     // Left 22
     "3V3", "3V3", "RST", "4", "5", "6", "7", "15", "16", "17", "18", "8", "19", "20", "3", "46", "9", "10", "11", "12", "13", "14",

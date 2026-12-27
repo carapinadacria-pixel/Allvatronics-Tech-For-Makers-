@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, Mail, Lock, User, AlertCircle, Languages } from "lucide-react";
+import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   auth,
@@ -10,9 +9,13 @@ import {
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updateProfile,
   signInAnonymously,
 } from "firebase/auth";
+import { ArrowRight, Mail, Lock, User, AlertCircle, CheckCircle2, Languages } from "lucide-react";
 import { useEditor, AppLanguage } from "../store";
+import { AllvaLogoConstellationBackdrop } from "./AllvaLogoConstellationBackdrop";
 
 const BRAND_FONTS: Array<{ family: string; tracking: string; italic?: boolean }> = [
   { family: '"Outfit", sans-serif', tracking: "-0.02em" },
@@ -45,11 +48,16 @@ const WELCOME_TRANSLATIONS: Record<
     signInLink: string;
     defaultUser: string;
     languageAria: string;
+    forgotPassword: string;
+    resetSent: string;
+    resetEmailRequired: string;
     errors: {
       emailDisabled: string;
       invalidCredential: string;
+      invalidEmail: string;
       emailInUse: string;
       weakPassword: string;
+      tooManyRequests: string;
       genericAuth: string;
       popupClosed: string;
       popupBlocked: string;
@@ -81,12 +89,18 @@ const WELCOME_TRANSLATIONS: Record<
     signInLink: "Fazer Login",
     defaultUser: "Utilizador",
     languageAria: "Selecionar idioma",
+    forgotPassword: "Esqueci a palavra-passe",
+    resetSent:
+      "Enviámos um link de recuperação para o seu e-mail. Verifique a caixa de entrada e o spam.",
+    resetEmailRequired: "Introduza o seu endereço de e-mail primeiro para recuperar a senha.",
     errors: {
       emailDisabled:
-        "O login com Email/Senha não está ativado neste projeto. Utilize Google ou Convidado.",
+        "O login com Email/Senha ainda não está ativado no Firebase (allvatronics-tech). Ative-o em Authentication → Sign-in method.",
       invalidCredential: "Email ou senha inválidos.",
+      invalidEmail: "Formato de endereço de e-mail inválido.",
       emailInUse: "Este email já está em uso.",
       weakPassword: "A senha deve ter pelo menos 6 caracteres.",
+      tooManyRequests: "Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.",
       genericAuth: "Ocorreu um erro ao autenticar.",
       popupClosed: "A janela de login Google foi fechada antes de concluir.",
       popupBlocked:
@@ -120,12 +134,18 @@ const WELCOME_TRANSLATIONS: Record<
     signInLink: "Sign In",
     defaultUser: "User",
     languageAria: "Select language",
+    forgotPassword: "Forgot password?",
+    resetSent:
+      "We sent a password reset link to your email. Check your inbox and spam folder.",
+    resetEmailRequired: "Enter your email address first to reset your password.",
     errors: {
       emailDisabled:
-        "Email/Password sign-in is not enabled on this project. Please use Google or Guest.",
+        "Email/Password sign-in is not yet enabled on Firebase (allvatronics-tech). Enable it under Authentication → Sign-in method.",
       invalidCredential: "Invalid email or password.",
+      invalidEmail: "Invalid email address format.",
       emailInUse: "This email address is already registered.",
       weakPassword: "Password must be at least 6 characters long.",
+      tooManyRequests: "Too many attempts. Please wait a few minutes and try again.",
       genericAuth: "An authentication error occurred.",
       popupClosed: "The Google sign-in window was closed before completing.",
       popupBlocked:
@@ -139,268 +159,18 @@ const WELCOME_TRANSLATIONS: Record<
   },
 };
 
-/**
- * Cinematic blurred canvas backdrop where glowing nodes drift freely
- * and periodically converge to connect into the official AllvaTronics
- * 4-node 'A' emblem constellation.
- */
-function AllvaLogoConstellationBackdrop() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const prefersReducedMotion = useReducedMotion();
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let rafId = 0;
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    // Normalized AllvaTronics 4-node emblem coordinates (mirrors the official mark)
-    // 0: Top-center apex, 1: Middle-left node, 2: Bottom-right anchor, 3: Bottom-left circle
-    const logoTargets = [
-      { nx: -0.02, ny: -0.32, r: 22 },
-      { nx: -0.14, ny: -0.06, r: 15 },
-      { nx: 0.2, ny: 0.22, r: 22 },
-      { nx: -0.24, ny: 0.22, r: 22 },
-    ];
-    // Official emblem connecting bars: top -> bottom-right, middle-left -> bottom-right
-    const logoEdges: Array<[number, number]> = [
-      [0, 2],
-      [1, 2],
-    ];
-
-    const brandPalette = ["#10b981", "#2dd4bf", "#0ea5e9", "#6366f1"];
-
-    interface Particle {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      r: number;
-      color: string;
-      anchorIdx: number | null;
-      driftX: number;
-      driftY: number;
-      phase: number;
-    }
-
-    const particles: Particle[] = [];
-    const totalParticles = 54;
-    for (let i = 0; i < totalParticles; i++) {
-      const anchorIdx = i < logoTargets.length ? i : null;
-      particles.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        vx: (Math.random() - 0.5) * 0.45,
-        vy: (Math.random() - 0.5) * 0.45,
-        r: anchorIdx !== null ? logoTargets[anchorIdx].r : 2.2 + Math.random() * 3.8,
-        color: brandPalette[i % brandPalette.length],
-        anchorIdx,
-        driftX: (Math.random() - 0.5) * width * 0.72,
-        driftY: (Math.random() - 0.5) * height * 0.65,
-        phase: Math.random() * Math.PI * 2,
-      });
-    }
-
-    // Secondary logo silhouette clusters around the screen so nodes visibly form the emblem beside the card too
-    const drawFrame = (now: number) => {
-      const t = now * 0.001;
-      ctx.clearRect(0, 0, width, height);
-
-      // Soft ambient gradient orbs behind the frosted login glass
-      const g1 = ctx.createRadialGradient(
-        width * (0.24 + Math.sin(t * 0.23) * 0.06),
-        height * (0.3 + Math.cos(t * 0.19) * 0.06),
-        20,
-        width * 0.24,
-        height * 0.3,
-        Math.max(width, height) * 0.42
-      );
-      g1.addColorStop(0, "rgba(16, 185, 129, 0.26)");
-      g1.addColorStop(1, "rgba(16, 185, 129, 0)");
-      ctx.fillStyle = g1;
-      ctx.fillRect(0, 0, width, height);
-
-      const g2 = ctx.createRadialGradient(
-        width * (0.76 + Math.cos(t * 0.21) * 0.05),
-        height * (0.68 + Math.sin(t * 0.17) * 0.06),
-        20,
-        width * 0.76,
-        height * 0.68,
-        Math.max(width, height) * 0.44
-      );
-      g2.addColorStop(0, "rgba(99, 102, 241, 0.24)");
-      g2.addColorStop(1, "rgba(99, 102, 241, 0)");
-      ctx.fillStyle = g2;
-      ctx.fillRect(0, 0, width, height);
-
-      // Cycle: drift -> connect into AllvaTronics emblem -> hold -> disperse
-      const cycle = prefersReducedMotion ? 0.5 : (t % 9) / 9;
-      let assemble = 0;
-      if (cycle < 0.22) assemble = 0;
-      else if (cycle < 0.44) assemble = (cycle - 0.22) / 0.22;
-      else if (cycle < 0.76) assemble = 1;
-      else assemble = 1 - (cycle - 0.76) / 0.24;
-      // Smoothstep easing
-      const e = assemble * assemble * (3 - 2 * assemble);
-
-      const scale = Math.min(width, height) * 0.68;
-      const cx = width * 0.5;
-      const cy = height * 0.5;
-
-      // Update free-floating ambient network nodes
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        if (p.anchorIdx !== null) {
-          const tgt = logoTargets[p.anchorIdx];
-          const tx = cx + tgt.nx * scale;
-          const ty = cy + tgt.ny * scale;
-          const fx = cx + p.driftX + Math.sin(t * 0.55 + p.phase) * 35;
-          const fy = cy + p.driftY + Math.cos(t * 0.48 + p.phase) * 35;
-          p.x = fx + (tx - fx) * e;
-          p.y = fy + (ty - fy) * e;
-        } else {
-          if (!prefersReducedMotion) {
-            p.x += p.vx;
-            p.y += p.vy;
-            if (p.x < -30) p.x = width + 30;
-            if (p.x > width + 30) p.x = -30;
-            if (p.y < -30) p.y = height + 30;
-            if (p.y > height + 30) p.y = -30;
-          }
-        }
-      }
-
-      // Draw subtle mesh connections between ambient nodes
-      const maxDist = 155;
-      ctx.lineWidth = 1;
-      for (let i = 0; i < particles.length; i++) {
-        for (let j = i + 1; j < particles.length; j++) {
-          const a = particles[i];
-          const b = particles[j];
-          const dx = a.x - b.x;
-          const dy = a.y - b.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < maxDist) {
-            const alpha = (1 - dist / maxDist) * 0.28;
-            ctx.strokeStyle = `rgba(45, 212, 191, ${alpha.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.stroke();
-          }
-        }
-      }
-
-      // When assembled, connect secondary nodes into the iconic AllvaTronics emblem silhouette
-      if (e > 0.08) {
-        const edgeAlpha = 0.22 + e * 0.62;
-        const grad = ctx.createLinearGradient(cx - scale * 0.25, cy - scale * 0.35, cx + scale * 0.25, cy + scale * 0.25);
-        grad.addColorStop(0, `rgba(16, 185, 129, ${edgeAlpha.toFixed(3)})`);
-        grad.addColorStop(0.5, `rgba(45, 212, 191, ${edgeAlpha.toFixed(3)})`);
-        grad.addColorStop(1, `rgba(99, 102, 241, ${edgeAlpha.toFixed(3)})`);
-
-        ctx.save();
-        ctx.strokeStyle = grad;
-        ctx.lineCap = "round";
-        ctx.lineWidth = 10 + e * 14;
-        for (const [iA, iB] of logoEdges) {
-          const pA = particles[iA];
-          const pB = particles[iB];
-          ctx.beginPath();
-          ctx.moveTo(pA.x, pA.y);
-          ctx.lineTo(pB.x, pB.y);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // Subtle pulse traveling along connecting bars
-        if (!prefersReducedMotion && e > 0.7) {
-          const pulseT = (t * 0.75) % 1;
-          for (const [iA, iB] of logoEdges) {
-            const pA = particles[iA];
-            const pB = particles[iB];
-            const px = pA.x + (pB.x - pA.x) * pulseT;
-            const py = pA.y + (pB.y - pA.y) * pulseT;
-            ctx.beginPath();
-            ctx.fillStyle = "rgba(255,255,255,0.72)";
-            ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-
-      // Draw all nodes (anchor logo nodes larger & glowing softly)
-      for (const p of particles) {
-        const isAnchor = p.anchorIdx !== null;
-        const radius = isAnchor ? 6 + (p.r - 6) * e * (scale / 360) : p.r;
-        ctx.beginPath();
-        ctx.fillStyle = isAnchor
-          ? `rgba(45, 212, 191, ${(0.38 + e * 0.45).toFixed(3)})`
-          : p.color;
-        ctx.globalAlpha = isAnchor ? 1 : 0.45;
-        ctx.arc(p.x, p.y, Math.max(2, radius), 0, Math.PI * 2);
-        ctx.fill();
-
-        if (isAnchor && e > 0.35) {
-          ctx.beginPath();
-          ctx.strokeStyle = `rgba(255, 255, 255, ${(e * 0.25).toFixed(3)})`;
-          ctx.lineWidth = 2;
-          ctx.arc(p.x, p.y, Math.max(2, radius) + 6, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
-
-      if (!prefersReducedMotion) {
-        rafId = window.requestAnimationFrame(drawFrame);
-      }
-    };
-
-    rafId = window.requestAnimationFrame(drawFrame);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", resize);
-    };
-  }, [prefersReducedMotion]);
-
-  return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      <canvas
-        ref={canvasRef}
-        className="w-full h-full blur-[2px] scale-105 opacity-90"
-      />
-      <div className="absolute inset-0 bg-[#0b0c12]/48 backdrop-blur-[6px]" />
-    </div>
-  );
-}
 
 export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
   const { language, setLanguage } = useEditor();
   const t = WELCOME_TRANSLATIONS[language];
   const prefersReducedMotion = useReducedMotion();
 
-  const [isLogin, setIsLogin] = useState(false);
+  const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [fontIdx, setFontIdx] = useState(0);
 
@@ -418,6 +188,7 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
   const handleLanguageChange = (nextLang: AppLanguage) => {
     setLanguage(nextLang);
     setError(null);
+    setResetMessage(null);
   };
 
   const mapAuthError = (err: any): string => {
@@ -425,12 +196,42 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
     if (code === "auth/operation-not-allowed") return t.errors.emailDisabled;
     if (code === "auth/unauthorized-domain") return t.errors.unauthorizedDomain;
     if (code === "auth/network-request-failed") return t.errors.networkFailed;
-    if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
+    if (code === "auth/invalid-email") return t.errors.invalidEmail;
+    if (code === "auth/too-many-requests") return t.errors.tooManyRequests;
+    if (
+      code === "auth/invalid-credential" ||
+      code === "auth/wrong-password" ||
+      code === "auth/user-not-found"
+    ) {
       return t.errors.invalidCredential;
     }
     if (code === "auth/email-already-in-use") return t.errors.emailInUse;
     if (code === "auth/weak-password") return t.errors.weakPassword;
     return err?.message || t.errors.genericAuth;
+  };
+
+  const handlePasswordReset = async () => {
+    setError(null);
+    setResetMessage(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError(t.resetEmailRequired);
+      return;
+    }
+    if (isRemixed || auth.isDummy) {
+      setResetMessage(t.resetSent);
+      return;
+    }
+    setLoading(true);
+    try {
+      await sendPasswordResetEmail(auth, trimmedEmail);
+      setResetMessage(t.resetSent);
+    } catch (err: any) {
+      console.warn("Password reset failed", err);
+      setError(mapAuthError(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -440,16 +241,24 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
       return;
     }
     setError(null);
+    setResetMessage(null);
     setLoading(true);
 
     try {
+      const trimmedEmail = email.trim();
       if (isLogin) {
-        const userCred = await signInWithEmailAndPassword(auth, email, password);
+        const userCred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
         await ensureUserProfile(userCred.user, userCred.user.displayName || t.defaultUser);
         onComplete();
       } else {
-        const userCred = await createUserWithEmailAndPassword(auth, email, password);
-        await ensureUserProfile(userCred.user, name);
+        const userCred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+        const trimmedName = name.trim();
+        if (trimmedName) {
+          try {
+            await updateProfile(userCred.user, { displayName: trimmedName });
+          } catch {}
+        }
+        await ensureUserProfile(userCred.user, trimmedName || t.defaultUser);
         onComplete();
       }
     } catch (err: any) {
@@ -605,6 +414,13 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
           </div>
         )}
 
+        {resetMessage && (
+          <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/45 rounded-lg flex items-start text-emerald-300 text-xs">
+            <CheckCircle2 className="w-4 h-4 mr-2 shrink-0 mt-0.5" />
+            <span>{resetMessage}</span>
+          </div>
+        )}
+
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -688,6 +504,18 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
                 className="w-full bg-[#0b0c12]/85 border border-[#2d2d36] rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-teal-500 outline-none transition"
               />
             </div>
+            {isLogin && (
+              <div className="mt-1.5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handlePasswordReset}
+                  disabled={loading}
+                  className="text-[11px] font-medium text-teal-400 hover:text-teal-300 transition cursor-pointer disabled:opacity-50"
+                >
+                  {t.forgotPassword}
+                </button>
+              </div>
+            )}
           </div>
 
           <button
@@ -745,6 +573,7 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
               onClick={() => {
                 setIsLogin(!isLogin);
                 setError(null);
+                setResetMessage(null);
               }}
               className="text-teal-400 hover:text-teal-300 transition font-semibold cursor-pointer"
             >

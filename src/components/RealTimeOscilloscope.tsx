@@ -6,7 +6,8 @@ import { motion, AnimatePresence } from "motion/react";
 const COLORS = ["#22c55e", "#3b82f6", "#eab308", "#ec4899"];
 
 export function RealTimeOscilloscope() {
-  const { isSimulating, elements } = useEditor();
+  const { isSimulating, elements, language } = useEditor();
+  const isEn = language === 'en';
   const [channelsData, setChannelsData] = useState<
     Record<string, { time: number; value: number }[]>
   >({});
@@ -70,7 +71,9 @@ export function RealTimeOscilloscope() {
             <div className="flex items-center">
               <Activity className="w-4 h-4 text-green-500 mr-2" />
               <span className="text-xs font-semibold text-gray-300">
-                Osciloscópio ({oscComponents.length} Canais)
+                {isEn
+                  ? `Oscilloscope (${oscComponents.length} ${oscComponents.length === 1 ? 'Channel' : 'Channels'})`
+                  : `Osciloscópio (${oscComponents.length} ${oscComponents.length === 1 ? 'Canal' : 'Canais'})`}
               </span>
             </div>
             <div className="flex items-center gap-6 pr-4">

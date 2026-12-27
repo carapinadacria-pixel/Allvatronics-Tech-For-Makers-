@@ -6,15 +6,15 @@ export const pinMap: Record<string, Point[]> = {
   motor_driver: [...Array.from({length: 8}).map((_, i) => ({x: -15, y: -35 + i*10})), ...Array.from({length: 8}).map((_, i) => ({x: 15, y: -35 + i*10}))],
   digital_multimeter: [{x:-10, y:115}, {x:10, y:115}],
   esp32s3: [...Array.from({length: 22}).map((_, i) => ({x: -19.4, y: -84 + i * 8})), ...Array.from({length: 22}).map((_, i) => ({x: 19.4, y: -84 + i * 8}))],
-  hc05: [{x:-12.5, y:-14}, {x:-7.5, y:-14}, {x:-2.5, y:-14}, {x:2.5, y:-14}, {x:7.5, y:-14}, {x:12.5, y:-14}],
-  dht11: [{x:-8, y:0}, {x:0, y:0}, {x:8, y:0}],
-  esp8266: [...Array.from({length: 8}).map((_, i) => ({x:-18, y:-14+i*4})), ...Array.from({length: 8}).map((_, i) => ({x:18, y:-14+i*4}))],
+  hc05: [{x:-15, y:24}, {x:-9, y:24}, {x:-3, y:24}, {x:3, y:24}, {x:9, y:24}, {x:15, y:24}],
+  dht11: [{x:-10, y:20}, {x:0, y:20}, {x:10, y:20}],
+  esp8266: [...Array.from({length: 8}).map((_, i) => ({x:-22, y:-17.5+i*5})), ...Array.from({length: 8}).map((_, i) => ({x:22, y:-17.5+i*5}))],
 
   
   
   ultrasonic: [{x:-15, y:15}, {x:-5, y:15}, {x:5, y:15}, {x:15, y:15}],
   gas_sensor: [{x:-15,y:20}, {x:-5,y:20}, {x:5,y:20}, {x:15,y:20}],
-  accelerometer: [{x: -8.75, y: 20}, {x: -6.25, y: 20}, {x: -3.75, y: 20}, {x: -1.25, y: 20}, {x: 1.25, y: 20}, {x: 3.75, y: 20}, {x: 6.25, y: 20}, {x: 8.75, y: 20}],
+  accelerometer: [{x: -21, y: 24}, {x: -15, y: 24}, {x: -9, y: 24}, {x: -3, y: 24}, {x: 3, y: 24}, {x: 9, y: 24}, {x: 15, y: 24}, {x: 21, y: 24}],
   gps: [{x:-15,y:25}, {x:-5,y:25}, {x:5,y:25}, {x:15,y:25}],
   cr2032: [{x:-15,y:20}, {x:15,y:20}],
   crystal: [{x:-10,y:20}, {x:10,y:20}],
@@ -127,6 +127,7 @@ export const pinMap: Record<string, Point[]> = {
   arduino_uno: [...Array.from({length: 14}).map((_, i) => ({x: (-41 + i * 6) * 1.6, y: -88})), ...Array.from({length: 6}).map((_, i) => ({x: (-41 + i * 6) * 1.6, y: 88})), ...Array.from({length: 6}).map((_, i) => ({x: (19 + i * 6) * 1.6, y: 88}))],
   esp32: [...Array.from({length: 15}).map((_, i) => ({x: -19.4, y: -28 + i * 4})), ...Array.from({length: 15}).map((_, i) => ({x: 19.4, y: -28 + i * 4}))],
   esp32_cam: [...Array.from({length: 8}).map((_, i) => ({x: -19.4, y: -14 + i * 4})), ...Array.from({length: 8}).map((_, i) => ({x: 19.4, y: -14 + i * 4}))],
+  xiao_esp32_sense: [...Array.from({length: 7}).map((_, i) => ({x: -17.5, y: -15 + i * 5})), ...Array.from({length: 7}).map((_, i) => ({x: 17.5, y: -15 + i * 5}))],
   raspberry_pi: [...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -40})), ...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -35}))]
 };
 
@@ -210,8 +211,8 @@ export const pcbPinMap: Record<string, Point[]> = {
     {x:-10,y:15}, {x:-5,y:15}, {x:0,y:15}, {x:5,y:15}, {x:10,y:15}
   ],
   potentiometer: [{x: -10, y: 12}, {x: 0, y: 12}, {x: 10, y: 12}],
-  accelerometer_pcb: [{x:-8.75,y:-8}, {x:-6.25,y:-8}, {x:-3.75,y:-8}, {x:-1.25,y:-8}, {x:1.25,y:-8}, {x:3.75,y:-8}, {x:6.25,y:-8}, {x:8.75,y:-8}],
-  accelerometer: [{x:-8.75,y:-8}, {x:-6.25,y:-8}, {x:-3.75,y:-8}, {x:-1.25,y:-8}, {x:1.25,y:-8}, {x:3.75,y:-8}, {x:6.25,y:-8}, {x:8.75,y:-8}],
+  accelerometer_pcb: [{x: -21, y: 24}, {x: -15, y: 24}, {x: -9, y: 24}, {x: -3, y: 24}, {x: 3, y: 24}, {x: 9, y: 24}, {x: 15, y: 24}, {x: 21, y: 24}],
+  accelerometer: [{x: -21, y: 24}, {x: -15, y: 24}, {x: -9, y: 24}, {x: -3, y: 24}, {x: 3, y: 24}, {x: 9, y: 24}, {x: 15, y: 24}, {x: 21, y: 24}],
   gas_sensor_pcb: [{x:-15,y:0}, {x:-5,y:0}, {x:5,y:0}, {x:15,y:0}],
   gas_sensor: [{x:-15,y:0}, {x:-5,y:0}, {x:5,y:0}, {x:15,y:0}],
   gps_pcb: [{x:-7.5,y:-16}, {x:-2.5,y:-16}, {x:2.5,y:-16}, {x:7.5,y:-16}],
@@ -247,8 +248,8 @@ export const pcbPinMap: Record<string, Point[]> = {
   ntc: [{x:-5, y:0}, {x:5, y:0}],
   thermistor: [{x:-5, y:0}, {x:5, y:0}],
   crystal: [{x:-5, y:0}, {x:5, y:0}],
-  dht11: [{x:-8, y:0}, {x:0, y:0}, {x:8, y:0}],
-  hc05: [{x:-12.5, y:-14}, {x:-7.5, y:-14}, {x:-2.5, y:-14}, {x:2.5, y:-14}, {x:7.5, y:-14}, {x:12.5, y:-14}],
+  dht11: [{x:-10, y:20}, {x:0, y:20}, {x:10, y:20}],
+  hc05: [{x:-15, y:24}, {x:-9, y:24}, {x:-3, y:24}, {x:3, y:24}, {x:9, y:24}, {x:15, y:24}],
   ultrasonic: [{x:-15, y:15}, {x:-5, y:15}, {x:5, y:15}, {x:15, y:15}],
   arduino_uno: [
     ...Array.from({length: 14}).map((_, i) => ({x: -24.2 + i * 3.73, y: -38})),
@@ -261,6 +262,10 @@ export const pcbPinMap: Record<string, Point[]> = {
   esp32_cam: [
     ...Array.from({length: 8}).map((_, i) => ({x: -19.4, y: -14 + i * 4})),
     ...Array.from({length: 8}).map((_, i) => ({x: 19.4, y: -14 + i * 4}))
+  ],
+  xiao_esp32_sense: [
+    ...Array.from({length: 7}).map((_, i) => ({x: -17.5, y: -15 + i * 5})),
+    ...Array.from({length: 7}).map((_, i) => ({x: 17.5, y: -15 + i * 5}))
   ],
   esp32s3: [
     ...Array.from({length: 22}).map((_, i) => ({x: -19.4, y: -42 + i * 4})),

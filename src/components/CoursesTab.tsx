@@ -270,14 +270,14 @@ export function CoursesTab({
       }));
     }
     return [
-      { id: 'geral', label: 'Geral' },
-      { id: 'robotica', label: 'Robótica' },
-      { id: 'programacao', label: 'Programação' },
-      { id: 'design-motion', label: 'Design Gráfico & Motion Design' },
-      { id: 'automacao', label: 'Automação' },
-      { id: 'electronica', label: 'Electrónica' },
-      { id: 'redes', label: 'Redes & Telecomunicações' },
-      { id: 'iot-ia', label: 'IoT & Inteligência Artificial' },
+      { id: 'geral', label: isEn ? 'General' : 'Geral' },
+      { id: 'robotica', label: isEn ? 'Robotics' : 'Robótica' },
+      { id: 'programacao', label: isEn ? 'Programming' : 'Programação' },
+      { id: 'design-motion', label: isEn ? 'Graphic & Motion Design' : 'Design Gráfico & Motion Design' },
+      { id: 'automacao', label: isEn ? 'Automation' : 'Automação' },
+      { id: 'electronica', label: isEn ? 'Electronics' : 'Electrónica' },
+      { id: 'redes', label: isEn ? 'Networking & Telecom' : 'Redes & Telecomunicações' },
+      { id: 'iot-ia', label: isEn ? 'IoT & Artificial Intelligence' : 'IoT & Inteligência Artificial' },
     ];
   }, [chatGroups, isEn]);
 
@@ -364,7 +364,7 @@ export function CoursesTab({
         score === total ? 'success' : 'info'
       );
     } catch {
-      onNotify(`Resultado: ${score}/${total}`, 'info');
+      onNotify(isEn ? `Score: ${score}/${total}` : `Resultado: ${score}/${total}`, 'info');
     }
   };
 
@@ -389,7 +389,7 @@ export function CoursesTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.invoice) {
-        throw new Error(data.error || 'Erro ao emitir fatura de inscrição.');
+        throw new Error(data.error || (isEn ? 'Failed to generate enrollment invoice.' : 'Erro ao emitir fatura de inscrição.'));
       }
       setLastCourseInvoice(data.invoice);
       await generateInvoicePdf(data.invoice, bankSettings);
@@ -401,7 +401,7 @@ export function CoursesTab({
       );
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Inicie sessão para emitir fatura.', 'error');
+      onNotify(err?.message || (isEn ? 'Sign in to generate an invoice.' : 'Inicie sessão para emitir fatura.'), 'error');
     } finally {
       setEnrollSubmitting(false);
     }
@@ -431,15 +431,15 @@ export function CoursesTab({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.course) throw new Error(data.error || 'Erro ao criar curso.');
+      if (!res.ok || !data.course) throw new Error(data.error || (isEn ? 'Failed to create course.' : 'Erro ao criar curso.'));
       setNewTitle('');
       setNewDesc('');
       setNewCoverImageUrl('');
       setCreateCourseOpen(false);
-      onNotify('Curso pago publicado com sucesso!', 'success');
+      onNotify(isEn ? 'Paid course published successfully!' : 'Curso pago publicado com sucesso!', 'success');
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Falha ao criar curso.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to create course.' : 'Falha ao criar curso.'), 'error');
     } finally {
       setCreatingCourse(false);
     }
@@ -450,7 +450,7 @@ export function CoursesTab({
     e.target.value = '';
     if (!file) return;
     if (file.size > 45 * 1024 * 1024) {
-      onNotify('O vídeo excede o limite de 45 MB.', 'error');
+      onNotify(isEn ? 'Video exceeds the 45 MB limit.' : 'O vídeo excede o limite de 45 MB.', 'error');
       return;
     }
     setUploadingVideoFile(true);
@@ -469,15 +469,15 @@ export function CoursesTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.videoUrl) {
-        throw new Error(data.error || 'Erro ao enviar vídeo do dispositivo.');
+        throw new Error(data.error || (isEn ? 'Failed to upload video from device.' : 'Erro ao enviar vídeo do dispositivo.'));
       }
       setVidUrl(data.videoUrl);
       if (!vidTitle.trim()) {
         setVidTitle(file.name.replace(/\.[^/.]+$/, '').slice(0, 80));
       }
-      onNotify('Vídeo carregado do seu dispositivo com sucesso!', 'success');
+      onNotify(isEn ? 'Video uploaded successfully!' : 'Vídeo carregado do seu dispositivo com sucesso!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || 'Falha ao carregar vídeo.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to upload video.' : 'Falha ao carregar vídeo.'), 'error');
     } finally {
       setUploadingVideoFile(false);
     }
@@ -500,15 +500,15 @@ export function CoursesTab({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Erro ao adicionar vídeo.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to add video.' : 'Erro ao adicionar vídeo.'));
       setVidTitle('');
       setVidUrl('');
       setVidDesc('');
       setVidDuration('');
-      onNotify('Vídeo adicionado ao curso!', 'success');
+      onNotify(isEn ? 'Video added to the course!' : 'Vídeo adicionado ao curso!', 'success');
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Falha ao adicionar vídeo.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to add video.' : 'Falha ao adicionar vídeo.'), 'error');
     } finally {
       setAddingVideo(false);
     }
@@ -530,13 +530,13 @@ export function CoursesTab({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Erro ao adicionar exercício.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to add exercise.' : 'Erro ao adicionar exercício.'));
       setExTitle('');
       setExPrompt('');
-      onNotify('Exercício publicado no curso!', 'success');
+      onNotify(isEn ? 'Exercise published in the course!' : 'Exercício publicado no curso!', 'success');
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Falha ao adicionar exercício.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to add exercise.' : 'Falha ao adicionar exercício.'), 'error');
     } finally {
       setAddingExercise(false);
     }
@@ -549,13 +549,13 @@ export function CoursesTab({
       const res = await fetch(`/api/courses/paid/${courseId}`, { method: 'DELETE', headers });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || 'Erro ao apagar curso.');
+        throw new Error(d.error || (isEn ? 'Failed to delete course.' : 'Erro ao apagar curso.'));
       }
       setActivePaidCourseId(null);
-      onNotify('Curso eliminado pelo Super Admin.', 'success');
+      onNotify(isEn ? 'Course deleted by Super Admin.' : 'Curso eliminado pelo Super Admin.', 'success');
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao eliminar.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to delete.' : 'Erro ao eliminar.'), 'error');
     }
   };
 
@@ -567,11 +567,11 @@ export function CoursesTab({
         method: 'DELETE',
         headers,
       });
-      if (!res.ok) throw new Error('Erro ao apagar vídeo.');
-      onNotify('Vídeo eliminado pelo Super Admin.', 'success');
+      if (!res.ok) throw new Error(isEn ? 'Failed to delete video.' : 'Erro ao apagar vídeo.');
+      onNotify(isEn ? 'Video deleted by Super Admin.' : 'Vídeo eliminado pelo Super Admin.', 'success');
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao eliminar vídeo.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to delete video.' : 'Erro ao eliminar vídeo.'), 'error');
     }
   };
 
@@ -583,11 +583,11 @@ export function CoursesTab({
         method: 'DELETE',
         headers,
       });
-      if (!res.ok) throw new Error('Erro ao apagar exercício.');
-      onNotify('Exercício eliminado pelo Super Admin.', 'success');
+      if (!res.ok) throw new Error(isEn ? 'Failed to delete exercise.' : 'Erro ao apagar exercício.');
+      onNotify(isEn ? 'Exercise deleted by Super Admin.' : 'Exercício eliminado pelo Super Admin.', 'success');
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao eliminar exercício.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to delete exercise.' : 'Erro ao eliminar exercício.'), 'error');
     }
   };
 
@@ -601,12 +601,17 @@ export function CoursesTab({
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || 'Erro ao atualizar inscrição.');
+        throw new Error(d.error || (isEn ? 'Failed to update enrollment.' : 'Erro ao atualizar inscrição.'));
       }
-      onNotify(status === 'approved' ? 'Inscrição aprovada!' : 'Inscrição recusada.', 'success');
+      onNotify(
+        status === 'approved'
+          ? isEn ? 'Enrollment approved!' : 'Inscrição aprovada!'
+          : isEn ? 'Enrollment declined.' : 'Inscrição recusada.',
+        'success'
+      );
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Erro.', 'error');
+      onNotify(err?.message || (isEn ? 'Error.' : 'Erro.'), 'error');
     }
   };
 
@@ -616,7 +621,7 @@ export function CoursesTab({
     const isManager = canManagePaidCourse(activePaidCourse);
     const asFormador = isManager && aptFormMode === 'formador';
     if (asFormador && aptTargetScope === 'selected' && aptInvitedUserIds.length === 0) {
-      onNotify('Selecione pelo menos um aluno aprovado para convocar.', 'error');
+      onNotify(isEn ? 'Select at least one approved student to invite.' : 'Selecione pelo menos um aluno aprovado para convocar.', 'error');
       return;
     }
     setAptSubmitting(true);
@@ -641,19 +646,23 @@ export function CoursesTab({
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Erro ao marcar audiência.');
+      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to schedule session.' : 'Erro ao marcar audiência.'));
       setAptDate('');
       setAptTopic('');
       setAptInvitedUserIds([]);
       onNotify(
         asFormador
-          ? 'Audiência convocada e confirmada para os alunos selecionados!'
+          ? isEn
+            ? 'Session scheduled and confirmed for the selected students!'
+            : 'Audiência convocada e confirmada para os alunos selecionados!'
+          : isEn
+          ? 'Session requested with the instructor!'
           : 'Audiência solicitada ao formador!',
         'success'
       );
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao solicitar audiência.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to request session.' : 'Erro ao solicitar audiência.'), 'error');
     } finally {
       setAptSubmitting(false);
     }
@@ -667,11 +676,16 @@ export function CoursesTab({
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error('Falha ao atualizar audiência.');
-      onNotify(status === 'confirmed' ? 'Audiência confirmada!' : 'Audiência recusada.', 'success');
+      if (!res.ok) throw new Error(isEn ? 'Failed to update session.' : 'Falha ao atualizar audiência.');
+      onNotify(
+        status === 'confirmed'
+          ? isEn ? 'Session confirmed!' : 'Audiência confirmada!'
+          : isEn ? 'Session declined.' : 'Audiência recusada.',
+        'success'
+      );
       await loadCoursesState();
     } catch (err: any) {
-      onNotify(err?.message || 'Erro.', 'error');
+      onNotify(err?.message || (isEn ? 'Error.' : 'Erro.'), 'error');
     }
   };
 

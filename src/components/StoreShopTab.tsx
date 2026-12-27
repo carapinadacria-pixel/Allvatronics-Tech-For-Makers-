@@ -278,20 +278,28 @@ export function StoreShopTab({
 
       {/* Clean Product Catalog Grid (ONLY Bookmark/Save, Details, Buy) */}
       {filteredProducts.length === 0 ? (
-        <div className="rounded-2xl border border-[#2d2d33] bg-[#16161a] p-12 text-center">
-          <p className="text-sm text-slate-300">
-            {isEn ? 'No catalog items matched your search.' : 'Nenhum componente encontrado para essa pesquisa.'}
+        <div className="rounded-2xl border border-[#2d2d33] bg-[#16161a] p-12 text-center space-y-2">
+          <p className="text-sm font-medium text-slate-200">
+            {products.length === 0
+              ? isEn
+                ? 'No products published yet.'
+                : 'Ainda não existem produtos publicados na loja.'
+              : isEn
+                ? 'No catalog items matched your search.'
+                : 'Nenhum componente encontrado para essa pesquisa.'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSearch('');
-              setCategory('all');
-            }}
-            className="mt-3 text-xs font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
-          >
-            {isEn ? 'Reset filters' : 'Limpar filtros'}
-          </button>
+          {products.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setCategory('all');
+              }}
+              className="mt-3 text-xs font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+            >
+              {isEn ? 'Reset filters' : 'Limpar filtros'}
+            </button>
+          )}
         </div>
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">

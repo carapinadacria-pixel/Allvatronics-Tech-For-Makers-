@@ -30,6 +30,34 @@ export type PortalTab =
 
 const SEQUENTIAL_SLIDES = [
   {
+    src: '/assets/aistudio/IMG_4943_77e8df4f.png',
+    captionPt: 'Equipa AllvaTronics · Lubango, Huíla',
+    captionEn: 'AllvaTronics Team · Lubango, Huíla',
+    imgClassName: 'object-top',
+  },
+  {
+    src: '/assets/aistudio/IMG_0585_f1af1c10.jpeg',
+    captionPt: 'Stand AllvaTronics · Província da Huíla',
+    captionEn: 'AllvaTronics Stand · Huíla Province',
+  },
+  {
+    src: '/assets/aistudio/IMG_0581_338457b2.jpeg',
+    captionPt: 'Protótipo de Semáforo Inteligente',
+    captionEn: 'Smart Traffic Light Prototype',
+    imgClassName: 'object-top',
+  },
+  {
+    src: '/assets/aistudio/IMG_8760_ea799b06.png',
+    captionPt: 'Comunidade & Visitantes AllvaTronics',
+    captionEn: 'AllvaTronics Community & Visitors',
+    imgClassName: 'object-center scale-[2.35]',
+  },
+  {
+    src: '/assets/aistudio/IMG_2436_b3c666c2.jpeg',
+    captionPt: 'Identidade Oficial · AllvaTronics',
+    captionEn: 'Official Identity · AllvaTronics',
+  },
+  {
     src: '/assets/aistudio/IMG_8017_c360fe63.jpeg',
     captionPt: 'Identidade Oficial · AllvaTronics Angola',
     captionEn: 'Official Identity · AllvaTronics Angola',
@@ -148,12 +176,12 @@ export function StoreWelcomeTab({
     return () => window.clearInterval(imgTimer);
   }, [prefersReducedMotion]);
 
-  // Automatic sequential inspiring quotes (Da Vinci, Einstein, Newton)
+  // Automatic sequential inspiring quotes (Da Vinci, Einstein, Newton) every 10 seconds
   useEffect(() => {
     if (prefersReducedMotion) return;
     const qTimer = window.setInterval(() => {
       setQuoteIndex((prev) => (prev + 1) % INSPIRING_QUOTES.length);
-    }, 4800);
+    }, 10000);
     return () => window.clearInterval(qTimer);
   }, [prefersReducedMotion]);
 

@@ -12,12 +12,14 @@ import { StorePortal } from './components/StorePortal';
 import { Dashboard } from './components/Dashboard';
 import { FootprintEditor } from './components/FootprintEditor';
 import { AIAssistantChat } from './components/AIAssistantChat';
+import { WelcomeGreetingBanner } from './components/WelcomeGreetingBanner';
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { stepMcuSimulation, stopAllMcus } from './lib/mcuRunner';
 import { simulateDC } from './lib/simulator';
 import { pinMap } from './lib/pinmap';
-import { BoxSelect, CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { BoxSelect, Box, CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 function EditorLayout() {
   const [showSidebar, setShowSidebar] = useState(false);
@@ -27,6 +29,11 @@ function EditorLayout() {
   const [inEditor, setInEditor] = useState(false);
   const [portalSessionKey, setPortalSessionKey] = useState(0);
   const [showFootprintEditor, setShowFootprintEditor] = useState(false);
+  const [floating3dPulseKey, setFloating3dPulseKey] = useState(0);
+  const [welcomeGreeting, setWelcomeGreeting] = useState<{ open: boolean; name: string }>({
+    open: false,
+    name: '',
+  });
 
   const {
     is3DView,
@@ -166,9 +173,15 @@ function EditorLayout() {
         {toastBanner}
         <WelcomeScreen
           onComplete={() => {
-            if (!auth?.currentUser) {
+            const current = auth?.currentUser;
+            if (!current) {
               (window as any).guestAuthBypass = true;
             }
+            const derivedName =
+              current?.displayName?.trim() ||
+              current?.email?.split('@')[0] ||
+              (isEn ? 'Maker' : 'Maker');
+            setWelcomeGreeting({ open: true, name: derivedName });
             setIsAuthenticated(true);
           }}
         />
@@ -176,9 +189,19 @@ function EditorLayout() {
     );
   }
 
+  const greetingBanner = (
+    <WelcomeGreetingBanner
+      visible={welcomeGreeting.open}
+      userName={welcomeGreeting.name}
+      language={language}
+      onClose={() => setWelcomeGreeting((prev) => ({ ...prev, open: false }))}
+    />
+  );
+
   if (!inPrototyping && !inEditor) {
     return (
       <>
+        {greetingBanner}
         {toastBanner}
         <StorePortal
           key={portalSessionKey}
@@ -205,6 +228,7 @@ function EditorLayout() {
   if (!inEditor) {
     return (
       <>
+        {greetingBanner}
         {toastBanner}
         <Dashboard
           onLaunchEditor={() => setInEditor(true)}
@@ -219,6 +243,7 @@ function EditorLayout() {
 
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0f0f13] text-white font-sans overflow-hidden relative">
+      {greetingBanner}
       {toastBanner}
       <Toolbar
         toggleLeft={() => setShowProperties(!showProperties)}
@@ -291,22 +316,26 @@ function EditorLayout() {
           {/* Editor Tabs */}
           <div className="flex bg-[#121215] border-b border-[#2d2d33] shrink-0 overflow-x-auto scrollbar-hide md:custom-scrollbar">
             <button
-              onClick={() => { setMode('schematic'); setIs3DView(false); setIsCodePanelOpen(false); }}
+              onClick={() => {
+                setMode('schematic');
+                setIs3DView(false);
+                setIsCodePanelOpen(false);
+                setFloating3dPulseKey((k) => k + 1);
+              }}
               className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap ${currentTab === 'schematic' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
             >
               {isEn ? 'Schematic' : 'Esquemático'}
             </button>
             <button
-              onClick={() => { setMode('pcb'); setIs3DView(false); setIsCodePanelOpen(false); }}
+              onClick={() => {
+                setMode('pcb');
+                setIs3DView(false);
+                setIsCodePanelOpen(false);
+                setFloating3dPulseKey((k) => k + 1);
+              }}
               className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap ${currentTab === 'pcb' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
             >
               PCB
-            </button>
-            <button
-              onClick={() => { setIs3DView(true); setIsCodePanelOpen(false); }}
-              className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap ${currentTab === '3d' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
-            >
-              {isEn ? '3D View' : 'Vista 3D'}
             </button>
             {hasMCU && (
               <button
@@ -323,6 +352,40 @@ function EditorLayout() {
             <div className={`flex-1 relative flex flex-col min-w-0 ${currentTab === 'code' ? 'hidden' : ''}`}>
               {is3DView ? <CanvasViewer3D /> : <CanvasEditor />}
               <RealTimeOscilloscope />
+
+              <AnimatePresence>
+                {(currentTab === 'schematic' || currentTab === 'pcb') && !is3DView && (
+                  <motion.button
+                    key={`fab-3d-${currentTab}-${floating3dPulseKey}`}
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.72, y: 20 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.75, y: 16 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                    whileHover={{ scale: 1.06, y: -2 }}
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => {
+                      setIs3DView(true);
+                      setIsCodePanelOpen(false);
+                    }}
+                    className="absolute bottom-5 right-5 z-20 flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-teal-500 via-cyan-500 to-blue-600 text-white font-bold text-xs tracking-wide shadow-[0_8px_28px_rgba(20,184,166,0.45)] border border-cyan-300/40 cursor-pointer"
+                    title={
+                      currentTab === 'pcb'
+                        ? (isEn ? 'Open 3D PCB View' : 'Abrir Vista 3D da PCB')
+                        : (isEn ? 'Open 3D Schematic View' : 'Abrir Vista 3D do Esquemático')
+                    }
+                  >
+                    <motion.span
+                      animate={{ rotateY: [0, 360] }}
+                      transition={{ duration: 4.5, repeat: Infinity, ease: 'linear' }}
+                      className="flex items-center justify-center"
+                    >
+                      <Box className="w-4 h-4 text-white" />
+                    </motion.span>
+                    <span>{isEn ? '3D View' : 'Vista 3D'}</span>
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </div>
 
             {currentTab === 'code' && isSimulating && (

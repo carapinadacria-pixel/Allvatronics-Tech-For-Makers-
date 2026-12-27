@@ -4,7 +4,8 @@ import { mcuLabels } from "./mcu_pins";
 
 function parseValue(val: string | undefined, defaultVal: number, isCapacitor: boolean = false): number {
   if (!val) return defaultVal;
-  let s = val.toLowerCase().replace(",", ".");
+  const raw = String(val).trim().replace(",", ".");
+  let s = raw.toLowerCase();
   
   if (isCapacitor && /^\d{3}$/.test(s)) {
     const d1 = parseInt(s[0]);
@@ -14,11 +15,19 @@ function parseValue(val: string | undefined, defaultVal: number, isCapacitor: bo
   }
   
   let mult = 1;
-  if (s.includes("k")) mult = 1e3;
-  if (s.includes("m")) mult = 1e6;
-  if (s.includes("u")) mult = 1e-6;
-  if (s.includes("n")) mult = 1e-9;
-  if (s.includes("p")) mult = 1e-12;
+  if (raw.includes("M") && !raw.includes("mA") && !raw.includes("mV") && !raw.includes("mH") && !raw.includes("mF")) {
+    mult = 1e6;
+  } else if (s.includes("k")) {
+    mult = 1e3;
+  } else if (raw.includes("m")) {
+    mult = 1e-3;
+  } else if (s.includes("u") || s.includes("µ")) {
+    mult = 1e-6;
+  } else if (s.includes("n")) {
+    mult = 1e-9;
+  } else if (s.includes("p")) {
+    mult = 1e-12;
+  }
   s = s.replace(/[^0-9.-]/g, "");
   const num = parseFloat(s);
   if (isNaN(num)) return defaultVal;
@@ -255,7 +264,7 @@ export function simulateDC(
       const n2 = pointToNode.get(pins[1])!;
 
       if (
-        ["arduino_uno", "esp32", "esp32s3", "esp32_cam", "raspberry_pi", "attiny85", "stm32_bluepill", "esp8266"].includes(
+        ["arduino_uno", "esp32", "esp32s3", "esp32_cam", "xiao_esp32_sense", "raspberry_pi", "attiny85", "stm32_bluepill", "esp8266"].includes(
           comp.componentType,
         )
       ) {
@@ -290,7 +299,7 @@ export function simulateDC(
                 });
                 isPowerPin = true;
              } else if (lbl === "VCC" || lbl === "VDD") {
-                const volt = ["esp32", "esp32s3", "esp32_cam", "stm32_bluepill", "esp8266"].includes(comp.componentType) ? 3.3 : 5.0;
+                const volt = ["esp32", "esp32s3", "esp32_cam", "xiao_esp32_sense", "stm32_bluepill", "esp8266"].includes(comp.componentType) ? 3.3 : 5.0;
                 vSources.push({
                    compId: comp.id + "_VCC_" + i,
                    node1: nodeMcu,
@@ -299,7 +308,7 @@ export function simulateDC(
                 });
                 isPowerPin = true;
              } else if (lbl === "VIN") {
-                const volt = ["esp32", "esp32s3", "esp32_cam", "esp8266"].includes(comp.componentType) ? 5.0 : 5.0;
+                const volt = ["esp32", "esp32s3", "esp32_cam", "xiao_esp32_sense", "esp8266"].includes(comp.componentType) ? 5.0 : 5.0;
                 vSources.push({
                    compId: comp.id + "_VIN_" + i,
                    node1: nodeMcu,
@@ -508,15 +517,15 @@ export function simulateDC(
       } else if (comp.componentType === "digital_multimeter") {
         const mode = comp.customProps?.dmmMode || "DCV";
         if (mode === "DCA" || mode === "ACA") {
-           vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // ammeter
+           vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // ideal ammeter shunt
         } else if (mode === "RES") {
            iSources.push({ compId: comp.id, node1: n1, node2: n2, i: 1e-3 });
-           resistors.push({ node1: n1, node2: n2, g: 1e-7 }); 
+           resistors.push({ node1: n1, node2: n2, g: 1e-7 }); // 10 MΩ internal shunt (compensated in readout)
         } else {
-           resistors.push({ node1: n1, node2: n2, g: 1e-7 }); 
+           resistors.push({ node1: n1, node2: n2, g: 1e-9 }); // 1 GΩ high-Z voltmeter
         }
       } else if (comp.componentType === "voltmeter" || comp.componentType === "oscilloscope") {
-        resistors.push({ node1: n1, node2: n2, g: 1e-7 }); 
+        resistors.push({ node1: n1, node2: n2, g: 1e-9 }); // 1 GΩ high-Z so voltage dividers stay accurate
       } else if (comp.componentType === "ammeter") {
         vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // fonte 0V para medir corrente
       } else if (comp.componentType === "switch" || (comp.componentType as string) === "pushbutton") {
@@ -913,39 +922,96 @@ export function simulateDC(
           const hasAnyACSource = elements.some(
             (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
           );
+          const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
+          const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
           let val = 0;
           if (mode === "DCA") {
             const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
-            if (vsIdx >= 0) val = x[numNodes + vsIdx];
+            if (vsIdx >= 0) val = Math.abs(x[numNodes + vsIdx]) < 1e-9 ? 0 : x[numNodes + vsIdx];
+            readings[comp.id] = val.toString();
           } else if (mode === "ACA") {
             const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
             if (vsIdx >= 0) {
               const rawI = Math.abs(x[numNodes + vsIdx]);
-              val = hasAnyACSource ? rawI / Math.SQRT2 : rawI;
+              if (hasAnyACSource) {
+                if (acSinMag >= 0.25) {
+                  rmsCache[comp.id + "_aca"] = (rawI / acSinMag) / Math.SQRT2;
+                }
+                val = rmsCache[comp.id + "_aca"] ?? rawI / Math.SQRT2;
+              } else {
+                val = rawI;
+              }
             }
+            readings[comp.id] = val.toString();
           } else if (mode === "RES") {
-            val = Math.abs(vDiff / 1e-3);
+            const rEff = Math.abs(vDiff) / 1e-3;
+            const rShunt = 1e7; // 10 MΩ parallel shunt compensation
+            if (rEff >= rShunt * 0.96 || !isFinite(rEff)) {
+              readings[comp.id] = "OL";
+            } else {
+              const rTrue = (rEff * rShunt) / Math.max(1e-3, rShunt - rEff);
+              val = rTrue < 0.05 ? 0 : rTrue;
+              readings[comp.id] = val.toString();
+            }
           } else if (mode === "ACV") {
-            val = hasAnyACSource ? Math.abs(vDiff) / Math.SQRT2 : Math.abs(vDiff);
+            if (hasAnyACSource) {
+              if (acSinMag >= 0.25) {
+                rmsCache[comp.id + "_acv"] = (Math.abs(vDiff) / acSinMag) / Math.SQRT2;
+              }
+              val = rmsCache[comp.id + "_acv"] ?? Math.abs(vDiff) / Math.SQRT2;
+            } else {
+              val = Math.abs(vDiff);
+            }
+            readings[comp.id] = val.toString();
           } else {
-            val = vDiff;
+            val = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
+            readings[comp.id] = val.toString();
           }
-          readings[comp.id] = val.toString();
           active.add(comp.id);
         } else if (
           comp.componentType === "voltmeter" ||
           comp.componentType === "oscilloscope"
         ) {
-          readings[comp.id] = formatSimValue(vDiff, "V");
+          const hasAnyACSource = elements.some(
+            (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
+          );
+          if (comp.componentType === "voltmeter" && hasAnyACSource) {
+            const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
+            const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
+            if (acSinMag >= 0.25) {
+              rmsCache[comp.id + "_v"] = (Math.abs(vDiff) / acSinMag) / Math.SQRT2;
+            }
+            const vRms = rmsCache[comp.id + "_v"] ?? Math.abs(vDiff) / Math.SQRT2;
+            readings[comp.id] = `${formatSimValue(vRms, "V")}~`;
+          } else {
+            const cleanV = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
+            readings[comp.id] = formatSimValue(cleanV, "V");
+          }
           active.add(comp.id);
         } else if (comp.componentType.startsWith("logic_")) {
           // Logic is now stateless and relies on _lastVoltages
         } else if (comp.componentType === "ammeter") {
           const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
           if (vsIdx >= 0) {
-            const current = x[numNodes + vsIdx];
-            readings[comp.id] = formatSimValue(current, "A");
+            const rawCurrent = x[numNodes + vsIdx];
+            const hasAnyACSource = elements.some(
+              (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
+            );
+            if (hasAnyACSource) {
+              const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
+              const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
+              if (acSinMag >= 0.25) {
+                rmsCache[comp.id + "_i"] = (Math.abs(rawCurrent) / acSinMag) / Math.SQRT2;
+              }
+              const iRms = rmsCache[comp.id + "_i"] ?? Math.abs(rawCurrent) / Math.SQRT2;
+              readings[comp.id] = `${formatSimValue(iRms, "A")}~`;
+            } else {
+              const cleanI = Math.abs(rawCurrent) < 1e-9 ? 0 : rawCurrent;
+              readings[comp.id] = formatSimValue(cleanI, "A");
+            }
             active.add(comp.id);
+          } else {
+            readings[comp.id] = "0.00 A";
           }
         } else if (comp.componentType === "servo_motor") {
           const nSig = pointToNode.get(pins[0]);
@@ -968,11 +1034,21 @@ export function simulateDC(
         ) {
           const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
           if (vsIdx >= 0) {
-            const current = x[numNodes + vsIdx];
-            const maxI = comp.customProps?.currentLimit ?? 2;
-            if (Math.abs(current) > maxI) hasShortCircuit = true;
-            // Record real-time current for screen visual output
-            readings[comp.id] = formatSimValue(Math.abs(current), "A");
+            const rawCurrent = Math.abs(x[numNodes + vsIdx]);
+            const maxI = comp.customProps?.currentLimit ?? (comp.componentType === "ac_source" ? 10 : 2);
+            if (comp.componentType === "ac_source") {
+              const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
+              const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
+              if (acSinMag >= 0.25) {
+                rmsCache[comp.id + "_src"] = (rawCurrent / acSinMag) / Math.SQRT2;
+              }
+              const iRms = rmsCache[comp.id + "_src"] ?? rawCurrent / Math.SQRT2;
+              if (iRms > maxI) hasShortCircuit = true;
+              readings[comp.id] = `${formatSimValue(iRms, "A")} RMS`;
+            } else {
+              if (rawCurrent > maxI) hasShortCircuit = true;
+              readings[comp.id] = formatSimValue(rawCurrent, "A");
+            }
             active.add(comp.id);
           } else if (readings[comp.id] === "SHORT!") {
             hasShortCircuit = true;
@@ -988,7 +1064,7 @@ export function simulateDC(
               (e) => e.id === vs.compId,
             ) as ComponentEntity;
             if (sourceComp && sourceComp.componentType === "ac_source") {
-              hasACConnected = true; // Simple heuristic: if there's an AC source, assume it's AC powered if voltage is high enough
+              hasACConnected = true;
             }
           });
 
@@ -1009,21 +1085,34 @@ export function simulateDC(
             } else if (comp.componentType === "led" && (vD > threshold + 0.4 || vD < -5.5)) {
                readings[comp.id] = "BROKEN!";
             } else if ((comp.componentType === "diode" || comp.componentType === "zener_diode") && vD > threshold + 0.01) {
-               active.add(comp.id); // Diodes handle more current generically
+               active.add(comp.id);
             }
           } else if (comp.componentType === "lamp") {
             if (brokenComponents.has(comp.id)) {
               readings[comp.id] = "BROKEN!";
               return;
             }
-            const nominalV = parseValue(comp.value, 220);
-            const burnoutV = comp.customProps?.burnoutVoltage ? parseValue(comp.customProps.burnoutVoltage, nominalV * 1.5) : nominalV * 1.2;
-            if (Math.abs(vDiff) > burnoutV) {
+            const nominalV = Math.max(0.5, parseValue(comp.value, 220));
+            const burnoutV = comp.customProps?.burnoutVoltage
+              ? parseValue(comp.customProps.burnoutVoltage, nominalV * 1.45)
+              : nominalV * 1.3;
+            let vEff = Math.abs(vDiff);
+            if (hasACConnected) {
+              const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
+              const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
+              if (acSinMag >= 0.25) {
+                rmsCache[comp.id + "_lamp"] = (vEff / acSinMag) / Math.SQRT2;
+              }
+              vEff = rmsCache[comp.id + "_lamp"] ?? vEff / Math.SQRT2;
+            }
+            if (vEff > burnoutV) {
               readings[comp.id] = "BROKEN!";
               brokenComponents.add(comp.id);
-            } else if (Math.abs(vDiff) >= nominalV * 0.05) {
+            } else if (vEff >= nominalV * 0.04) {
+              // Realistic incandescent dimming curve: low voltage -> warm dim glow, nominal -> 1.00
+              const brightness = Math.min(1.65, Math.pow(vEff / nominalV, 1.35));
               active.add(comp.id);
-              readings[comp.id] = `${(Math.abs(vDiff) / nominalV).toFixed(2)}`;
+              readings[comp.id] = brightness.toFixed(2);
             } else {
               readings[comp.id] = "0";
             }

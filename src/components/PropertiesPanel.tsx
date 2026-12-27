@@ -1163,39 +1163,39 @@ export function PropertiesPanel() {
             <div className="grid grid-cols-2 gap-3 mb-2">
               <div>
                 <label className="text-[10px] text-gray-500 mb-1 block">
-                  {isEn ? "Width (mm, max 200)" : "Largura (mm, máx 200)"}
+                  {isEn ? "Width (mm, 200–500)" : "Largura (mm, 200–500)"}
                 </label>
                 <Input
                   type="number"
-                  min={10}
-                  max={200}
-                  value={Math.min(200, (selectedElement as any).width || 100)}
+                  min={200}
+                  max={500}
+                  value={Math.min(500, Math.max(200, (selectedElement as any).width || 200))}
                   onChange={(e: any) => {
                     const parsed = parseInt(e.target.value);
-                    const nextW = isNaN(parsed) ? 100 : Math.min(200, Math.max(10, parsed));
+                    const nextW = isNaN(parsed) ? 200 : Math.min(500, Math.max(200, parsed));
                     updateElement(selectedElement.id, { width: nextW });
                   }}
                 />
               </div>
               <div>
                 <label className="text-[10px] text-gray-500 mb-1 block">
-                  {isEn ? "Height (mm, max 200)" : "Altura (mm, máx 200)"}
+                  {isEn ? "Height (mm, 200–500)" : "Altura (mm, 200–500)"}
                 </label>
                 <Input
                   type="number"
-                  min={10}
-                  max={200}
-                  value={Math.min(200, (selectedElement as any).height || 100)}
+                  min={200}
+                  max={500}
+                  value={Math.min(500, Math.max(200, (selectedElement as any).height || 200))}
                   onChange={(e: any) => {
                     const parsed = parseInt(e.target.value);
-                    const nextH = isNaN(parsed) ? 100 : Math.min(200, Math.max(10, parsed));
+                    const nextH = isNaN(parsed) ? 200 : Math.min(500, Math.max(200, parsed));
                     updateElement(selectedElement.id, { height: nextH });
                   }}
                 />
               </div>
             </div>
             <p className="text-[10px] text-slate-500 mb-3">
-              {isEn ? "Maximum PCB size: 200 × 200 mm." : "Tamanho máximo da placa PCB: 200 × 200 mm."}
+              {isEn ? "Professional PCB size range: 200 × 200 mm to 500 × 500 mm." : "Faixa profissional da placa PCB: 200 × 200 mm até 500 × 500 mm."}
             </p>
             <PropertyRow label={isEn ? "Board Shape" : "Formato da Placa"}>
               <select

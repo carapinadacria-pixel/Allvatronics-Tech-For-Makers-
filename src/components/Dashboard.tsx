@@ -50,6 +50,7 @@ export function Dashboard({ onLaunchEditor, onBackToStore }: { onLaunchEditor: (
 
   const [compSearch, setCompSearch] = useState("");
   const [compCategory, setCompCategory] = useState("all");
+  const [calcMode, setCalcMode] = useState<"resistor" | "capacitor">("resistor");
 
   const libraryComponents = [
     {
@@ -926,39 +927,6 @@ export function Dashboard({ onLaunchEditor, onBackToStore }: { onLaunchEditor: (
       <div className="flex-1 relative scroll-smooth overflow-y-auto p-3 sm:p-6 pb-20">
         {activeTab === "projects" && (
           <div className="space-y-5 max-w-6xl mx-auto">
-            <div className="relative rounded-2xl overflow-hidden border border-[#2d2d39] h-36 sm:h-44 shadow-xl">
-              <img
-                src={
-                  userMode === "beginner"
-                    ? "/src/assets/images/mode_beginner_bench_1798287716556.jpg"
-                    : "/src/assets/images/mode_pro_lab_1798287716375.jpg"
-                }
-                alt={
-                  userMode === "beginner"
-                    ? tr(language, "Bancada do Modo Iniciante", "Beginner Mode Workbench")
-                    : tr(language, "Laboratório do Modo Profissional", "Professional Mode Lab")
-                }
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover transition-all duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#0b0b10]/90 via-[#0b0b10]/55 to-transparent" />
-              <div className="absolute inset-y-0 left-0 flex flex-col justify-center px-5 sm:px-7 max-w-md">
-                <span
-                  className={`text-[11px] font-semibold mb-1 ${
-                    userMode === "beginner" ? "text-teal-300" : "text-purple-300"
-                  }`}
-                >
-                  {userMode === "beginner"
-                    ? tr(language, "Modo Iniciante ativo", "Beginner Mode active")
-                    : tr(language, "Modo Profissional ativo", "Professional Mode active")}
-                </span>
-                <h2 className="text-lg sm:text-2xl font-bold text-white leading-tight">
-                  {userMode === "beginner"
-                    ? tr(language, "Aprenda eletrónica passo a passo", "Learn electronics step by step")
-                    : tr(language, "Engenharia avançada e PCB multicamada", "Advanced engineering & multi-layer PCB")}
-                </h2>
-              </div>
-            </div>
             <ProjectManager onLaunchEditor={onLaunchEditor} />
           </div>
         )}
@@ -977,115 +945,119 @@ export function Dashboard({ onLaunchEditor, onBackToStore }: { onLaunchEditor: (
               </p>
             </div>
 
-            <ResistorCalculator inline />
+            <ResistorCalculator inline onModeChange={setCalcMode} />
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-6">
-              <div className="bg-[#16161a] border border-[#2d2d33] rounded-lg p-3 shadow-lg">
-                <h2 className="text-sm font-semibold text-white mb-1">
-                  {tr(language, "Como Ler as Faixas", "How to Read the Bands")}
-                </h2>
-                <div className="space-y-2 text-xs text-gray-300">
-                  <p>
-                    <strong>{tr(language, "Resistores de 4 Faixas:", "4-Band Resistors:")}</strong>
-                  </p>
-                  <ul className="list-disc pl-5 space-y-1 text-gray-400">
-                    <li>{tr(language, "1ª Faixa: Primeiro dígito da resistência", "1st Band: First significant digit")}</li>
-                    <li>{tr(language, "2ª Faixa: Segundo dígito", "2nd Band: Second significant digit")}</li>
-                    <li>{tr(language, "3ª Faixa: Multiplicador (número de zeros)", "3rd Band: Multiplier (decimal factor)")}</li>
-                    <li>{tr(language, "4ª Faixa: Tolerância (%)", "4th Band: Tolerance (%)")}</li>
-                  </ul>
-                  <p>
-                    {tr(
-                      language,
-                      "A resistência e a capacitância podem ser calculadas interativamente na ferramenta acima.",
-                      "You can calculate resistor and capacitor values interactively using the tool above."
-                    )}
-                  </p>
+            {calcMode === "resistor" && (
+              <>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-6">
+                  <div className="bg-[#16161a] border border-[#2d2d33] rounded-lg p-3 shadow-lg">
+                    <h2 className="text-sm font-semibold text-white mb-1">
+                      {tr(language, "Como Ler as Faixas", "How to Read the Bands")}
+                    </h2>
+                    <div className="space-y-2 text-xs text-gray-300">
+                      <p>
+                        <strong>{tr(language, "Resistores de 4 Faixas:", "4-Band Resistors:")}</strong>
+                      </p>
+                      <ul className="list-disc pl-5 space-y-1 text-gray-400">
+                        <li>{tr(language, "1ª Faixa: Primeiro dígito da resistência", "1st Band: First significant digit")}</li>
+                        <li>{tr(language, "2ª Faixa: Segundo dígito", "2nd Band: Second significant digit")}</li>
+                        <li>{tr(language, "3ª Faixa: Multiplicador (número de zeros)", "3rd Band: Multiplier (decimal factor)")}</li>
+                        <li>{tr(language, "4ª Faixa: Tolerância (%)", "4th Band: Tolerance (%)")}</li>
+                      </ul>
+                      <p>
+                        {tr(
+                          language,
+                          "A resistência pode ser calculada interativamente na ferramenta acima.",
+                          "You can calculate resistor values interactively using the tool above."
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="bg-[#16161a] border border-[#2d2d33] rounded-lg p-3 flex items-center justify-center shadow-lg">
+                    {/* Visual Resistor Example */}
+                    <div className="flex flex-col items-center">
+                      <div className="w-40 h-8 bg-[#eee4d6] rounded-lg flex items-center justify-between px-3 shadow-inner border border-[#d6cfc5] mb-2 relative overflow-hidden isolate">
+                        <div className="absolute h-1 w-full bg-gray-400 top-1/2 -mt-[2px] z-0 left-0" />
+                        <div
+                          className="w-3 h-full bg-[#8B4513] rounded-sm relative z-10"
+                          title={tr(language, "Marrom (1)", "Brown (1)")}
+                        />
+                        <div
+                          className="w-3 h-full bg-[#000000] rounded-sm relative z-10"
+                          title={tr(language, "Preto (0)", "Black (0)")}
+                        />
+                        <div
+                          className="w-3 h-full bg-[#FF0000] rounded-sm relative z-10"
+                          title={tr(language, "Vermelho (x100)", "Red (x100)")}
+                        />
+                        <div className="flex-1" />
+                        <div
+                          className="w-3 h-full bg-[#FFD700] rounded-sm relative z-10"
+                          title={tr(language, "Dourado (±5%)", "Gold (±5%)")}
+                        />
+                      </div>
+                      <div className="text-teal-400 font-mono text-sm font-bold">
+                        1000 Ω (1kΩ)
+                      </div>
+                      <div className="text-gray-500 text-[9px] font-mono">
+                        {tr(language, "Tolerância ±5%", "Tolerance ±5%")}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              <div className="bg-[#16161a] border border-[#2d2d33] rounded-lg p-3 flex items-center justify-center shadow-lg">
-                {/* Visual Resistor Example */}
-                <div className="flex flex-col items-center">
-                  <div className="w-40 h-8 bg-[#eee4d6] rounded-lg flex items-center justify-between px-3 shadow-inner border border-[#d6cfc5] mb-2 relative overflow-hidden isolate">
-                    <div className="absolute h-1 w-full bg-gray-400 top-1/2 -mt-[2px] z-0 left-0" />
-                    <div
-                      className="w-3 h-full bg-[#8B4513] rounded-sm relative z-10"
-                      title={tr(language, "Marrom (1)", "Brown (1)")}
-                    />
-                    <div
-                      className="w-3 h-full bg-[#000000] rounded-sm relative z-10"
-                      title={tr(language, "Preto (0)", "Black (0)")}
-                    />
-                    <div
-                      className="w-3 h-full bg-[#FF0000] rounded-sm relative z-10"
-                      title={tr(language, "Vermelho (x100)", "Red (x100)")}
-                    />
-                    <div className="flex-1" />
-                    <div
-                      className="w-3 h-full bg-[#FFD700] rounded-sm relative z-10"
-                      title={tr(language, "Dourado (±5%)", "Gold (±5%)")}
-                    />
-                  </div>
-                  <div className="text-teal-400 font-mono text-sm font-bold">
-                    1000 Ω (1kΩ)
-                  </div>
-                  <div className="text-gray-500 text-[9px] font-mono">
-                    {tr(language, "Tolerância ±5%", "Tolerance ±5%")}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Color Table */}
-            <div className="bg-[#16161a] border border-[#2d2d33] rounded-lg shadow-lg max-h-[45vh] overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-[#2d2d33]">
-              <table className="w-full text-left text-xs text-gray-300 min-w-[500px]">
-                <thead className="bg-[#0f0f13] border-b border-[#2d2d33] text-gray-400 uppercase text-[10px] sticky top-0 z-10">
-                  <tr>
-                    <th className="px-4 py-2 font-semibold">{tr(language, "Cor", "Color")}</th>
-                    <th className="px-4 py-2 font-semibold">{tr(language, "Dígito", "Digit")}</th>
-                    <th className="px-4 py-2 font-semibold">{tr(language, "Multiplicador", "Multiplier")}</th>
-                    <th className="px-4 py-2 font-semibold">{tr(language, "Tolerância", "Tolerance")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#2d2d33]">
-                  {[
-                    { namePt: "Preto", nameEn: "Black", dig: 0, mult: "x1", tol: "-", bg: "#000", text: "#fff" },
-                    { namePt: "Marrom", nameEn: "Brown", dig: 1, mult: "x10", tol: "±1%", bg: "#8B4513", text: "#fff" },
-                    { namePt: "Vermelho", nameEn: "Red", dig: 2, mult: "x100", tol: "±2%", bg: "#FF0000", text: "#fff" },
-                    { namePt: "Laranja", nameEn: "Orange", dig: 3, mult: "x1k", tol: "-", bg: "#FFA500", text: "#000" },
-                    { namePt: "Amarelo", nameEn: "Yellow", dig: 4, mult: "x10k", tol: "-", bg: "#FFFF00", text: "#000" },
-                    { namePt: "Verde", nameEn: "Green", dig: 5, mult: "x100k", tol: "±0.5%", bg: "#008000", text: "#fff" },
-                    { namePt: "Azul", nameEn: "Blue", dig: 6, mult: "x1M", tol: "±0.25%", bg: "#0000FF", text: "#fff" },
-                    { namePt: "Violeta", nameEn: "Violet", dig: 7, mult: "x10M", tol: "±0.1%", bg: "#EE82EE", text: "#000" },
-                    { namePt: "Cinza", nameEn: "Gray", dig: 8, mult: "x100M", tol: "±0.05%", bg: "#808080", text: "#fff" },
-                    { namePt: "Branco", nameEn: "White", dig: 9, mult: "x1G", tol: "-", bg: "#FFFFFF", text: "#000" },
-                    { namePt: "Dourado", nameEn: "Gold", dig: "-", mult: "x0.1", tol: "±5%", bg: "#FFD700", text: "#000" },
-                    { namePt: "Prateado", nameEn: "Silver", dig: "-", mult: "x0.01", tol: "±10%", bg: "#C0C0C0", text: "#000" },
-                  ].map((color) => (
-                    <tr
-                      key={color.namePt}
-                      className="hover:bg-[#2d2d33] transition-colors"
-                    >
-                      <td className="px-4 py-1.5">
-                        <span
-                          className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold"
-                          style={{
-                            backgroundColor: color.bg,
-                            color: color.text,
-                          }}
+                {/* Color Table */}
+                <div className="bg-[#16161a] border border-[#2d2d33] rounded-lg shadow-lg max-h-[45vh] overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-[#2d2d33]">
+                  <table className="w-full text-left text-xs text-gray-300 min-w-[500px]">
+                    <thead className="bg-[#0f0f13] border-b border-[#2d2d33] text-gray-400 uppercase text-[10px] sticky top-0 z-10">
+                      <tr>
+                        <th className="px-4 py-2 font-semibold">{tr(language, "Cor", "Color")}</th>
+                        <th className="px-4 py-2 font-semibold">{tr(language, "Dígito", "Digit")}</th>
+                        <th className="px-4 py-2 font-semibold">{tr(language, "Multiplicador", "Multiplier")}</th>
+                        <th className="px-4 py-2 font-semibold">{tr(language, "Tolerância", "Tolerance")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#2d2d33]">
+                      {[
+                        { namePt: "Preto", nameEn: "Black", dig: 0, mult: "x1", tol: "-", bg: "#000", text: "#fff" },
+                        { namePt: "Marrom", nameEn: "Brown", dig: 1, mult: "x10", tol: "±1%", bg: "#8B4513", text: "#fff" },
+                        { namePt: "Vermelho", nameEn: "Red", dig: 2, mult: "x100", tol: "±2%", bg: "#FF0000", text: "#fff" },
+                        { namePt: "Laranja", nameEn: "Orange", dig: 3, mult: "x1k", tol: "-", bg: "#FFA500", text: "#000" },
+                        { namePt: "Amarelo", nameEn: "Yellow", dig: 4, mult: "x10k", tol: "-", bg: "#FFFF00", text: "#000" },
+                        { namePt: "Verde", nameEn: "Green", dig: 5, mult: "x100k", tol: "±0.5%", bg: "#008000", text: "#fff" },
+                        { namePt: "Azul", nameEn: "Blue", dig: 6, mult: "x1M", tol: "±0.25%", bg: "#0000FF", text: "#fff" },
+                        { namePt: "Violeta", nameEn: "Violet", dig: 7, mult: "x10M", tol: "±0.1%", bg: "#EE82EE", text: "#000" },
+                        { namePt: "Cinza", nameEn: "Gray", dig: 8, mult: "x100M", tol: "±0.05%", bg: "#808080", text: "#fff" },
+                        { namePt: "Branco", nameEn: "White", dig: 9, mult: "x1G", tol: "-", bg: "#FFFFFF", text: "#000" },
+                        { namePt: "Dourado", nameEn: "Gold", dig: "-", mult: "x0.1", tol: "±5%", bg: "#FFD700", text: "#000" },
+                        { namePt: "Prateado", nameEn: "Silver", dig: "-", mult: "x0.01", tol: "±10%", bg: "#C0C0C0", text: "#000" },
+                      ].map((color) => (
+                        <tr
+                          key={color.namePt}
+                          className="hover:bg-[#2d2d33] transition-colors"
                         >
-                          {language === "en" ? color.nameEn : color.namePt}
-                        </span>
-                      </td>
-                      <td className="px-4 py-1.5 font-mono">{color.dig}</td>
-                      <td className="px-4 py-1.5 font-mono">{color.mult}</td>
-                      <td className="px-4 py-1.5 font-mono">{color.tol}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          <td className="px-4 py-1.5">
+                            <span
+                              className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold"
+                              style={{
+                                backgroundColor: color.bg,
+                                color: color.text,
+                              }}
+                            >
+                              {language === "en" ? color.nameEn : color.namePt}
+                            </span>
+                          </td>
+                          <td className="px-4 py-1.5 font-mono">{color.dig}</td>
+                          <td className="px-4 py-1.5 font-mono">{color.mult}</td>
+                          <td className="px-4 py-1.5 font-mono">{color.tol}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         )}
 

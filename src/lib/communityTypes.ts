@@ -36,6 +36,8 @@ export interface PublicUserProfile {
   displayName: string;
   bio: string;
   photoDataUrl: string;
+  phoneNumber?: string;
+  phoneVisible?: boolean;
 }
 
 export interface OrderInvoiceData {
@@ -230,6 +232,8 @@ export interface ChatMessage {
   authorName: string;
   photoDataUrl?: string;
   text: string;
+  imageUrl?: string;
+  caption?: string;
   censored?: boolean;
   createdAt: string;
 }
@@ -263,6 +267,27 @@ export interface ModerationReport {
   createdAt: string;
   resolvedBy?: string;
   resolvedAt?: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  senderRole: 'user' | 'admin' | 'ai';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface SupportThread {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  status: 'open' | 'resolved';
+  messages: SupportMessage[];
+  unreadForAdmin: number;
+  unreadForUser: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface EditableProductOverride {

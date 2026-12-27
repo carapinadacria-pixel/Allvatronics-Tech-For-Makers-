@@ -1655,31 +1655,32 @@ export const VoltmeterSymbol = ({
   y,
   rotation,
   selected,
-  value,
   reading,
 }: SymbolProps & { reading?: string }) => {
-  const stroke = selected ? selectedColor : "#333";
-  const displayVal = reading || "0.00V";
+  const stroke = selected ? selectedColor : "#334155";
+  const displayVal = reading || "0.00 V";
+  const isAC = displayVal.includes("~");
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
       <Rect
-        x={-20}
-        y={-15}
-        width={40}
-        height={30}
+        x={-26}
+        y={-18}
+        width={52}
+        height={34}
         fill="#e11d48"
         stroke={stroke}
         strokeWidth={2}
-        cornerRadius={4}
+        cornerRadius={5}
       />
-      <Rect x={-16} y={-10} width={32} height={12} fill="#111" />
-      <Text text={displayVal} x={-14} y={-8} fontSize={7} fill="#0f0" fontFamily="monospace" fontWeight="bold" />
+      <Rect x={-22} y={-13} width={44} height={15} fill="#0f172a" cornerRadius={2} />
+      <Text text={displayVal} x={-20} y={-10} width={40} align="center" fontSize={7.6} fill="#4ade80" fontFamily="monospace" fontStyle="bold" />
+      <Text text={isAC ? "V~ RMS" : "VOLT DC"} x={-22} y={5} width={44} align="center" fontSize={4.8} fill="#ffe4e6" fontStyle="bold" />
 
-      <Line points={[-10, 15, -10, 20]} stroke="#aaa" strokeWidth={2} />
-      <Line points={[10, 15, 10, 20]} stroke="#aaa" strokeWidth={2} />
+      <Line points={[-10, 16, -10, 20]} stroke="#94a3b8" strokeWidth={2} />
+      <Line points={[10, 16, 10, 20]} stroke="#94a3b8" strokeWidth={2} />
 
-      <Text text="+" x={-13} y={11} fontSize={6} fill="#fff" />
-      <Text text="-" x={7} y={11} fontSize={6} fill="#fff" />
+      <Text text="+" x={-14} y={6} fontSize={6.5} fill="#fff" fontStyle="bold" />
+      <Text text="-" x={9} y={6} fontSize={6.5} fill="#fff" fontStyle="bold" />
 
       <Circle
         x={-10}
@@ -1706,31 +1707,32 @@ export const AmmeterSymbol = ({
   y,
   rotation,
   selected,
-  value,
   reading,
 }: SymbolProps & { reading?: string }) => {
-  const stroke = selected ? selectedColor : "#333";
-  const displayVal = reading || "0.00A";
+  const stroke = selected ? selectedColor : "#334155";
+  const displayVal = reading || "0.00 A";
+  const isAC = displayVal.includes("~");
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
       <Rect
-        x={-20}
-        y={-15}
-        width={40}
-        height={30}
+        x={-26}
+        y={-18}
+        width={52}
+        height={34}
         fill="#0284c7"
         stroke={stroke}
         strokeWidth={2}
-        cornerRadius={4}
+        cornerRadius={5}
       />
-      <Rect x={-16} y={-10} width={32} height={12} fill="#111" />
-      <Text text={displayVal} x={-14} y={-8} fontSize={7} fill="#0f0" fontFamily="monospace" fontWeight="bold" />
+      <Rect x={-22} y={-13} width={44} height={15} fill="#0f172a" cornerRadius={2} />
+      <Text text={displayVal} x={-20} y={-10} width={40} align="center" fontSize={7.6} fill="#38bdf8" fontFamily="monospace" fontStyle="bold" />
+      <Text text={isAC ? "A~ RMS" : "AMP DC"} x={-22} y={5} width={44} align="center" fontSize={4.8} fill="#e0f2fe" fontStyle="bold" />
 
-      <Line points={[-10, 15, -10, 20]} stroke="#aaa" strokeWidth={2} />
-      <Line points={[10, 15, 10, 20]} stroke="#aaa" strokeWidth={2} />
+      <Line points={[-10, 16, -10, 20]} stroke="#94a3b8" strokeWidth={2} />
+      <Line points={[10, 16, 10, 20]} stroke="#94a3b8" strokeWidth={2} />
 
-      <Text text="+" x={-13} y={11} fontSize={6} fill="#fff" />
-      <Text text="-" x={7} y={11} fontSize={6} fill="#fff" />
+      <Text text="+" x={-14} y={6} fontSize={6.5} fill="#fff" fontStyle="bold" />
+      <Text text="-" x={9} y={6} fontSize={6.5} fill="#fff" fontStyle="bold" />
 
       <Circle
         x={-10}
@@ -3232,66 +3234,149 @@ export const UltrasonicSymbol = ({ x, y, rotation, selected }: SymbolProps) => {
 };
 
 export const DHT11Symbol = ({ x, y, rotation, selected }: SymbolProps) => {
-  const stroke = selected ? selectedColor : "transparent";
+  const stroke = selected ? selectedColor : "#0369a1";
+  const pinLabels = ["DATA", "VCC", "GND"];
+  const pinColors = ["#fde047", "#ef4444", "#cbd5e1"];
+  const pinXs = [-10, 0, 10];
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
-      {/* Blue Body */}
-      <Rect x={-15} y={-15} width={30} height={30} fill="#0ea5e9" stroke={selected ? selectedColor : "#0284c7"} strokeWidth={selected ? 2 : 1} cornerRadius={2} />
-      {/* Grid lines */}
-      <Line points={[-10, -5, 10, -5]} stroke="#0284c7" strokeWidth={1} />
-      <Line points={[-10, 0, 10, 0]} stroke="#0284c7" strokeWidth={1} />
-      <Line points={[-10, 5, 10, 5]} stroke="#0284c7" strokeWidth={1} />
-      {/* 3 Pins */}
-      <Circle x={-8} y={15} radius={1.5} fill="#fbbf24" />
-      <Circle x={0} y={15} radius={1.5} fill="#fbbf24" />
-      <Circle x={8} y={15} radius={1.5} fill="#fbbf24" />
-      <Text text="DHT11" x={-12} y={-12} fill="#f8fafc" fontSize={6} fontStyle="bold" />
-      <Text text="S  VCC  GND" x={-12} y={10} fill="#f8fafc" fontSize={4} fontStyle="bold" />
-      <Text text="+" x={0} y={7} fill="#ef4444" fontSize={5} fontStyle="bold" />
-      <Text text="-" x={7} y={7} fill="#3b82f6" fontSize={6} fontStyle="bold" />
+      {/* Blue Perforated Housing */}
+      <Rect x={-18} y={-22} width={36} height={36} fill="#0284c7" stroke={stroke} strokeWidth={selected ? 2.2 : 1.2} cornerRadius={3} />
+      <Rect x={-15} y={-19} width={30} height={30} fill="#0ea5e9" cornerRadius={2} />
+      {/* Vented Sensor Grid */}
+      {[-12, -8, -4, 0, 4].map((gy, r) => (
+        [-11, -5.5, 0, 5.5, 11].map((gx, c) => (
+          <Rect key={`dht_${r}_${c}`} x={gx - 1.8} y={gy - 1} width={3.6} height={2.2} fill="#075985" cornerRadius={0.4} />
+        ))
+      ))}
+      <Rect x={-14} y={-17.5} width={28} height={6.5} fill="#0369a1" opacity={0.85} cornerRadius={1} />
+      <Text text="DHT11" x={-12} y={-16.5} fill="#f8fafc" fontSize={5.5} fontStyle="bold" />
+      {/* 3 Pins aligned exactly to pinmap (-10, 0, 10 at y=20) */}
+      {pinXs.map((px, i) => (
+        <Group key={`dht_p_${i}`}>
+          <Line points={[px, 14, px, 20]} stroke="#cbd5e1" strokeWidth={2.2} />
+          <Circle x={px} y={20} radius={2.8} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.9} />
+          <Text text={pinLabels[i]} x={px - (pinLabels[i].length > 3 ? 6.5 : 5)} y={24} fill={pinColors[i]} fontSize={4.6} fontStyle="bold" />
+        </Group>
+      ))}
     </Group>
   );
 };
 
 export const HC05Symbol = ({ x, y, rotation, selected }: SymbolProps) => {
-  const stroke = selected ? selectedColor : "transparent";
+  const stroke = selected ? selectedColor : "#1e3a8a";
+  const pinLabels = ["EN", "VCC", "GND", "TX", "RX", "ST"];
+  const pinColors = ["#c084fc", "#ef4444", "#cbd5e1", "#38bdf8", "#facc15", "#4ade80"];
+  const pinXs = [-15, -9, -3, 3, 9, 15];
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
-      {/* Base Board */}
-      <Rect x={-15} y={-25} width={30} height={50} fill="#1e40af" stroke={selected ? selectedColor : "#1e3a8a"} strokeWidth={selected ? 2 : 1} cornerRadius={2} />
-      {/* Bluetooth module on top */}
-      <Rect x={-12} y={-20} width={24} height={30} fill="#22c55e" cornerRadius={1} />
-      {/* Antenna */}
-      <Path data="M-8 -18 L-8 -16 L8 -16 L8 -14 L-8 -14 L-8 -12 L8 -12 L8 -10" stroke="#fbbf24" strokeWidth={1} fill="transparent" />
-      {/* 6 Pins */}
-      <Circle x={-12.5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={-7.5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={-2.5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={2.5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={7.5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={12.5} y={25} radius={1.5} fill="#fbbf24" />
-      <Text text="HC-05" x={-10} y={12} fill="#f8fafc" fontSize={6} fontStyle="bold" />
-      <Text text="EN VCC GND TX RX ST" x={-14} y={20} fill="#f8fafc" fontSize={3} fontStyle="bold" />
-      <Text text="+" x={-8} y={16} fill="#ef4444" fontSize={5} fontStyle="bold" />
-      <Text text="-" x={-3} y={16} fill="#3b82f6" fontSize={6} fontStyle="bold" />
+      {/* Carrier Blue Base Board */}
+      <Rect x={-21} y={-26} width={42} height={45} fill="#1e40af" stroke={stroke} strokeWidth={selected ? 2.2 : 1.2} cornerRadius={3} />
+      {/* Green Daughter Bluetooth Board */}
+      <Rect x={-16} y={-23} width={32} height={29} fill="#15803d" stroke="#166534" strokeWidth={0.8} cornerRadius={1.5} />
+      {/* Gold PCB Meander Antenna */}
+      <Path data="M-11 -16 L-11 -21 L-7 -21 L-7 -16 L-3 -16 L-3 -21 L1 -21 L1 -16 L5 -16 L5 -21 L9 -21 L9 -16" stroke="#fbbf24" strokeWidth={1.3} fill="transparent" />
+      {/* RF Shield & IC */}
+      <Rect x={-11} y={-11} width={22} height={13} fill="#334155" stroke="#94a3b8" strokeWidth={0.6} cornerRadius={1} />
+      <Text text="HC-05" x={-9} y={-7} fill="#f8fafc" fontSize={5.5} fontStyle="bold" />
+      {/* Status LED + Key button */}
+      <Circle x={-13} y={10} radius={2} fill="#ef4444" stroke="#7f1d1d" strokeWidth={0.6} />
+      <Rect x={9} y={8} width={6} height={4.5} fill="#cbd5e1" stroke="#475569" strokeWidth={0.6} cornerRadius={0.8} />
+      {/* 6 Header Pins aligned to exact pinmap (-15,-9,-3,3,9,15 at y=24) */}
+      <Rect x={-18} y={15} width={36} height={5} fill="#0f172a" cornerRadius={1} />
+      {pinXs.map((px, i) => (
+        <Group key={`hc05_p_${i}`}>
+          <Line points={[px, 19, px, 24]} stroke="#e2e8f0" strokeWidth={2} />
+          <Circle x={px} y={24} radius={2.4} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.8} />
+          <Text text={pinLabels[i]} x={px - 4.2} y={28} fill={pinColors[i]} fontSize={3.9} fontStyle="bold" />
+        </Group>
+      ))}
     </Group>
   );
 };
 
 export const ESP8266Symbol = ({ x, y, rotation, selected }: SymbolProps) => {
-  const stroke = selected ? selectedColor : "transparent";
+  const stroke = selected ? selectedColor : "#0f172a";
+  const leftLabels = ["RST", "ADC", "EN", "IO16", "IO14", "IO12", "IO13", "VCC"];
+  const rightLabels = ["TX", "RX", "IO5", "IO4", "IO0", "IO2", "IO15", "GND"];
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
-      <Rect x={-18} y={-25} width={36} height={50} fill="#1e293b" stroke={selected ? selectedColor : "#0f172a"} strokeWidth={selected ? 2 : 1} />
-      {/* Metal Shield */}
-      <Rect x={-14} y={-10} width={28} height={25} fill="#94a3b8" cornerRadius={2} />
-      {/* Antenna Trace */}
-      <Path data="M-10 -22 L-10 -18 L10 -18 L10 -22" stroke="#fbbf24" strokeWidth={2} fill="transparent" />
-      {/* Castellated holes on sides */}
-      {[...Array(8)].map((_, i) => <Circle key={'l'+i} x={-18} y={-5 + i*4} radius={1.5} fill="#fbbf24" />)}
-      {[...Array(8)].map((_, i) => <Circle key={'r'+i} x={18} y={-5 + i*4} radius={1.5} fill="#fbbf24" />)}
-      <Text text="ESP8266" x={-12} y={-5} fill="#1e293b" fontSize={5} fontStyle="bold" />
-      <Text text="ESP-12E" x={-10} y={5} fill="#1e293b" fontSize={4} />
+      {/* ESP-12E Dark PCB */}
+      <Rect x={-22} y={-28} width={44} height={52} fill="#1e293b" stroke={stroke} strokeWidth={selected ? 2.2 : 1.2} cornerRadius={2.5} />
+      {/* Gold PCB Meander Antenna */}
+      <Path data="M-13 -21 L-13 -25 L-8 -25 L-8 -21 L-3 -21 L-3 -25 L2 -25 L2 -21 L7 -21 L7 -25 L12 -25 L12 -21" stroke="#fbbf24" strokeWidth={1.5} fill="transparent" />
+      {/* Brushed Aluminum RF Shield */}
+      <Rect x={-13} y={-15} width={26} height={31} fill="#cbd5e1" stroke="#64748b" strokeWidth={1} cornerRadius={2} />
+      <Circle x={10} y={-12} radius={1.4} fill="#38bdf8" />
+      <Text text="ESP8266" x={-10.5} y={-5} fill="#0f172a" fontSize={4.8} fontStyle="bold" />
+      <Text text="ESP-12E" x={-9.5} y={2} fill="#334155" fontSize={4.2} fontStyle="bold" />
+      <Text text="Wi-Fi" x={-6.5} y={8} fill="#0284c7" fontSize={4.2} fontStyle="bold" />
+      {/* 8 Left + 8 Right castellated pads aligned to exact pinmap (±22, -17.5+i*5) */}
+      {leftLabels.map((lbl, i) => {
+        const py = -17.5 + i * 5;
+        return (
+          <Group key={`esp8266_l_${i}`}>
+            <Circle x={-22} y={py} radius={2.1} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.7} />
+            <Text text={lbl} x={-35} y={py - 2.2} fill={lbl === "VCC" ? "#ef4444" : "#94a3b8"} fontSize={3.7} fontStyle="bold" width={12} align="right" />
+          </Group>
+        );
+      })}
+      {rightLabels.map((lbl, i) => {
+        const py = -17.5 + i * 5;
+        return (
+          <Group key={`esp8266_r_${i}`}>
+            <Circle x={22} y={py} radius={2.1} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.7} />
+            <Text text={lbl} x={24.5} y={py - 2.2} fill={lbl === "GND" ? "#cbd5e1" : "#94a3b8"} fontSize={3.7} fontStyle="bold" />
+          </Group>
+        );
+      })}
+    </Group>
+  );
+};
+
+export const XIAOESP32SenseSymbol = ({ x, y, rotation, selected }: SymbolProps) => {
+  const stroke = selected ? selectedColor : "#0f172a";
+  const leftLabels = ["D0", "D1", "D2", "D3", "D4", "D5", "D6"];
+  const rightLabels = ["5V", "GND", "3V3", "D10", "D9", "D8", "D7"];
+  return (
+    <Group x={x} y={y} rotation={rotation} draggable={false}>
+      {/* Compact Seeed XIAO PCB */}
+      <Rect x={-17.5} y={-23} width={35} height={46} fill="#0f172a" stroke={stroke} strokeWidth={selected ? 2.2 : 1.2} cornerRadius={3} />
+      {/* Gold Top Silkscreen Trim */}
+      <Rect x={-15.5} y={-21} width={31} height={42} fill="transparent" stroke="#1e293b" strokeWidth={0.8} cornerRadius={2} />
+      {/* Top USB-C Connector */}
+      <Rect x={-7} y={-25.5} width={14} height={8} fill="#cbd5e1" stroke="#475569" strokeWidth={0.9} cornerRadius={1.5} />
+      <Rect x={-5} y={-24} width={10} height={2.5} fill="#0f172a" cornerRadius={0.8} />
+      {/* OV2640 Camera Daughterboard + Lens */}
+      <Rect x={-10.5} y={-13} width={21} height={21} fill="#1e293b" stroke="#64748b" strokeWidth={0.9} cornerRadius={2} />
+      <Circle x={0} y={-2.5} radius={7} fill="#09090b" stroke="#94a3b8" strokeWidth={1.1} />
+      <Circle x={0} y={-2.5} radius={4.2} fill="#1d4ed8" />
+      <Circle x={-1.4} y={-3.8} radius={1.4} fill="#93c5fd" opacity={0.75} />
+      {/* Tiny MEMS Microphone & B2B / Labels */}
+      <Rect x={-9} y={10} width={5} height={4} fill="#fbbf24" stroke="#92400e" strokeWidth={0.6} cornerRadius={0.5} />
+      <Circle x={7.5} y={12} radius={1.6} fill="#22c55e" />
+      <Text text="XIAO" x={-8.5} y={15.5} fill="#e2e8f0" fontSize={4.8} fontStyle="bold" />
+      <Text text="S3" x={5} y={15.5} fill="#2dd4bf" fontSize={4.8} fontStyle="bold" />
+      {/* 7 Left + 7 Right castellated pins matching exact pinmap (±17.5, -15 + i*5) */}
+      {leftLabels.map((lbl, i) => {
+        const py = -15 + i * 5;
+        return (
+          <Group key={`xiao_l_${i}`}>
+            <Circle x={-17.5} y={py} radius={2.2} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.7} />
+            <Text text={lbl} x={-29} y={py - 2.2} fill="#94a3b8" fontSize={3.8} fontStyle="bold" width={10} align="right" />
+          </Group>
+        );
+      })}
+      {rightLabels.map((lbl, i) => {
+        const py = -15 + i * 5;
+        const color = lbl === "5V" || lbl === "3V3" ? "#ef4444" : lbl === "GND" ? "#cbd5e1" : "#94a3b8";
+        return (
+          <Group key={`xiao_r_${i}`}>
+            <Circle x={17.5} y={py} radius={2.2} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.7} />
+            <Text text={lbl} x={20.2} y={py - 2.2} fill={color} fontSize={3.8} fontStyle="bold" />
+          </Group>
+        );
+      })}
     </Group>
   );
 };
@@ -3321,17 +3406,24 @@ export const LDRSymbol = ({ x, y, rotation, selected }: SymbolProps) => {
 };
 
 export const NTCSymbol = ({ x, y, rotation, selected }: SymbolProps) => {
-  const stroke = selected ? selectedColor : "transparent";
+  const stroke = selected ? selectedColor : "#065f46";
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
-      {/* Thermistor bead */}
-      <Circle x={0} y={0} radius={8} fill="#10b981" stroke={stroke} strokeWidth={selected ? 2 : 1} />
-      <Text text="t°" x={-3} y={-3} fill="#111827" fontSize={6} fontStyle="bold" />
-      {/* 2 Pins */}
-      <Circle x={-10} y={15} radius={1.5} fill="#fbbf24" />
-      <Circle x={10} y={15} radius={1.5} fill="#fbbf24" />
-      <Text text="NTC" x={-8} y={-14} fill="#f8fafc" fontSize={6} fontStyle="bold" />
-      <Text text="A  B" x={-10} y={10} fill="#f8fafc" fontSize={4} fontStyle="bold" />
+      {/* Horizontal Leads aligned exactly to pinmap (-15, 0) and (15, 0) */}
+      <Line points={[-15, 0, -9, 0]} stroke="#cbd5e1" strokeWidth={2.2} />
+      <Line points={[9, 0, 15, 0]} stroke="#cbd5e1" strokeWidth={2.2} />
+      {/* Epoxy Thermistor Disc */}
+      <Circle x={0} y={0} radius={9.5} fill="#0d9488" stroke={stroke} strokeWidth={selected ? 2.2 : 1.2} />
+      <Circle x={0} y={0} radius={7} fill="#14b8a6" opacity={0.45} />
+      {/* Diagonal NTC curve symbol */}
+      <Path data="M-5.5 4.5 L-2 4.5 L4.5 -4.5" stroke="#ecfdf5" strokeWidth={1.3} fill="transparent" />
+      <Text text="t°" x={-3.5} y={-6} fill="#ecfdf5" fontSize={5.5} fontStyle="bold" />
+      {/* Terminal Pads */}
+      <Circle x={-15} y={0} radius={3.2} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.9} />
+      <Circle x={15} y={0} radius={3.2} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.9} />
+      <Text text="NTC 10K" x={-14} y={-18} fill="#1e293b" fontSize={6} fontStyle="bold" />
+      <Text text="A" x={-17.5} y={5} fill="#94a3b8" fontSize={5} fontStyle="bold" />
+      <Text text="B" x={12.5} y={5} fill="#94a3b8" fontSize={5} fontStyle="bold" />
     </Group>
   );
 };
@@ -3366,26 +3458,37 @@ export const GasSensorSymbol = ({ x, y, rotation, selected }: SymbolProps) => {
 };
 
 export const AccelerometerSymbol = ({ x, y, rotation, selected }: SymbolProps) => {
-  const stroke = selected ? selectedColor : "transparent";
+  const stroke = selected ? selectedColor : "#1e3a8a";
+  const pinLabels = ["VCC", "GND", "SCL", "SDA", "XDA", "XCL", "AD0", "INT"];
+  const pinColors = ["#ef4444", "#cbd5e1", "#facc15", "#38bdf8", "#a78bfa", "#a78bfa", "#94a3b8", "#4ade80"];
+  const pinXs = [-21, -15, -9, -3, 3, 9, 15, 21];
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
-      {/* PCB Base */}
-      <Rect x={-30} y={-20} width={80} height={45} fill="#1e40af" stroke={stroke} strokeWidth={selected ? 2 : 1} cornerRadius={2} />
-      {/* IC */}
-      <Rect x={-10} y={-10} width={20} height={20} fill="#111827" cornerRadius={1} />
-      <Text text="MPU6050" x={-12} y={12} fill="#f8fafc" fontSize={5} fontStyle="bold" />
-      <Text text="VCC GND SCL SDA XDA XCL AD0 INT" x={-28} y={20} fill="#f8fafc" fontSize={3} fontStyle="bold" />
-      <Text text="+" x={-27} y={16} fill="#ef4444" fontSize={5} fontStyle="bold" />
-      <Text text="-" x={-16} y={16} fill="#3b82f6" fontSize={6} fontStyle="bold" />
-      {/* 8 Pins */}
-      <Circle x={-25} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={-15} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={-5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={5} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={15} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={25} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={35} y={25} radius={1.5} fill="#fbbf24" />
-      <Circle x={45} y={25} radius={1.5} fill="#fbbf24" />
+      {/* GY-521 MPU6050 Blue PCB */}
+      <Rect x={-26} y={-22} width={52} height={41} fill="#1e40af" stroke={stroke} strokeWidth={selected ? 2.2 : 1.2} cornerRadius={3} />
+      {/* Mounting holes */}
+      <Circle x={-21.5} y={-17.5} radius={2.2} fill="#eab308" stroke="#92400e" strokeWidth={0.7} />
+      <Circle x={21.5} y={-17.5} radius={2.2} fill="#eab308" stroke="#92400e" strokeWidth={0.7} />
+      {/* MPU-6050 QFN IC */}
+      <Rect x={-7.5} y={-9.5} width={15} height={15} fill="#0f172a" stroke="#64748b" strokeWidth={0.8} cornerRadius={1} />
+      <Circle x={-4.5} y={-6.5} radius={1} fill="#e2e8f0" />
+      <Text text="MPU6050" x={-12} y={-17} fill="#f8fafc" fontSize={5} fontStyle="bold" />
+      {/* Axis Arrows */}
+      <Line points={[13, 0, 20, 0]} stroke="#38bdf8" strokeWidth={1.1} />
+      <Line points={[13, 0, 13, -7]} stroke="#4ade80" strokeWidth={1.1} />
+      <Text text="X" x={21} y={-2.5} fill="#38bdf8" fontSize={4} fontStyle="bold" />
+      <Text text="Y" x={11.5} y={-12} fill="#4ade80" fontSize={4} fontStyle="bold" />
+      {/* Power LED & Header Strip */}
+      <Circle x={-16} y={-1} radius={1.6} fill="#22c55e" />
+      <Rect x={-24} y={14} width={48} height={5} fill="#0f172a" cornerRadius={1} />
+      {/* 8 Pins aligned to exact pinmap (-21..21 step 6 at y=24) */}
+      {pinXs.map((px, i) => (
+        <Group key={`acc_p_${i}`}>
+          <Line points={[px, 19, px, 24]} stroke="#e2e8f0" strokeWidth={1.9} />
+          <Circle x={px} y={24} radius={2.2} fill={selected ? selectedColor : "#fbbf24"} stroke="#92400e" strokeWidth={0.7} />
+          <Text text={pinLabels[i]} x={px - 4.8} y={28} fill={pinColors[i]} fontSize={3.5} fontStyle="bold" />
+        </Group>
+      ))}
     </Group>
   );
 };
@@ -3596,29 +3699,41 @@ export function LampSymbol({
   broken,
 }: SymbolProps) {
   const isBroken = broken || reading === "BROKEN!";
-  const brightnessRatio = reading && !isNaN(parseFloat(reading)) ? Math.min(parseFloat(reading), 2) : (isOn ? 1 : 0);
-  const lit = !isBroken && (isOn || value === "1" || value === "true" || brightnessRatio > 0.05);
+  const brightnessRatio = reading && !isNaN(parseFloat(reading)) ? Math.min(Math.max(parseFloat(reading), 0), 1.65) : (isOn ? 1 : 0);
+  const lit = !isBroken && (isOn || value === "1" || value === "true" || brightnessRatio > 0.04);
   const stroke = selected ? selectedColor : (isBroken ? "#334155" : "#94a3b8");
+  const bulbFill = isBroken
+    ? "#0f172a"
+    : !lit
+      ? "#e2e8f0"
+      : brightnessRatio < 0.35
+        ? "#fb923c"
+        : brightnessRatio < 0.75
+          ? "#fbbf24"
+          : brightnessRatio > 1.25
+            ? "#fef9c3"
+            : "#fef08a";
+  const haloColor = brightnessRatio < 0.4 ? "#f97316" : brightnessRatio < 0.75 ? "#fbbf24" : "#fde047";
 
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
-      {/* Layered Warm Glow Halo */}
+      {/* Layered Warm Glow Halo scaled smoothly by received voltage */}
       {lit && (
         <Group listening={false}>
-          <Circle x={0} y={-28} radius={58 + brightnessRatio * 34} fill="#fde047" opacity={Math.min(0.28, brightnessRatio * 0.16)} />
-          <Circle x={0} y={-28} radius={38 + brightnessRatio * 20} fill="#fef08a" opacity={Math.min(0.45, brightnessRatio * 0.28)} />
+          <Circle x={0} y={-28} radius={32 + brightnessRatio * 56} fill={haloColor} opacity={Math.min(0.32, brightnessRatio * 0.22)} />
+          <Circle x={0} y={-28} radius={22 + brightnessRatio * 34} fill={bulbFill} opacity={Math.min(0.5, brightnessRatio * 0.34)} />
         </Group>
       )}
 
       {/* Enlarged Incandescent Glass Bulb */}
       <Path
         data="M -25 -24 C -40 -58, 40 -58, 25 -24 C 17 -4, 15 2, 15 10 L -15 10 C -15 2, -17 -4, -25 -24 Z"
-        fill={isBroken ? "#0f172a" : (lit ? "#fef08a" : "#e2e8f0")}
-        opacity={isBroken ? 0.9 : (lit ? Math.min(0.96, 0.55 + brightnessRatio * 0.35) : 0.48)}
+        fill={bulbFill}
+        opacity={isBroken ? 0.9 : (lit ? Math.min(0.98, 0.38 + brightnessRatio * 0.52) : 0.44)}
         stroke={stroke}
         strokeWidth={selected ? 2.4 : 1.4}
-        shadowColor="#facc15"
-        shadowBlur={lit ? 22 + brightnessRatio * 18 : 0}
+        shadowColor={haloColor}
+        shadowBlur={lit ? 10 + brightnessRatio * 26 : 0}
         shadowEnabled={lit}
       />
 
@@ -4972,52 +5087,63 @@ export const MotorDriverSymbol = ({ x, y, rotation, selected }: SymbolProps) => 
 export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, customProps, onUpdate }: SymbolProps) => {
   const stroke = selected ? selectedColor : "transparent";
   
-  // Parse reading based on scale
-  let disp = "0.00";
-  if (reading !== undefined && reading !== "SHORT!" && reading !== "BROKEN!") {
+  // Parse reading with accurate auto-unit & OL detection
+  const mode = customProps?.dmmMode || "DCV";
+  let disp = mode === "RES" ? "OL" : "0.00";
+  let unitBadge = mode === "RES" ? "Ω" : mode === "DCA" ? "A" : mode === "ACA" ? "A~" : mode === "ACV" ? "V~" : "V";
+  if (reading === "OL") {
+    disp = "OL";
+  } else if (reading === "SHORT!" || reading === "BROKEN!") {
+    disp = reading;
+  } else if (reading !== undefined) {
     const rawVal = parseFloat(reading);
     if (!isNaN(rawVal)) {
-      const mode = customProps?.dmmMode || "DCV";
-      const scaleStr = customProps?.dmmScale || "20";
+      const scaleStr = customProps?.dmmScale || (mode === "RES" ? "20k" : mode === "ACV" ? "250" : "20");
       let maxVal = 20;
-      let mult = 1;
-      if (scaleStr.endsWith('m')) { maxVal = parseFloat(scaleStr) * 1e-3; mult = 1e3; }
-      else if (scaleStr.endsWith('k')) { maxVal = parseFloat(scaleStr) * 1e3; mult = 1e-3; }
-      else if (scaleStr.endsWith('M')) { maxVal = parseFloat(scaleStr) * 1e6; mult = 1e-6; }
-      else if (scaleStr.endsWith('A')) { maxVal = parseFloat(scaleStr); mult = 1; }
-      else { maxVal = parseFloat(scaleStr); mult = 1; }
-      
-      if (Math.abs(rawVal) > maxVal && mode !== 'RES') {
-         disp = "1 .   ";
-      } else if (mode === 'RES' && rawVal > maxVal) {
-         disp = "1 .   ";
+      if (scaleStr.endsWith('m')) maxVal = parseFloat(scaleStr) * 1e-3;
+      else if (scaleStr.endsWith('k')) maxVal = parseFloat(scaleStr) * 1e3;
+      else if (scaleStr.endsWith('M')) maxVal = parseFloat(scaleStr) * 1e6;
+      else maxVal = parseFloat(scaleStr) || 20;
+
+      const absVal = Math.abs(rawVal);
+      if (absVal > maxVal) {
+        disp = "OL";
       } else {
-         const scaled = Math.abs(rawVal) * mult;
-         disp = scaled.toFixed(2);
-         if (rawVal < 0 && mode !== 'RES') disp = "-" + disp;
+        const sign = rawVal < 0 && mode !== "RES" ? "-" : "";
+        if (mode === "RES") {
+          if (absVal >= 1e6) { disp = `${(absVal / 1e6).toFixed(2)}`; unitBadge = "MΩ"; }
+          else if (absVal >= 1e3) { disp = `${(absVal / 1e3).toFixed(2)}`; unitBadge = "kΩ"; }
+          else { disp = `${absVal.toFixed(1)}`; unitBadge = "Ω"; }
+        } else if (mode === "DCA" || mode === "ACA") {
+          const suf = mode === "ACA" ? "A~" : "A";
+          if (absVal > 0 && absVal < 1) { disp = `${sign}${(absVal * 1e3).toFixed(1)}`; unitBadge = `m${suf}`; }
+          else { disp = `${sign}${absVal.toFixed(2)}`; unitBadge = suf; }
+        } else {
+          const suf = mode === "ACV" ? "V~" : "V";
+          if (absVal > 0 && absVal < 1) { disp = `${sign}${(absVal * 1e3).toFixed(0)}`; unitBadge = `m${suf}`; }
+          else { disp = `${sign}${absVal.toFixed(2)}`; unitBadge = suf; }
+        }
       }
     }
   }
 
   let dialRot = 0;
-  const mode = customProps?.dmmMode || "DCV";
   if (mode === "DCV") dialRot = -55;
   if (mode === "ACV") dialRot = 35;
   if (mode === "ACA") dialRot = 90;
   if (mode === "DCA") dialRot = 135;
   if (mode === "RES") dialRot = -135;
   const modeDisplay = mode === "ACA" ? "A~ RMS" : mode === "ACV" ? "V~ RMS" : mode;
-  const scaleLabel = (mode === "ACA" || mode === "ACV") ? `${customProps?.dmmScale || (mode === "ACV" ? "200" : "200m")}~` : (customProps?.dmmScale || "20");
+  const scaleLabel = (mode === "ACA" || mode === "ACV") ? `${customProps?.dmmScale || (mode === "ACV" ? "250" : "200m")}~` : (customProps?.dmmScale || "20");
 
-  const initialBlackX = customProps?.probeBlackX ?? -10;
-  const initialBlackY = customProps?.probeBlackY ?? 115;
-  const initialRedX = customProps?.probeRedX ?? 10;
-  const initialRedY = customProps?.probeRedY ?? 115;
+  const initialBlackX = customProps?.probeBlackX ?? -12;
+  const initialBlackY = customProps?.probeBlackY ?? 128;
+  const initialRedX = customProps?.probeRedX ?? 12;
+  const initialRedY = customProps?.probeRedY ?? 128;
 
   const [localBlack, setLocalBlack] = React.useState({ x: initialBlackX, y: initialBlackY });
   const [localRed, setLocalRed] = React.useState({ x: initialRedX, y: initialRedY });
 
-  // Sync state if props change externally
   React.useEffect(() => {
     setLocalBlack({ x: initialBlackX, y: initialBlackY });
     setLocalRed({ x: initialRedX, y: initialRedY });
@@ -5026,32 +5152,33 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
       {/* Flexible Probe Wires */}
-      <Line points={[-16, 62, -22, 82, localBlack.x - 6, localBlack.y - 28, localBlack.x, localBlack.y - 20]} stroke="#111827" strokeWidth={2.6} tension={0.45} />
-      <Line points={[16, 62, 22, 82, localRed.x + 6, localRed.y - 28, localRed.x, localRed.y - 20]} stroke="#ef4444" strokeWidth={2.6} tension={0.45} />
+      <Line points={[-20, 74, -26, 98, localBlack.x - 6, localBlack.y - 28, localBlack.x, localBlack.y - 20]} stroke="#111827" strokeWidth={2.8} tension={0.45} />
+      <Line points={[20, 74, 26, 98, localRed.x + 6, localRed.y - 28, localRed.x, localRed.y - 20]} stroke="#ef4444" strokeWidth={2.8} tension={0.45} />
 
-      {/* Enlarged Protective Yellow Holster Body */}
-      <Rect x={-46} y={-68} width={92} height={140} fill="#f59e0b" shadowColor="#000" shadowBlur={8} shadowOffsetX={2} shadowOffsetY={4} shadowOpacity={0.4} stroke={stroke} strokeWidth={selected ? 2.5 : 1.2} cornerRadius={10} />
-      <Rect x={-40} y={-62} width={80} height={128} fill="#1e293b" cornerRadius={7} />
+      {/* Larger Protective Yellow Holster Body */}
+      <Rect x={-56} y={-82} width={112} height={170} fill="#f59e0b" shadowColor="#000" shadowBlur={10} shadowOffsetX={2} shadowOffsetY={4} shadowOpacity={0.42} stroke={stroke} strokeWidth={selected ? 2.6 : 1.4} cornerRadius={12} />
+      <Rect x={-49} y={-75} width={98} height={156} fill="#1e293b" cornerRadius={8} />
 
-      {/* Backlit LCD Display Frame */}
-      <Rect x={-34} y={-55} width={68} height={36} fill="#334155" cornerRadius={4} />
-      <Rect x={-31} y={-51} width={62} height={28} fill="#a7f3d0" stroke="#064e3b" strokeWidth={0.8} cornerRadius={2} />
-      <Text text={disp} x={-28} y={-48} fill="#022c22" fontSize={15} fontStyle="bold" fontFamily="monospace" />
-      <Text text={modeDisplay} x={-28} y={-31} fill="#064e3b" fontSize={6.2} fontStyle="bold" />
-      <Text text={scaleLabel} x={10} y={-31} fill="#064e3b" fontSize={6.2} fontStyle="bold" />
+      {/* Larger Backlit LCD Display Frame */}
+      <Rect x={-42} y={-66} width={84} height={44} fill="#334155" cornerRadius={5} />
+      <Rect x={-38} y={-62} width={76} height={36} fill="#a7f3d0" stroke="#064e3b" strokeWidth={0.9} cornerRadius={3} />
+      <Text text={disp} x={-35} y={-58} width={54} align="right" fill="#022c22" fontSize={18} fontStyle="bold" fontFamily="monospace" />
+      <Text text={unitBadge} x={21} y={-52} fill="#064e3b" fontSize={8.5} fontStyle="bold" fontFamily="monospace" />
+      <Text text={modeDisplay} x={-34} y={-36} fill="#064e3b" fontSize={7} fontStyle="bold" />
+      <Text text={scaleLabel} x={10} y={-36} width={25} align="right" fill="#064e3b" fontSize={6.8} fontStyle="bold" />
 
       {/* Range Selector Dial with AC/DC Markings */}
-      <Text text="DCV" x={-33} y={-10} fill="#f8fafc" fontSize={5} fontStyle="bold" />
-      <Text text="ACV~" x={14} y={-10} fill="#facc15" fontSize={5} fontStyle="bold" />
-      <Text text="A~" x={25} y={13} fill="#facc15" fontSize={5.4} fontStyle="bold" />
-      <Text text="DCA" x={15} y={33} fill="#38bdf8" fontSize={5} fontStyle="bold" />
-      <Text text="Ω" x={-28} y={33} fill="#86efac" fontSize={6} fontStyle="bold" />
+      <Text text="DCV" x={-40} y={-12} fill="#f8fafc" fontSize={6} fontStyle="bold" />
+      <Text text="ACV~" x={17} y={-12} fill="#facc15" fontSize={6} fontStyle="bold" />
+      <Text text="A~" x={31} y={15} fill="#facc15" fontSize={6.4} fontStyle="bold" />
+      <Text text="DCA" x={18} y={39} fill="#38bdf8" fontSize={6} fontStyle="bold" />
+      <Text text="Ω" x={-34} y={39} fill="#86efac" fontSize={7} fontStyle="bold" />
 
-      <Group x={0} y={14} rotation={dialRot}>
-        <Circle x={0} y={0} radius={19} fill="#0f172a" stroke="#475569" strokeWidth={1.2} />
-        <Circle x={0} y={0} radius={14} fill="#334155" />
-        <Rect x={-2.5} y={-17} width={5} height={34} fill="#1e293b" stroke="#94a3b8" strokeWidth={0.6} cornerRadius={2} />
-        <Line points={[0, -4, 0, -16]} stroke="#facc15" strokeWidth={2.5} lineCap="round" />
+      <Group x={0} y={17} rotation={dialRot}>
+        <Circle x={0} y={0} radius={23} fill="#0f172a" stroke="#475569" strokeWidth={1.4} />
+        <Circle x={0} y={0} radius={17} fill="#334155" />
+        <Rect x={-3} y={-20} width={6} height={40} fill="#1e293b" stroke="#94a3b8" strokeWidth={0.7} cornerRadius={2} />
+        <Line points={[0, -5, 0, -19]} stroke="#facc15" strokeWidth={2.8} lineCap="round" />
       </Group>
 
       {/* Bottom Input Jacks */}

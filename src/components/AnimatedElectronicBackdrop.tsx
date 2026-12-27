@@ -5,6 +5,7 @@ export interface BackdropSlideItem {
   src: string;
   captionPt: string;
   captionEn: string;
+  imgClassName?: string;
 }
 
 export type BackdropVariant = 'hero' | 'quotes' | 'directory' | 'video' | 'social';
@@ -333,7 +334,7 @@ export function AnimatedElectronicBackdrop({
               <img
                 src={slide.src}
                 alt=""
-                className="w-full h-full object-cover opacity-80 transition-opacity duration-700"
+                className={`w-full h-full object-cover opacity-80 transition-opacity duration-700 ${slide.imgClassName || ''}`}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0d1017]/85 via-[#0d1017]/30 to-transparent" />
             </motion.div>

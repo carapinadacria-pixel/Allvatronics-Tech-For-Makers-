@@ -26,7 +26,9 @@ import {
   ModerationReport,
   PaymentBankSettings,
   ProvinceDeliverySetting,
+  isSuperAdminEmail,
   SUPER_ADMIN_EMAIL,
+  SUPER_ADMIN_EMAILS,
   SupportMessage,
   SupportThread,
 } from './communityTypes';
@@ -124,7 +126,7 @@ function safeDocId(raw: string): string {
 export async function resolveFirestoreRole(email?: string | null): Promise<AdminRole> {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return 'user';
-  if (cleanEmail === SUPER_ADMIN_EMAIL.toLowerCase()) return 'super_admin';
+  if (isSuperAdminEmail(cleanEmail)) return 'super_admin';
   if (!isFirestoreAvailable()) return 'user';
   try {
     const snap = await getDoc(doc(db, 'admins', cleanEmail));
@@ -819,23 +821,23 @@ export async function initializeFirestoreCollections(): Promise<{
         updatedAt: new Date(),
       },
     },
-    {
+    ...SUPER_ADMIN_EMAILS.map((saEmail) => ({
       collection: 'admins',
-      docId: SUPER_ADMIN_EMAIL,
-      path: ['admins', SUPER_ADMIN_EMAIL],
+      docId: saEmail,
+      path: ['admins', saEmail],
       data: {
-        email: SUPER_ADMIN_EMAIL,
+        email: saEmail,
         role: 'super_admin',
         addedBy: userEmail,
         addedAt: nowIso,
       },
       restData: {
-        email: SUPER_ADMIN_EMAIL,
+        email: saEmail,
         role: 'super_admin',
         addedBy: userEmail,
         addedAt: nowIso,
       },
-    },
+    })),
     {
       collection: 'chat_groups',
       docId: 'geral',
@@ -1067,5 +1069,351 @@ export async function initializeFirestoreCollections(): Promise<{
   }
 
   return { projectId, databaseId, results };
+}
+
+/* ========================================================================== */
+/* Firestore-first shared CRUD (AI Studio Preview + Vercel Production unified) */
+/* ========================================================================== */
+
+export async function saveSettingsInFirestore(partial: {
+  maintenance?: MaintenanceState;
+  bankSettings?: PaymentBankSettings;
+  provinceDeliverySettings?: ProvinceDeliverySetting[];
+  affiliateCategoryCommissions?: Record<string, number>;
+  supportAiAutoReplyEnabled?: boolean;
+}): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await setDoc(
+      doc(db, 'allva_meta', 'settings'),
+      {
+        ...partial,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] saveSettingsInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function createFeedInFirestore(feed: CommunityFeedPost): Promise<CommunityFeedPost | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const id = safeDocId(feed.id || `feed-${Date.now()}`);
+    const payload: CommunityFeedPost = {
+      ...feed,
+      id,
+      likes: Array.isArray(feed.likes) ? feed.likes : [],
+      comments: Array.isArray(feed.comments) ? feed.comments : [],
+      createdAt: feed.createdAt || new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'community_feeds', id), payload);
+    return payload;
+  } catch (err) {
+    console.warn('[firestoreStore] createFeedInFirestore error:', err);
+    return null;
+  }
+}
+
+export async function updateFeedInteractionsInFirestore(
+  feedId: string,
+  payload: { likes?: string[]; comments?: any[] }
+): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await updateDoc(doc(db, 'community_feeds', safeDocId(feedId)), payload);
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] updateFeedInteractionsInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function createChatGroupInFirestore(group: ChatGroup): Promise<ChatGroup | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const id = safeDocId(group.id || `grp-${Date.now()}`);
+    const payload: ChatGroup = {
+      ...group,
+      id,
+      createdAt: group.createdAt || new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'chat_groups', id), payload);
+    return payload;
+  } catch (err) {
+    console.warn('[firestoreStore] createChatGroupInFirestore error:', err);
+    return null;
+  }
+}
+
+export async function deleteChatGroupInFirestore(groupId: string): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || groupId === 'geral') return false;
+  try {
+    await deleteDoc(doc(db, 'chat_groups', safeDocId(groupId)));
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] deleteChatGroupInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function loadCatalogFromFirestore(): Promise<{
+  customProducts: any[];
+  productOverrides: Record<string, any>;
+}> {
+  if (!isFirestoreAvailable()) return { customProducts: [], productOverrides: {} };
+  try {
+    const snap = await getDoc(doc(db, 'allva_meta', 'catalog'));
+    if (!snap.exists()) return { customProducts: [], productOverrides: {} };
+    const data = snap.data() || {};
+    return {
+      customProducts: Array.isArray(data.customProducts) ? data.customProducts : [],
+      productOverrides: data.productOverrides && typeof data.productOverrides === 'object' ? data.productOverrides : {},
+    };
+  } catch {
+    return { customProducts: [], productOverrides: {} };
+  }
+}
+
+export async function saveAdminRoleInFirestore(
+  email: string,
+  role: 'super_admin' | 'admin' | 'formador'
+): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  const finalRole = isSuperAdminEmail(cleanEmail) ? 'super_admin' : role;
+  try {
+    await setDoc(doc(db, 'admins', cleanEmail), {
+      email: cleanEmail,
+      role: finalRole,
+      addedBy: auth.currentUser.email || SUPER_ADMIN_EMAIL,
+      addedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] saveAdminRoleInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function deleteAdminRoleInFirestore(email: string): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || isSuperAdminEmail(cleanEmail)) return false;
+  try {
+    await deleteDoc(doc(db, 'admins', cleanEmail));
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] deleteAdminRoleInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function updateReportStatusInFirestore(
+  reportId: string,
+  status: 'open' | 'resolved' | 'dismissed'
+): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await updateDoc(doc(db, 'moderation_reports', safeDocId(reportId)), {
+      status,
+      resolvedBy: auth.currentUser.email || '',
+      resolvedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] updateReportStatusInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function loadAdminOverviewFromFirestore(role: AdminRole) {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const [
+      settingsSnap,
+      catalogSnap,
+      adminsSnap,
+      profilesSnap,
+      ordersSnap,
+      partnershipsSnap,
+      affiliatesSnap,
+      affiliateSalesSnap,
+      reportsSnap,
+      feedsSnap,
+      groupsSnap,
+      coursesSnap,
+      enrollmentsSnap,
+      appointmentsSnap,
+      supportSnap,
+    ] = await Promise.all([
+      getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
+      getDoc(doc(db, 'allva_meta', 'catalog')).catch(() => null),
+      getDocs(query(collection(db, 'admins'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'store_profiles'), limit(200))).catch(() => null),
+      getDocs(query(collection(db, 'store_orders'), orderBy('createdAt', 'desc'), limit(200))).catch(() => null),
+      getDocs(query(collection(db, 'store_partnerships'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'store_affiliates'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'affiliate_sales'), limit(200))).catch(() => null),
+      getDocs(query(collection(db, 'moderation_reports'), limit(200))).catch(() => null),
+      getDocs(query(collection(db, 'community_feeds'), orderBy('createdAt', 'desc'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'chat_groups'), limit(50))).catch(() => null),
+      getDocs(query(collection(db, 'paid_courses'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'course_enrollments'), limit(200))).catch(() => null),
+      getDocs(query(collection(db, 'trainer_appointments'), limit(200))).catch(() => null),
+      getDocs(query(collection(db, 'support_threads'), limit(100))).catch(() => null),
+    ]);
+
+    const settings = settingsSnap?.exists() ? settingsSnap.data() || {} : {};
+    const catalog = catalogSnap?.exists() ? catalogSnap.data() || {} : {};
+
+    const adminsMap = new Map<string, any>();
+    for (const saEmail of SUPER_ADMIN_EMAILS) {
+      adminsMap.set(saEmail, {
+        email: saEmail,
+        role: 'super_admin',
+        addedBy: 'system',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      });
+    }
+    adminsSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      const email = String(data.email || d.id).trim().toLowerCase();
+      adminsMap.set(email, {
+        email,
+        role: isSuperAdminEmail(email) ? 'super_admin' : data.role || 'admin',
+        addedBy: data.addedBy || 'system',
+        addedAt: data.addedAt || new Date().toISOString(),
+      });
+    });
+
+    const users = profilesSnap
+      ? profilesSnap.docs.map((d) => {
+          const data = d.data() as any;
+          return {
+            userId: data.userId || d.id,
+            email: data.email || '',
+            displayName: data.displayName || 'Maker',
+            bio: data.bio || '',
+            photoDataUrl: data.photoDataUrl || '',
+            role: isSuperAdminEmail(data.email) ? 'super_admin' : 'user',
+            banned: Boolean(data.banned),
+            lastSeenAt: data.updatedAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
+            createdAt: data.createdAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
+          };
+        })
+      : [];
+
+    const orders = ordersSnap ? ordersSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const invoices = orders
+      .map((o: any) => o.invoice)
+      .filter((inv: any) => inv && typeof inv === 'object');
+    const partnerships = partnershipsSnap ? partnershipsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const affiliates = affiliatesSnap ? affiliatesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const affiliateSales = affiliateSalesSnap ? affiliateSalesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const reports = reportsSnap ? reportsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const feeds = feedsSnap ? feedsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const chatGroups =
+      groupsSnap && groupsSnap.size > 0
+        ? groupsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+        : [
+            {
+              id: 'geral',
+              namePt: 'Comunidade Geral',
+              nameEn: 'General Community',
+              descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
+              descriptionEn: 'Open space for makers, questions, and builds.',
+              category: 'general',
+              createdBy: SUPER_ADMIN_EMAIL,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              isSystem: true,
+            },
+          ];
+    const paidCourses = coursesSnap ? coursesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const courseEnrollments = enrollmentsSnap ? enrollmentsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const trainerAppointments = appointmentsSnap ? appointmentsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+    const supportThreads = supportSnap ? supportSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
+
+    const affiliateStatsByCode: Record<
+      string,
+      { totalSalesCount: number; totalUnitsSold: number; totalRevenueKz: number; totalCommissionKz: number }
+    > = {};
+    for (const s of affiliateSales as any[]) {
+      const code = String(s.affiliateCode || '').trim();
+      if (!code) continue;
+      if (!affiliateStatsByCode[code]) {
+        affiliateStatsByCode[code] = {
+          totalSalesCount: 0,
+          totalUnitsSold: 0,
+          totalRevenueKz: 0,
+          totalCommissionKz: 0,
+        };
+      }
+      affiliateStatsByCode[code].totalSalesCount += 1;
+      affiliateStatsByCode[code].totalUnitsSold += Number(s.totalQuantity || 0);
+      affiliateStatsByCode[code].totalRevenueKz += Number(s.totalSaleKz || 0);
+      affiliateStatsByCode[code].totalCommissionKz += Number(s.totalCommissionKz || 0);
+    }
+
+    return {
+      role,
+      metrics: {
+        totalUsers: users.length,
+        onlineNow: 1,
+        totalOrders: orders.length,
+        openReports: reports.filter((r: any) => r.status === 'open').length,
+        antiObscenityAlerts: reports.filter((r: any) => r.type === 'anti_obscenity' && r.status === 'open').length,
+        totalFeeds: feeds.length,
+        totalGroups: chatGroups.length,
+        totalMessages: 0,
+        customProductsCount: Array.isArray(catalog.customProducts) ? catalog.customProducts.length : 0,
+        editedProductsCount: catalog.productOverrides ? Object.keys(catalog.productOverrides).length : 0,
+        partnershipsCount: partnerships.length,
+        affiliatesCount: affiliates.length,
+        affiliateSalesCount: affiliateSales.length,
+        paidCoursesCount: paidCourses.length,
+        pendingEnrollments: courseEnrollments.filter((e: any) => e.status === 'pending').length,
+        invoicesCount: invoices.length,
+        unreadSupportThreads: supportThreads.filter((t: any) => (t.unreadForAdmin || 0) > 0).length,
+      },
+      maintenance: settings.maintenance || {
+        enabled: false,
+        messagePt: 'A plataforma AllvaTronics está temporariamente em manutenção para melhorias técnicas. Voltamos em breve.',
+        messageEn: 'The AllvaTronics platform is temporarily undergoing maintenance for technical upgrades. We will be back shortly.',
+        updatedBy: SUPER_ADMIN_EMAIL,
+        updatedAt: new Date().toISOString(),
+      },
+      admins: Array.from(adminsMap.values()),
+      users,
+      reports,
+      orders,
+      invoices,
+      partnerships,
+      affiliates,
+      affiliateSales,
+      affiliateStatsByCode,
+      affiliateCategoryCommissions: {
+        ...DEFAULT_CATEGORY_COMMISSIONS,
+        ...(settings.affiliateCategoryCommissions || {}),
+      },
+      bankSettings: settings.bankSettings || DEFAULT_BANK_SETTINGS,
+      provinceDeliverySettings:
+        Array.isArray(settings.provinceDeliverySettings) && settings.provinceDeliverySettings.length > 0
+          ? settings.provinceDeliverySettings
+          : DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+      feeds,
+      chatGroups,
+      paidCourses,
+      courseEnrollments,
+      trainerAppointments,
+    };
+  } catch (err) {
+    console.warn('[firestoreStore] loadAdminOverviewFromFirestore error:', err);
+    return null;
+  }
 }
 

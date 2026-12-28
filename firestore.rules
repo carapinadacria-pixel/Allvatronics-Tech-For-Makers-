@@ -238,26 +238,58 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Verified Admin RBAC helper for AllvaTronics shared collections (Vercel + AI Studio)
+    // Verified Super Admin & Admin RBAC helpers for AllvaTronics shared collections (allvatronics-tech)
+    function authEmailLower() {
+      return ('email' in request.auth.token && request.auth.token.email is string)
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          authEmailLower() in ['weyaalberto27@gmail.com', 'carapinadacria@gmail.com'] ||
+          (
+            authEmailLower() != '' &&
+            exists(/databases/$(database)/documents/admins/$(authEmailLower())) &&
+            get(/databases/$(database)/documents/admins/$(authEmailLower())).data.role == 'super_admin'
+          )
+        );
+    }
+
     function isStoreAdmin() {
       return isSignedIn() && (
+        isSuperAdmin() ||
         (
           request.auth.token.email_verified == true &&
-          request.auth.token.email == 'weyaalberto27@gmail.com'
-        ) ||
-        (
-          request.auth.token.email_verified == true &&
-          'email' in request.auth.token &&
-          exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+          authEmailLower() != '' &&
+          exists(/databases/$(database)/documents/admins/$(authEmailLower())) &&
+          get(/databases/$(database)/documents/admins/$(authEmailLower())).data.role in ['super_admin', 'admin']
         )
       );
     }
 
-    // Admin role registry (read by self/admin, write by admin only)
+    function isTrainerOrAdmin() {
+      return isSignedIn() && (
+        isStoreAdmin() ||
+        (
+          request.auth.token.email_verified == true &&
+          authEmailLower() != '' &&
+          exists(/databases/$(database)/documents/admins/$(authEmailLower())) &&
+          get(/databases/$(database)/documents/admins/$(authEmailLower())).data.role in ['super_admin', 'admin', 'formador']
+        )
+      );
+    }
+
+    // Admin role registry (read by self/admin, write by Super Admin only)
     match /admins/{adminEmail} {
-      allow get: if isSignedIn() && (isStoreAdmin() || (request.auth.token.email_verified == true && request.auth.token.email == adminEmail));
+      allow get: if isSignedIn() && (
+        isStoreAdmin() ||
+        (request.auth.token.email_verified == true && authEmailLower() == adminEmail.lower())
+      );
       allow list: if isStoreAdmin();
-      allow create, update, delete: if isStoreAdmin();
+      allow create, update, delete: if isSuperAdmin();
     }
 
     // Public store catalog & global platform settings (read public, write admin only)
@@ -273,9 +305,11 @@ service cloud.firestore {
       allow list: if isStoreAdmin();
       allow create, update: if isValidId(profileId)
         && isSignedIn()
-        && (request.auth.uid == profileId || isStoreAdmin())
-        && incoming().userId == request.auth.uid;
-      allow delete: if isStoreAdmin();
+        && (
+          isStoreAdmin() ||
+          (request.auth.uid == profileId && incoming().userId == request.auth.uid)
+        );
+      allow delete: if isSuperAdmin();
     }
 
     // Store orders (create by authenticated user/guest checkout, read/manage by owner or admin)
@@ -295,6 +329,47 @@ service cloud.firestore {
     match /store_affiliates/{recordId} {
       allow create: if isValidId(recordId) && incoming().keys().size() <= 30;
       allow read, update, delete: if isStoreAdmin();
+    }
+
+    // Affiliate sale reports (created by signed-in affiliate, reviewed by admin)
+    match /affiliate_sales/{saleId} {
+      allow create: if isValidId(saleId) && isSignedIn() && incoming().keys().size() <= 40;
+      allow get: if isValidId(saleId) && isSignedIn() && (isStoreAdmin() || existing().affiliateUserId == request.auth.uid);
+      allow list: if isStoreAdmin() || (isSignedIn() && existing().affiliateUserId == request.auth.uid);
+      allow update, delete: if isStoreAdmin();
+    }
+
+    // Paid courses catalog (public read, managed by admin or formador)
+    match /paid_courses/{courseId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(courseId) && isTrainerOrAdmin();
+      allow delete: if isValidId(courseId) && isStoreAdmin();
+    }
+
+    // Course enrollments (student reads/creates own, trainer/admin manages)
+    match /course_enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && isSignedIn() && (isTrainerOrAdmin() || existing().userId == request.auth.uid);
+      allow list: if isTrainerOrAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(enrollmentId) && isSignedIn() && incoming().userId == request.auth.uid;
+      allow update, delete: if isValidId(enrollmentId) && isTrainerOrAdmin();
+    }
+
+    // Trainer appointments (student & trainer/admin scoped)
+    match /trainer_appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && isSignedIn() && (
+        isTrainerOrAdmin() ||
+        existing().studentUserId == request.auth.uid
+      );
+      allow list: if isTrainerOrAdmin() || (isSignedIn() && existing().studentUserId == request.auth.uid);
+      allow create: if isValidId(appointmentId) && isSignedIn() && (
+        isTrainerOrAdmin() ||
+        incoming().studentUserId == request.auth.uid
+      );
+      allow update: if isValidId(appointmentId) && isSignedIn() && (
+        isTrainerOrAdmin() ||
+        existing().studentUserId == request.auth.uid
+      );
+      allow delete: if isValidId(appointmentId) && isStoreAdmin();
     }
 
     // Community feed posts (public read, admin create/delete, signed-in interactions)

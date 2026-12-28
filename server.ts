@@ -25,6 +25,11 @@ import {
 } from "./src/lib/communityTypes";
 
 const SUPER_ADMIN_EMAIL = "weyaalberto27@gmail.com";
+const SUPER_ADMIN_EMAILS = ["weyaalberto27@gmail.com", "carapinadacria@gmail.com"];
+const isSuperAdminEmail = (email?: string | null) => {
+  const norm = String(email || "").trim().toLowerCase();
+  return Boolean(norm && SUPER_ADMIN_EMAILS.includes(norm));
+};
 
 let adminAuthInstance: ReturnType<typeof getAdminAuth> | null = null;
 async function initFirebaseAdminIfReady() {
@@ -726,14 +731,14 @@ function resolveRoleForEmail(
 ): "super_admin" | "admin" | "formador" | "user" {
   const norm = (email || "").trim().toLowerCase();
   if (!norm) return "user";
-  if (norm === SUPER_ADMIN_EMAIL) return "super_admin";
+  if (isSuperAdminEmail(norm)) return "super_admin";
   const match = db.admins.find((a) => a.email.trim().toLowerCase() === norm);
   return match ? match.role : "user";
 }
 
 function isBannedUser(db: ServerStoreDb, userId: string, email: string): boolean {
   const normEmail = (email || "").trim().toLowerCase();
-  if (normEmail === SUPER_ADMIN_EMAIL) return false;
+  if (isSuperAdminEmail(normEmail)) return false;
   if (normEmail && db.bannedEmails.includes(normEmail)) return true;
   if (userId && db.bannedIds.includes(userId)) return true;
   return false;
@@ -789,13 +794,15 @@ async function readStoreDb(): Promise<ServerStoreDb> {
     const raw = await fs.readFile(STORE_DB_PATH, "utf8");
     const parsed = JSON.parse(raw);
     const admins: ServerAdminRecord[] = Array.isArray(parsed?.admins) ? parsed.admins : [];
-    if (!admins.some((a) => String(a?.email || "").toLowerCase() === SUPER_ADMIN_EMAIL)) {
-      admins.unshift({
-        email: SUPER_ADMIN_EMAIL,
-        role: "super_admin",
-        addedBy: "system",
-        addedAt: "2026-01-01T00:00:00.000Z",
-      });
+    for (const saEmail of SUPER_ADMIN_EMAILS) {
+      if (!admins.some((a) => String(a?.email || "").toLowerCase() === saEmail)) {
+        admins.unshift({
+          email: saEmail,
+          role: "super_admin",
+          addedBy: "system",
+          addedAt: "2026-01-01T00:00:00.000Z",
+        });
+      }
     }
     const chatGroups: ServerChatGroup[] =
       Array.isArray(parsed?.chatGroups) && parsed.chatGroups.length > 0
@@ -5527,8 +5534,8 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       if (!ctx) return;
       const targetUserId = sanitizeUserId(req.body?.userId || "");
       const targetEmail = String(req.body?.email || "").trim().toLowerCase();
-      if (targetEmail === SUPER_ADMIN_EMAIL) {
-        return res.status(400).json({ error: "Não é possível remover o Super Admin principal." });
+      if (isSuperAdminEmail(targetEmail)) {
+        return res.status(400).json({ error: "Não é possível remover um Super Admin principal." });
       }
       await mutateStoreDb((db) => {
         if (targetUserId && targetUserId !== "guest" && !db.bannedIds.includes(targetUserId)) {
@@ -5586,7 +5593,7 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       const admins = await mutateStoreDb((db) => {
         const existing = db.admins.find((a) => a.email.toLowerCase() === email);
         if (existing) {
-          existing.role = email === SUPER_ADMIN_EMAIL ? "super_admin" : role;
+          existing.role = isSuperAdminEmail(email) ? "super_admin" : role;
         } else {
           db.admins.push({
             email,
@@ -5641,8 +5648,8 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       const ctx = await requireSuperAdminMiddleware(req, res);
       if (!ctx) return;
       const email = decodeURIComponent(String(req.params.email || "")).trim().toLowerCase();
-      if (email === SUPER_ADMIN_EMAIL) {
-        return res.status(400).json({ error: "O Super Admin raiz não pode ser removido." });
+      if (isSuperAdminEmail(email)) {
+        return res.status(400).json({ error: "Um Super Admin raiz não pode ser removido." });
       }
       const admins = await mutateStoreDb((db) => {
         db.admins = db.admins.filter((a) => a.email.toLowerCase() !== email);

@@ -37,6 +37,7 @@ import {
   EditableProductOverride,
   GroupMemberPresence,
   InvoicePaymentMethod,
+  isSuperAdminEmail,
   MaintenanceState,
   OrderInvoiceData,
   PaymentBankSettings,
@@ -136,7 +137,7 @@ export function StorePortal({
   const [affiliates, setAffiliates] = useState<AffiliateSubmission[]>([]);
 
   // RBAC, Maintenance, Editable Catalog, Feeds & Live Chat State
-  const isBootSuperAdmin = (auth?.currentUser?.email || '').trim().toLowerCase() === 'weyaalberto27@gmail.com';
+  const isBootSuperAdmin = isSuperAdminEmail(auth?.currentUser?.email);
   const [userRole, setUserRole] = useState<AdminRole>(isBootSuperAdmin ? 'super_admin' : 'user');
   const [maintenance, setMaintenance] = useState<MaintenanceState>({
     enabled: false,
@@ -206,9 +207,8 @@ export function StorePortal({
   const [cartBounce, setCartBounce] = useState(false);
 
   const loadCommunityInit = useCallback(async () => {
-    const applyFirestoreFallback = async () => {
-      const fb = await loadCommunityFromFirestore(me.email);
-      if (!fb) return;
+    const fb = await loadCommunityFromFirestore(me.email);
+    if (fb) {
       setUserRole(fb.role);
       if (fb.maintenance) setMaintenance(fb.maintenance);
       setProductOverrides(fb.productOverrides);
@@ -218,82 +218,31 @@ export function StorePortal({
       setAffiliateCategoryCommissions(fb.affiliateCategoryCommissions);
       setBankSettings(fb.bankSettings);
       setProvinceDeliverySettings(fb.provinceDeliverySettings);
-    };
-
-    try {
-      const headers = await getAuthHeaders();
-      const qs = new URLSearchParams({
-        userId: userKey,
-        email: me.email,
-        displayName: profile.displayName || me.displayName,
-      });
-      const res = await fetch(apiUrl(`/api/community/init?${qs.toString()}`), { headers });
-      if (isApiUnavailableResponse(res)) {
-        await applyFirestoreFallback();
-        return;
-      }
-      if (!res.ok) return;
-      const data = await res.json();
-      setUserRole(data.role || 'user');
-      if (data.maintenance) setMaintenance(data.maintenance);
-      setProductOverrides(data.productOverrides || {});
-      setCustomProducts(Array.isArray(data.customProducts) ? data.customProducts : []);
-      setFeeds(Array.isArray(data.feeds) ? data.feeds : []);
-      setChatGroups(Array.isArray(data.chatGroups) ? data.chatGroups : []);
-      setOnlineMembers(Array.isArray(data.onlineMembers) ? data.onlineMembers : []);
-      if (data.affiliateCategoryCommissions && typeof data.affiliateCategoryCommissions === 'object') {
-        setAffiliateCategoryCommissions(data.affiliateCategoryCommissions);
-      }
-      if (data.bankSettings && typeof data.bankSettings === 'object') {
-        setBankSettings(data.bankSettings);
-      }
-      if (Array.isArray(data.provinceDeliverySettings) && data.provinceDeliverySettings.length > 0) {
-        setProvinceDeliverySettings(data.provinceDeliverySettings);
-      }
-    } catch {
-      await applyFirestoreFallback();
+    } else if (isSuperAdminEmail(me.email)) {
+      setUserRole('super_admin');
     }
-  }, [userKey, me.email, me.displayName, profile.displayName]);
+  }, [me.email]);
 
-  // Fetch initial store state (favorites, profile, partnerships, affiliates)
+  // Fetch initial store state (Firestore-first so AI Studio and Vercel share the exact same profile & saved items)
   useEffect(() => {
     let active = true;
-    fetch(apiUrl(`/api/store/state?userId=${encodeURIComponent(userKey)}`))
-      .then(async (res) => {
-        if (isApiUnavailableResponse(res)) {
-          const fbProfile = await loadStoreProfileFromFirestore(userKey);
-          if (!active || !fbProfile) return;
-          if (Array.isArray(fbProfile.savedIds)) setSavedIds(fbProfile.savedIds);
-          setProfile((prev) => ({
-            ...prev,
-            displayName: fbProfile.displayName || prev.displayName,
-            bio: fbProfile.bio || prev.bio,
-            photoDataUrl: fbProfile.photoDataUrl || prev.photoDataUrl,
-            phoneNumber: fbProfile.phoneNumber || prev.phoneNumber,
-            phoneVisible: Boolean(fbProfile.phoneVisible),
-          }));
-          if (fbProfile.displayName && !customerName) {
-            setCustomerName(fbProfile.displayName);
-          }
-          return;
-        }
-        const data = res.ok ? await res.json() : null;
-        if (!active || !data) return;
-        setSavedIds(Array.isArray(data.savedIds) ? data.savedIds : []);
-        if (data.profile) {
-          setProfile(data.profile);
-          if (data.profile.displayName && !customerName) {
-            setCustomerName(data.profile.displayName);
-          }
-        }
-        if (Array.isArray(data.partnerships)) setPartnerships(data.partnerships);
-        if (Array.isArray(data.affiliates)) setAffiliates(data.affiliates);
-      })
-      .catch(async () => {
-        const fbProfile = await loadStoreProfileFromFirestore(userKey);
+    loadStoreProfileFromFirestore(userKey)
+      .then((fbProfile) => {
         if (!active || !fbProfile) return;
         if (Array.isArray(fbProfile.savedIds)) setSavedIds(fbProfile.savedIds);
-      });
+        setProfile((prev) => ({
+          ...prev,
+          displayName: fbProfile.displayName || prev.displayName,
+          bio: fbProfile.bio || prev.bio,
+          photoDataUrl: fbProfile.photoDataUrl || prev.photoDataUrl,
+          phoneNumber: fbProfile.phoneNumber || prev.phoneNumber,
+          phoneVisible: Boolean(fbProfile.phoneVisible),
+        }));
+        if (fbProfile.displayName && !customerName) {
+          setCustomerName(fbProfile.displayName);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };

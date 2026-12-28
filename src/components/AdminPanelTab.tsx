@@ -52,20 +52,31 @@ import {
   PaidCourseRecord,
   PaymentBankSettings,
   ProvinceDeliverySetting,
+  isSuperAdminEmail,
   SUPER_ADMIN_EMAIL,
   SupportThread,
   TrackedUser,
   TrainerAppointmentRecord,
 } from '../lib/communityTypes';
+import { auth } from '../firebase';
 import { getAuthHeaders } from '../lib/authClient';
 import {
   apiUrl,
+  createChatGroupInFirestore,
+  createFeedInFirestore,
+  deleteAdminRoleInFirestore,
+  deleteChatGroupInFirestore,
+  deleteFeedFromFirestore,
   FirestoreSeedResult,
   initializeFirestoreCollections,
   isApiUnavailableResponse,
+  loadAdminOverviewFromFirestore,
   loadAllSupportThreadsForAdmin,
   replySupportThreadAsAdmin,
+  saveAdminRoleInFirestore,
+  saveSettingsInFirestore,
   setSupportAiAutoReplyInFirestore,
+  updateReportStatusInFirestore,
   updateSupportThreadStatusInFirestore,
 } from '../lib/firestoreStore';
 import { generateAffiliateSalePdf, generateInvoicePdf } from '../lib/invoicePdf';
@@ -234,29 +245,6 @@ export function AdminPanelTab({
   const fetchSupportThreads = async (silent = false) => {
     if (!silent) setSupportLoading(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(apiUrl('/api/admin/support/threads'), { headers });
-      if (isApiUnavailableResponse(res)) {
-        const fb = await loadAllSupportThreadsForAdmin();
-        if (fb) {
-          setSupportThreads(fb.threads);
-          setSupportAiEnabled(fb.aiAutoReplyEnabled);
-          setSelectedSupportId((prev) =>
-            prev && fb.threads.some((t) => t.id === prev) ? prev : fb.threads[0]?.id || null
-          );
-        }
-        return;
-      }
-      if (res.ok) {
-        const data = await res.json();
-        const list: SupportThread[] = Array.isArray(data.threads) ? data.threads : [];
-        setSupportThreads(list);
-        setSupportAiEnabled(data.aiAutoReplyEnabled !== false);
-        setSelectedSupportId((prev) =>
-          prev && list.some((t) => t.id === prev) ? prev : list[0]?.id || null
-        );
-      }
-    } catch {
       const fb = await loadAllSupportThreadsForAdmin();
       if (fb) {
         setSupportThreads(fb.threads);
@@ -265,6 +253,8 @@ export function AdminPanelTab({
           prev && fb.threads.some((t) => t.id === prev) ? prev : fb.threads[0]?.id || null
         );
       }
+    } catch {
+      // keep existing state if offline
     } finally {
       if (!silent) setSupportLoading(false);
     }
@@ -309,22 +299,9 @@ export function AdminPanelTab({
     const next = !supportAiEnabled;
     setSupportTogglingAi(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(apiUrl('/api/admin/support/ai-toggle'), {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: next }),
-      });
-      if (isApiUnavailableResponse(res)) {
-        const ok = await setSupportAiAutoReplyInFirestore(next);
-        if (!ok) throw new Error('Failed to update AI mode.');
-        setSupportAiEnabled(next);
-      } else {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Failed to update AI mode.');
-        setSupportAiEnabled(Boolean(data.aiAutoReplyEnabled));
-        setSupportAiAutoReplyInFirestore(Boolean(data.aiAutoReplyEnabled)).catch(() => {});
-      }
+      const ok = await setSupportAiAutoReplyInFirestore(next);
+      if (!ok) throw new Error('Failed to update AI mode.');
+      setSupportAiEnabled(next);
       onNotify(
         next
           ? isEn
@@ -499,11 +476,15 @@ export function AdminPanelTab({
   const fetchOverview = async () => {
     setLoading(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/overview', { headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Acesso negado.');
-      setOverview(data);
+      const data = await loadAdminOverviewFromFirestore(userRole);
+      if (!data) {
+        throw new Error(
+          isEn
+            ? 'Could not read Firestore. Please verify sign-in and published rules in allvatronics-tech.'
+            : 'Não foi possível ler o Firestore. Confirme o login e as regras publicadas em allvatronics-tech.'
+        );
+      }
+      setOverview(data as AdminOverviewData);
       setMaintMsgPt(data.maintenance?.messagePt || '');
       setMaintMsgEn(data.maintenance?.messageEn || '');
       if (data.affiliateCategoryCommissions && typeof data.affiliateCategoryCommissions === 'object') {
@@ -583,30 +564,20 @@ export function AdminPanelTab({
     if (!isSuperAdmin) return;
     setSavingPayDelivery(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/payment-delivery-settings', {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify({
-          bankSettings: bankForm,
-          provinceDeliverySettings: provincesForm,
-        }),
+      const ok = await saveSettingsInFirestore({
+        bankSettings: bankForm,
+        provinceDeliverySettings: provincesForm,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || (isEn ? 'Failed to save settings.' : 'Erro ao guardar configurações.'));
+      if (!ok) {
+        throw new Error(isEn ? 'Failed to save settings in Firestore.' : 'Erro ao guardar configurações no Firestore.');
       }
-      if (data.bankSettings) setBankForm(data.bankSettings);
-      if (Array.isArray(data.provinceDeliverySettings)) {
-        setProvincesForm(data.provinceDeliverySettings);
-      }
-      if (onSettingsUpdated && data.bankSettings && data.provinceDeliverySettings) {
-        onSettingsUpdated(data.bankSettings, data.provinceDeliverySettings);
+      if (onSettingsUpdated) {
+        onSettingsUpdated(bankForm, provincesForm);
       }
       onNotify(
         isEn
-          ? 'Bank details and delivery fees updated in real time!'
-          : 'Coordenadas bancárias e preços de entrega atualizados em tempo real!',
+          ? 'Bank details and delivery fees updated in Firestore!'
+          : 'Coordenadas bancárias e preços de entrega atualizados no Firestore!',
         'success'
       );
     } catch (err: any) {
@@ -886,25 +857,29 @@ export function AdminPanelTab({
     if (!feedTitle.trim() || !feedCaption.trim()) return;
     setPublishingFeed(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/feeds', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          title: feedTitle.trim(),
-          category: feedCategory.trim() || (isEn ? 'Update' : 'Novidade'),
-          caption: feedCaption.trim(),
-          imageUrl: feedImage.trim(),
-          videoUrl: feedVideoUrl.trim(),
-        }),
+      const userEmail = auth?.currentUser?.email || SUPER_ADMIN_EMAIL;
+      const userName = auth?.currentUser?.displayName || userEmail.split('@')[0] || 'Admin';
+      const created = await createFeedInFirestore({
+        id: `feed-${Date.now()}`,
+        authorEmail: userEmail,
+        authorName: userName,
+        title: feedTitle.trim(),
+        category: feedCategory.trim() || (isEn ? 'Update' : 'Novidade'),
+        caption: feedCaption.trim(),
+        imageUrl: feedImage.trim(),
+        ...(feedVideoUrl.trim() ? { videoUrl: feedVideoUrl.trim() } : {}),
+        likes: [],
+        comments: [],
+        createdAt: new Date().toISOString(),
       });
-      if (!res.ok) throw new Error();
+      if (!created) throw new Error();
       setFeedTitle('');
       setFeedCaption('');
       setFeedImage('');
       setFeedVideoUrl('');
       await fetchOverview();
-      onNotify(isEn ? 'Post published to the Feed!' : 'Publicação lançada no Feed!', 'success');
+      await onCatalogRefresh();
+      onNotify(isEn ? 'Post published to shared Feed!' : 'Publicação lançada no Feed partilhado!', 'success');
     } catch {
       onNotify(isEn ? 'Failed to publish to Feed.' : 'Erro ao publicar no Feed.', 'error');
     } finally {
@@ -914,11 +889,14 @@ export function AdminPanelTab({
 
   const handleDeleteFeed = async (feedId: string) => {
     try {
-      const headers = await getAuthHeaders();
-      await fetch(`/api/admin/feeds/${encodeURIComponent(feedId)}`, { method: 'DELETE', headers });
+      const ok = await deleteFeedFromFirestore(feedId);
+      if (!ok) throw new Error();
       await fetchOverview();
+      await onCatalogRefresh();
       onNotify(isEn ? 'Feed post removed.' : 'Feed removido.', 'info');
-    } catch {}
+    } catch {
+      onNotify(isEn ? 'Failed to remove post.' : 'Erro ao remover publicação.', 'error');
+    }
   };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
@@ -926,22 +904,29 @@ export function AdminPanelTab({
     if (!groupNamePt.trim()) return;
     setCreatingGroup(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/groups', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          namePt: groupNamePt.trim(),
-          nameEn: groupNamePt.trim(),
-          category: groupCat.trim() || 'Científica',
-          descriptionPt: groupDesc.trim(),
-          descriptionEn: groupDesc.trim(),
-        }),
+      const userEmail = auth?.currentUser?.email || SUPER_ADMIN_EMAIL;
+      const slug = groupNamePt
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || `grp-${Date.now()}`;
+      const created = await createChatGroupInFirestore({
+        id: slug,
+        namePt: groupNamePt.trim(),
+        nameEn: groupNamePt.trim(),
+        category: groupCat.trim() || 'Científica',
+        descriptionPt: groupDesc.trim(),
+        descriptionEn: groupDesc.trim(),
+        createdBy: userEmail,
+        createdAt: new Date().toISOString(),
       });
-      if (!res.ok) throw new Error();
+      if (!created) throw new Error();
       setGroupNamePt('');
       setGroupDesc('');
       await fetchOverview();
+      await onCatalogRefresh();
       onNotify(isEn ? 'New scientific group created!' : 'Nova área científica criada!', 'success');
     } catch {
       onNotify(isEn ? 'Failed to create group.' : 'Erro ao criar área.', 'error');
@@ -952,13 +937,10 @@ export function AdminPanelTab({
 
   const handleDeleteGroup = async (groupId: string) => {
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}`, {
-        method: 'DELETE',
-        headers,
-      });
-      if (!res.ok) throw new Error();
+      const ok = await deleteChatGroupInFirestore(groupId);
+      if (!ok) throw new Error();
       await fetchOverview();
+      await onCatalogRefresh();
       onNotify(isEn ? 'Group removed.' : 'Área removida.', 'info');
     } catch {
       onNotify(isEn ? 'The General group cannot be removed.' : 'O grupo Geral não pode ser removido.', 'error');
@@ -967,12 +949,8 @@ export function AdminPanelTab({
 
   const handleResolveReport = async (id: string, status: 'resolved' | 'dismissed') => {
     try {
-      const headers = await getAuthHeaders();
-      await fetch(`/api/admin/reports/${encodeURIComponent(id)}/resolve`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ status }),
-      });
+      const ok = await updateReportStatusInFirestore(id, status);
+      if (!ok) throw new Error();
       await fetchOverview();
       onNotify(isEn ? 'Report status updated.' : 'Estado da denúncia atualizado.', 'success');
     } catch {}
@@ -990,7 +968,7 @@ export function AdminPanelTab({
   };
 
   const handleToggleBanUser = async (user: TrackedUser) => {
-    if (user.email === SUPER_ADMIN_EMAIL) return;
+    if (isSuperAdminEmail(user.email)) return;
     try {
       const headers = await getAuthHeaders();
       const endpoint = user.banned ? '/api/admin/users/unban' : '/api/admin/users/ban';
@@ -1014,14 +992,8 @@ export function AdminPanelTab({
     if (!roleEmail.trim()) return;
     setSavingRole(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/roles', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ email: roleEmail.trim().toLowerCase(), role: roleLevel }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error);
+      const ok = await saveAdminRoleInFirestore(roleEmail.trim().toLowerCase(), roleLevel);
+      if (!ok) throw new Error(isEn ? 'Permission denied by Firestore rules.' : 'Permissão negada pelas regras do Firestore.');
       setRoleEmail('');
       await fetchOverview();
       onNotify(isEn ? 'Admin permission updated!' : 'Permissão administrativa atualizada!', 'success');
@@ -1033,10 +1005,10 @@ export function AdminPanelTab({
   };
 
   const handleRemoveRole = async (email: string) => {
-    if (email === SUPER_ADMIN_EMAIL) return;
+    if (isSuperAdminEmail(email)) return;
     try {
-      const headers = await getAuthHeaders();
-      await fetch(`/api/admin/roles/${encodeURIComponent(email)}`, { method: 'DELETE', headers });
+      const ok = await deleteAdminRoleInFirestore(email);
+      if (!ok) throw new Error();
       await fetchOverview();
       onNotify(isEn ? 'Administrator removed.' : 'Administrador removido.', 'info');
     } catch {}
@@ -1045,18 +1017,18 @@ export function AdminPanelTab({
   const handleToggleMaintenance = async (enabled: boolean) => {
     setSavingMaint(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/maintenance', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
+      const ok = await saveSettingsInFirestore({
+        maintenance: {
           enabled,
           messagePt: maintMsgPt.trim(),
           messageEn: maintMsgEn.trim(),
-        }),
+          updatedBy: auth?.currentUser?.email || SUPER_ADMIN_EMAIL,
+          updatedAt: new Date().toISOString(),
+        },
       });
-      if (!res.ok) throw new Error();
+      if (!ok) throw new Error();
       await fetchOverview();
+      await onCatalogRefresh();
       onNotify(
         enabled
           ? isEn
@@ -1378,7 +1350,7 @@ export function AdminPanelTab({
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-right">
-                            {u.email !== SUPER_ADMIN_EMAIL && (
+                            {!isSuperAdminEmail(u.email) && (
                               <button
                                 type="button"
                                 onClick={() => handleToggleBanUser(u)}
@@ -1681,7 +1653,7 @@ export function AdminPanelTab({
                       <span>Apagar Msg</span>
                     </button>
                   )}
-                  {rep.reportedEmail !== SUPER_ADMIN_EMAIL && rep.reportedUserId !== 'guest' && (
+                  {!isSuperAdminEmail(rep.reportedEmail) && rep.reportedUserId !== 'guest' && (
                     <button
                       type="button"
                       onClick={() =>
@@ -2596,7 +2568,7 @@ export function AdminPanelTab({
                           : 'Admin'}
                     </div>
                   </div>
-                  {adm.email !== SUPER_ADMIN_EMAIL && (
+                  {!isSuperAdminEmail(adm.email) && (
                     <button
                       type="button"
                       onClick={() => handleRemoveRole(adm.email)}

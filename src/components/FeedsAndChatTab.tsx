@@ -27,10 +27,12 @@ import {
 import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
 import {
   apiUrl,
+  deleteFeedFromFirestore,
   isApiUnavailableResponse,
   loadChatMessagesFromFirestore,
   sendChatMessageToFirestore,
   submitReportToFirestore,
+  updateFeedInteractionsInFirestore,
 } from '../lib/firestoreStore';
 
 interface ReportDraft {
@@ -183,28 +185,16 @@ export function FeedsAndChatTab({
     [onlineMembers, activeGroup]
   );
 
-  // Fetch messages when activeGroup changes while inside chat view
+  // Fetch messages directly from shared Firestore when activeGroup changes
   useEffect(() => {
     if (subTab !== 'chat' || !activeGroup?.id) return;
     let active = true;
     setLoadingMsgs(true);
-    fetch(apiUrl(`/api/community/messages/${encodeURIComponent(activeGroup.id)}`))
-      .then(async (res) => {
-        if (isApiUnavailableResponse(res)) {
-          const fbMsgs = await loadChatMessagesFromFirestore(activeGroup.id);
-          if (active) onMessagesLoaded(activeGroup.id, fbMsgs);
-          return;
-        }
-        const data = res.ok ? await res.json() : null;
-        if (!active || !data) return;
-        if (Array.isArray(data.messages)) {
-          onMessagesLoaded(activeGroup.id, data.messages);
-        }
-      })
-      .catch(async () => {
-        const fbMsgs = await loadChatMessagesFromFirestore(activeGroup.id);
+    loadChatMessagesFromFirestore(activeGroup.id)
+      .then((fbMsgs) => {
         if (active) onMessagesLoaded(activeGroup.id, fbMsgs);
       })
+      .catch(() => {})
       .finally(() => {
         if (active) setLoadingMsgs(false);
       });
@@ -221,14 +211,17 @@ export function FeedsAndChatTab({
   }, [activeMessages.length, subTab]);
 
   const handleLikeFeed = async (feedId: string) => {
+    const target = feeds.find((f) => f.id === feedId);
+    if (!target) return;
+    const prevLikes = Array.isArray(target.likes) ? target.likes : [];
+    const hasLiked = prevLikes.includes(me.userId);
+    const nextLikes = hasLiked
+      ? prevLikes.filter((id) => id !== me.userId)
+      : [...prevLikes, me.userId];
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/community/feeds/${encodeURIComponent(feedId)}/like`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ userId: me.userId }),
-      });
-      if (!res.ok) throw new Error();
+      const ok = await updateFeedInteractionsInFirestore(feedId, { likes: nextLikes });
+      if (!ok) throw new Error();
+      onNotify(hasLiked ? (isEn ? 'Like removed.' : 'Like removido.') : (isEn ? 'Liked!' : 'Gostou!'), 'info');
     } catch {
       onNotify(isEn ? 'Could not update like.' : 'Erro ao atualizar like.', 'error');
     }
@@ -238,31 +231,25 @@ export function FeedsAndChatTab({
     e.preventDefault();
     const text = (commentInputs[feedId] || '').trim();
     if (!text || commentSendingId) return;
+    const target = feeds.find((f) => f.id === feedId);
+    if (!target) return;
     setCommentSendingId(feedId);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/community/feeds/${encodeURIComponent(feedId)}/comment`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId: me.userId,
-          authorName: displayName || me.displayName,
-          photoDataUrl: photoDataUrl || me.photoDataUrl,
-          text,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Erro ao comentar.');
+      const newComment = {
+        id: `cmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        userId: me.userId,
+        email: me.email,
+        authorName: displayName || me.displayName,
+        photoDataUrl: photoDataUrl || me.photoDataUrl || '',
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      const nextComments = [...(Array.isArray(target.comments) ? target.comments : []), newComment];
+      const ok = await updateFeedInteractionsInFirestore(feedId, { comments: nextComments });
+      if (!ok) throw new Error(isEn ? 'Failed to post comment.' : 'Falha ao publicar comentário.');
       setCommentInputs((prev) => ({ ...prev, [feedId]: '' }));
       setExpandedComments((prev) => ({ ...prev, [feedId]: true }));
-      if (data.flagged) {
-        onNotify(
-          isEn
-            ? 'Inappropriate words were masked with *** and reported to Admins.'
-            : 'Palavras impróprias foram substituídas por *** e a moderação foi alertada.',
-          'info'
-        );
-      }
+      onNotify(isEn ? 'Comment posted!' : 'Comentário publicado!', 'success');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to post comment.' : 'Falha ao publicar comentário.'), 'error');
     } finally {
@@ -273,12 +260,8 @@ export function FeedsAndChatTab({
   const handleDeleteFeed = async (feedId: string) => {
     if (!isAdmin) return;
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/admin/feeds/${encodeURIComponent(feedId)}`, {
-        method: 'DELETE',
-        headers,
-      });
-      if (!res.ok) throw new Error();
+      const ok = await deleteFeedFromFirestore(feedId);
+      if (!ok) throw new Error();
       onNotify(isEn ? 'Post deleted.' : 'Publicação removida.', 'info');
     } catch {
       onNotify(isEn ? 'Could not delete post.' : 'Falha ao remover publicação.', 'error');
@@ -379,52 +362,29 @@ export function FeedsAndChatTab({
         uploadedImageUrl = uploadData.imageUrl;
       }
 
-      const res = await fetch(apiUrl('/api/community/messages'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          groupId: activeGroup.id,
-          userId: me.userId,
-          authorName: displayName || me.displayName,
-          photoDataUrl: photoDataUrl || me.photoDataUrl,
-          text,
-          imageUrl: uploadedImageUrl,
-          caption: uploadedImageUrl ? caption : undefined,
-        }),
-      });
-      if (isApiUnavailableResponse(res)) {
-        const fallbackMsg: ChatMessage = {
-          id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          groupId: activeGroup.id,
-          userId: me.userId,
-          email: me.email,
-          authorName: displayName || me.displayName,
-          photoDataUrl: photoDataUrl || me.photoDataUrl,
-          text,
-          createdAt: new Date().toISOString(),
-        };
-        const ok = await sendChatMessageToFirestore(activeGroup.id, fallbackMsg);
-        if (!ok) throw new Error(isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.');
-        onMessagesLoaded(activeGroup.id, [...activeMessages, fallbackMsg]);
-        setChatInput('');
-        clearPendingChatImage();
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Erro ao enviar mensagem.');
-      if (data.message) {
-        sendChatMessageToFirestore(activeGroup.id, data.message).catch(() => {});
-      }
-      setChatInput('');
-      clearPendingChatImage();
-      if (data.flagged) {
-        onNotify(
+      const newMsg: ChatMessage = {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        groupId: activeGroup.id,
+        userId: me.userId,
+        email: me.email,
+        authorName: displayName || me.displayName,
+        photoDataUrl: photoDataUrl || me.photoDataUrl || '',
+        text,
+        ...(uploadedImageUrl ? { imageUrl: uploadedImageUrl } : {}),
+        ...(uploadedImageUrl && caption ? { caption } : {}),
+        createdAt: new Date().toISOString(),
+      };
+      const ok = await sendChatMessageToFirestore(activeGroup.id, newMsg);
+      if (!ok) {
+        throw new Error(
           isEn
-            ? 'Profanity detected: words replaced with *** and Admins notified.'
-            : 'Proteção anti-obsceno: termos substituídos por *** e alerta enviado ao Admin.',
-          'info'
+            ? 'Could not save message to Firestore. Please sign in and check rules.'
+            : 'Não foi possível guardar a mensagem no Firestore. Confirme o login e as regras.'
         );
       }
+      onMessagesLoaded(activeGroup.id, [...activeMessages, newMsg]);
+      setChatInput('');
+      clearPendingChatImage();
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.'), 'error');
     } finally {

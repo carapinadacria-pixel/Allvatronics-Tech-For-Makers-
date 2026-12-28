@@ -589,5 +589,14 @@ export const DEFAULT_PROVINCE_DELIVERY_SETTINGS: ProvinceDeliverySetting[] = [
 ];
 
 export const SUPER_ADMIN_EMAIL = 'weyaalberto27@gmail.com';
+export const SUPER_ADMIN_EMAILS = [
+  'weyaalberto27@gmail.com',
+  'carapinadacria@gmail.com',
+] as const;
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  const norm = String(email || '').trim().toLowerCase();
+  return Boolean(norm && (SUPER_ADMIN_EMAILS as readonly string[]).includes(norm));
+}
 
 

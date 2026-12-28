@@ -285,6 +285,53 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "text"]
+    },
+    "AffiliateSale": {
+      "title": "AffiliateSale",
+      "description": "Affiliate sale report submitted by an affiliate member",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "affiliateUserId": { "type": "string", "maxLength": 128 },
+        "affiliateCode": { "type": "string", "maxLength": 64 },
+        "totalSaleKz": { "type": "number" },
+        "totalCommissionKz": { "type": "number" }
+      },
+      "required": ["id"]
+    },
+    "PaidCourse": {
+      "title": "PaidCourse",
+      "description": "Paid course managed by trainers and admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "priceKz": { "type": "number" }
+      },
+      "required": ["id", "title"]
+    },
+    "CourseEnrollment": {
+      "title": "CourseEnrollment",
+      "description": "Student enrollment request and approval status for a paid course",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] }
+      },
+      "required": ["id", "userId", "courseId", "status"]
+    },
+    "TrainerAppointment": {
+      "title": "TrainerAppointment",
+      "description": "Scheduled mentorship session between student and trainer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUserId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["requested", "confirmed", "declined"] }
+      },
+      "required": ["id", "studentUserId", "status"]
     }
   },
   "firestore": {
@@ -347,6 +394,30 @@
     "/admins/{adminEmail}": {
       "schema": "AdminEntry",
       "description": "Admin RBAC registry keyed by verified email"
+    },
+    "/store_partnerships/{recordId}": {
+      "schema": "StoreOrder",
+      "description": "Partnership applications reviewed by admins"
+    },
+    "/store_affiliates/{recordId}": {
+      "schema": "StoreOrder",
+      "description": "Affiliate program applications reviewed by admins"
+    },
+    "/affiliate_sales/{saleId}": {
+      "schema": "AffiliateSale",
+      "description": "Affiliate sales reports"
+    },
+    "/paid_courses/{courseId}": {
+      "schema": "PaidCourse",
+      "description": "Paid courses catalog"
+    },
+    "/course_enrollments/{enrollmentId}": {
+      "schema": "CourseEnrollment",
+      "description": "Student paid course enrollments"
+    },
+    "/trainer_appointments/{appointmentId}": {
+      "schema": "TrainerAppointment",
+      "description": "Trainer and student scheduled sessions"
     }
   }
 }

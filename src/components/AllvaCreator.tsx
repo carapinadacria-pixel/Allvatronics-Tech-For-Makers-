@@ -40,7 +40,6 @@ import { Canvas } from "@react-three/fiber";
 import {
   OrbitControls,
   Grid,
-  Text,
   Edges,
   TransformControls,
   Line,
@@ -48,6 +47,7 @@ import {
   Lightformer,
   ContactShadows,
 } from "@react-three/drei";
+import { Text } from "./CanvasText3D";
 import { db, auth, isRemixed, isGoogleCloudReady, signInWithGoogle, handleFirestoreError, OperationType } from "../firebase";
 import { useEditor } from "../store";
 import { AIAssistantChat } from "./AIAssistantChat";

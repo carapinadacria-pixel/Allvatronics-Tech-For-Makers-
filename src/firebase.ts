@@ -15,6 +15,7 @@ import {
   MultiFactorResolver,
 } from 'firebase/auth';
 import { getFirestore, initializeFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 // Default web config provided for project allvatronics-tech (overridable via VITE_FIREBASE_* env vars)
 const DEFAULT_ALLVATRONICS_CONFIG = {
   apiKey: "AIzaSyASMP3ajlixtN593uOOpgo00FvHD2X7LvU",
@@ -38,6 +39,7 @@ const resolvedFirebaseConfig: any = {
     : {}),
   ...(env.VITE_FIREBASE_APP_ID ? { appId: env.VITE_FIREBASE_APP_ID } : {}),
   ...(env.VITE_FIREBASE_DATABASE_ID ? { firestoreDatabaseId: env.VITE_FIREBASE_DATABASE_ID } : {}),
+  ...(env.VITE_FIREBASE_MEASUREMENT_ID ? { measurementId: env.VITE_FIREBASE_MEASUREMENT_ID } : {}),
 };
 
 const configAny = resolvedFirebaseConfig;
@@ -45,6 +47,7 @@ export const activeFirebaseConfig = {
   apiKey: String(configAny.apiKey || '').trim(),
   projectId: String(configAny.projectId || '').trim(),
   firestoreDatabaseId: String(configAny.firestoreDatabaseId || '(default)').trim(),
+  measurementId: String(configAny.measurementId || '').trim(),
 };
 export const isRemixed = configAny?.apiKey?.includes('remixed') || !configAny?.apiKey;
 
@@ -77,6 +80,33 @@ if (!isRemixed) {
     console.warn("Firebase Init Error", e);
   }
 }
+
+let analyticsInstance: Analytics | null = null;
+let analyticsInitPromise: Promise<Analytics | null> | null = null;
+
+/**
+ * Safely initializes Firebase Analytics only when supported in the browser
+ * and when a measurementId is provided via VITE_FIREBASE_MEASUREMENT_ID.
+ */
+export const initAnalytics = async (): Promise<Analytics | null> => {
+  if (typeof window === 'undefined' || isRemixed || !app || !activeFirebaseConfig.measurementId) {
+    return null;
+  }
+  if (analyticsInstance) return analyticsInstance;
+  if (!analyticsInitPromise) {
+    analyticsInitPromise = (async () => {
+      try {
+        const supported = await isSupported();
+        if (!supported) return null;
+        analyticsInstance = getAnalytics(app);
+        return analyticsInstance;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return analyticsInitPromise;
+};
 
 // Validate Firestore configuration & reachability on boot without stalling the UI on Watch streams
 async function testConnection() {

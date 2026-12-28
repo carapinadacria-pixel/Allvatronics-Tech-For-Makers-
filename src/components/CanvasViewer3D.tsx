@@ -6,10 +6,10 @@ import {
   OrbitControls, RoundedBox,
 
   ContactShadows,
-  Text,
   Grid,
   Html,
  } from "@react-three/drei";
+import { Text } from "./CanvasText3D";
 import { EffectComposer, Bloom, N8AO } from "@react-three/postprocessing";
 import { useEditor } from "../store";
 import { Point } from "../types";

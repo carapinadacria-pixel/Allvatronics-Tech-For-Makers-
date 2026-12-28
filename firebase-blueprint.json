@@ -175,6 +175,116 @@
         }
       },
       "required": ["uid", "date", "count", "dailyLimit", "updatedAt"]
+    },
+    "AllvaMeta": {
+      "title": "AllvaMeta",
+      "description": "Global store catalog overrides, custom products, payment/delivery settings, and support AI toggle",
+      "type": "object",
+      "properties": {
+        "supportAiAutoReplyEnabled": { "type": "boolean" },
+        "customProducts": { "type": "array" },
+        "productOverrides": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "StoreProfile": {
+      "title": "StoreProfile",
+      "description": "Store profile preferences and saved product IDs scoped per user UID",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "phoneNumber": { "type": "string", "maxLength": 32 },
+        "phoneVisible": { "type": "boolean" },
+        "savedIds": { "type": "array" }
+      },
+      "required": ["userId"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "User-to-admin live support conversation with optional AI quick-replies",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "messages": { "type": "array" },
+        "unreadForAdmin": { "type": "integer" },
+        "unreadForUser": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "status", "messages"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Community moderation report created by signed-in users and reviewed by admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportedName": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] }
+      },
+      "required": ["id", "reporterUserId", "reason", "status"]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "RBAC admin role assignment keyed by lowercase email",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["super_admin", "admin", "formador"] }
+      },
+      "required": ["role"]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Customer order submitted from store checkout",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "totalKz": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id"]
+    },
+    "CommunityFeed": {
+      "title": "CommunityFeed",
+      "description": "Community feed post readable publicly and moderated by admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "caption": { "type": "string", "maxLength": 2000 },
+        "likes": { "type": "array" },
+        "comments": { "type": "array" }
+      }
+    },
+    "ChatGroup": {
+      "title": "ChatGroup",
+      "description": "Community technical chat channel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "namePt": { "type": "string", "maxLength": 120 },
+        "nameEn": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time community chat message inside a group",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "text"]
     }
   },
   "firestore": {
@@ -201,6 +311,42 @@
     "/user_quotas/{userId}": {
       "schema": "UserQuota",
       "description": "Daily AI usage counter scoped to authenticated user UID"
+    },
+    "/allva_meta/{docId}": {
+      "schema": "AllvaMeta",
+      "description": "Global store catalog and platform settings shared between Vercel and AI Studio"
+    },
+    "/store_profiles/{profileId}": {
+      "schema": "StoreProfile",
+      "description": "User store profile and saved product IDs"
+    },
+    "/store_orders/{orderId}": {
+      "schema": "StoreOrder",
+      "description": "Customer store orders"
+    },
+    "/community_feeds/{feedId}": {
+      "schema": "CommunityFeed",
+      "description": "Community feed posts"
+    },
+    "/chat_groups/{groupId}": {
+      "schema": "ChatGroup",
+      "description": "Community chat groups"
+    },
+    "/chat_groups/{groupId}/messages/{msgId}": {
+      "schema": "ChatMessage",
+      "description": "Messages inside a community chat group"
+    },
+    "/moderation_reports/{reportId}": {
+      "schema": "ModerationReport",
+      "description": "User moderation reports"
+    },
+    "/support_threads/{threadId}": {
+      "schema": "SupportThread",
+      "description": "Support conversations between users and administrators"
+    },
+    "/admins/{adminEmail}": {
+      "schema": "AdminEntry",
+      "description": "Admin RBAC registry keyed by verified email"
     }
   }
 }

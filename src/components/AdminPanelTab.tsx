@@ -58,6 +58,16 @@ import {
   TrainerAppointmentRecord,
 } from '../lib/communityTypes';
 import { getAuthHeaders } from '../lib/authClient';
+import {
+  apiUrl,
+  FirestoreSeedResult,
+  initializeFirestoreCollections,
+  isApiUnavailableResponse,
+  loadAllSupportThreadsForAdmin,
+  replySupportThreadAsAdmin,
+  setSupportAiAutoReplyInFirestore,
+  updateSupportThreadStatusInFirestore,
+} from '../lib/firestoreStore';
 import { generateAffiliateSalePdf, generateInvoicePdf } from '../lib/invoicePdf';
 
 interface AdminOverviewData {
@@ -184,11 +194,59 @@ export function AdminPanelTab({
   const [supportTogglingAi, setSupportTogglingAi] = useState(false);
   const supportEndRef = useRef<HTMLDivElement>(null);
 
+  // Explicit Firestore base-collections initialization (Super Admin only)
+  const [seedingFirestore, setSeedingFirestore] = useState(false);
+  const [seedReport, setSeedReport] = useState<{
+    projectId: string;
+    databaseId: string;
+    results: FirestoreSeedResult[];
+  } | null>(null);
+
+  const handleSeedFirestoreCollections = async () => {
+    if (seedingFirestore) return;
+    setSeedingFirestore(true);
+    try {
+      const report = await initializeFirestoreCollections();
+      setSeedReport(report);
+      const created = report.results.filter((r) => r.status === 'created').length;
+      const errors = report.results.filter((r) => r.status === 'error').length;
+      if (errors > 0 && created === 0) {
+        onNotify(
+          'Erro ao criar coleções. Confirme que publicou o firestore.rules e iniciou sessão como admin.',
+          'error'
+        );
+      } else if (errors > 0) {
+        onNotify(`${created} coleção(ões) criada(s), ${errors} com erro.`, 'info');
+      } else if (created > 0) {
+        onNotify(`${created} documento(s) base criado(s) no Firestore!`, 'success');
+        await fetchSupportThreads(true);
+        await onCatalogRefresh();
+      } else {
+        onNotify('Todas as coleções base já existem no Firestore.', 'info');
+      }
+    } catch {
+      onNotify('Falha ao comunicar com o Firestore.', 'error');
+    } finally {
+      setSeedingFirestore(false);
+    }
+  };
+
   const fetchSupportThreads = async (silent = false) => {
     if (!silent) setSupportLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/support/threads', { headers });
+      const res = await fetch(apiUrl('/api/admin/support/threads'), { headers });
+      if (isApiUnavailableResponse(res)) {
+        const fb = await loadAllSupportThreadsForAdmin();
+        if (fb) {
+          setSupportThreads(fb.threads);
+          setSupportAiEnabled(fb.aiAutoReplyEnabled);
+          setSelectedSupportId((prev) =>
+            prev && fb.threads.some((t) => t.id === prev) ? prev : fb.threads[0]?.id || null
+          );
+        }
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         const list: SupportThread[] = Array.isArray(data.threads) ? data.threads : [];
@@ -199,7 +257,14 @@ export function AdminPanelTab({
         );
       }
     } catch {
-      // Ignore transient network error
+      const fb = await loadAllSupportThreadsForAdmin();
+      if (fb) {
+        setSupportThreads(fb.threads);
+        setSupportAiEnabled(fb.aiAutoReplyEnabled);
+        setSelectedSupportId((prev) =>
+          prev && fb.threads.some((t) => t.id === prev) ? prev : fb.threads[0]?.id || null
+        );
+      }
     } finally {
       if (!silent) setSupportLoading(false);
     }
@@ -245,14 +310,21 @@ export function AdminPanelTab({
     setSupportTogglingAi(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/support/ai-toggle', {
+      const res = await fetch(apiUrl('/api/admin/support/ai-toggle'), {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: next }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Failed to update AI mode.');
-      setSupportAiEnabled(Boolean(data.aiAutoReplyEnabled));
+      if (isApiUnavailableResponse(res)) {
+        const ok = await setSupportAiAutoReplyInFirestore(next);
+        if (!ok) throw new Error('Failed to update AI mode.');
+        setSupportAiEnabled(next);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to update AI mode.');
+        setSupportAiEnabled(Boolean(data.aiAutoReplyEnabled));
+        setSupportAiAutoReplyInFirestore(Boolean(data.aiAutoReplyEnabled)).catch(() => {});
+      }
       onNotify(
         next
           ? isEn
@@ -278,13 +350,24 @@ export function AdminPanelTab({
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(
-        `/api/admin/support/threads/${encodeURIComponent(activeSupportThread.id)}/reply`,
+        apiUrl(`/api/admin/support/threads/${encodeURIComponent(activeSupportThread.id)}/reply`),
         {
           method: 'POST',
           headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ text }),
         }
       );
+      if (isApiUnavailableResponse(res)) {
+        const updated = await replySupportThreadAsAdmin(activeSupportThread.id, text);
+        if (!updated) throw new Error('Failed to send reply.');
+        setSupportThreads((prev) =>
+          prev
+            .map((t) => (t.id === updated.id ? updated : t))
+            .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+        );
+        setSupportReplyText('');
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to send reply.');
       if (data.thread) {
@@ -295,6 +378,7 @@ export function AdminPanelTab({
         );
       }
       setSupportReplyText('');
+      replySupportThreadAsAdmin(activeSupportThread.id, text).catch(() => {});
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to send reply.' : 'Erro ao enviar resposta.'), 'error');
     } finally {
@@ -306,17 +390,24 @@ export function AdminPanelTab({
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(
-        `/api/admin/support/threads/${encodeURIComponent(threadId)}/status`,
+        apiUrl(`/api/admin/support/threads/${encodeURIComponent(threadId)}/status`),
         {
           method: 'POST',
           headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ status }),
         }
       );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Failed to update status.');
-      if (data.thread) {
-        setSupportThreads((prev) => prev.map((t) => (t.id === data.thread.id ? data.thread : t)));
+      if (isApiUnavailableResponse(res)) {
+        const updated = await updateSupportThreadStatusInFirestore(threadId, status);
+        if (!updated) throw new Error('Failed to update status.');
+        setSupportThreads((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to update status.');
+        if (data.thread) {
+          setSupportThreads((prev) => prev.map((t) => (t.id === data.thread.id ? data.thread : t)));
+        }
+        updateSupportThreadStatusInFirestore(threadId, status).catch(() => {});
       }
       onNotify(
         status === 'resolved'
@@ -2518,6 +2609,88 @@ export function AdminPanelTab({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Explicit Firestore Base Collections Initializer */}
+          <div className="lg:col-span-2 p-6 rounded-2xl bg-[#14141c] border border-[#262632] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Database className="w-4 h-4 text-emerald-400" />
+                  <span>Inicializar Coleções no Firestore</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  No Firestore, coleções vazias só aparecem depois de receberem o primeiro documento.
+                  Este botão cria apenas os registos base em falta (nunca substitui dados existentes) na base{' '}
+                  <span className="font-mono text-slate-200">
+                    ai-studio-allvatronicspro-3a73bc5c-af66-474a-9928-abc951fab138
+                  </span>
+                  .
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={seedingFirestore}
+                onClick={handleSeedFirestoreCollections}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer shrink-0"
+              >
+                {seedingFirestore ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Database className="w-3.5 h-3.5" />
+                )}
+                <span>{seedingFirestore ? 'A criar...' : 'Inicializar coleções vazias'}</span>
+              </button>
+            </div>
+
+            {seedReport && (
+              <div className="space-y-2 pt-1">
+                <div className="text-[11px] text-slate-400">
+                  Projeto: <span className="font-mono text-slate-200">{seedReport.projectId}</span> ·
+                  Base: <span className="font-mono text-slate-200">{seedReport.databaseId}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {seedReport.results.map((item) => (
+                    <div
+                      key={`${item.collection}/${item.docId}`}
+                      className="p-2.5 rounded-xl bg-[#0e0e14] border border-[#22222e] text-[11px] space-y-0.5"
+                    >
+                      <div className="font-mono text-slate-200 truncate">{item.collection}</div>
+                      <div className="text-slate-500 truncate">{item.docId}</div>
+                      <div
+                        className={`font-semibold break-words ${
+                          item.status === 'created'
+                            ? 'text-emerald-400'
+                            : item.status === 'exists'
+                              ? 'text-sky-300'
+                              : 'text-rose-400'
+                        }`}
+                      >
+                        {item.status === 'created'
+                          ? `Criada${item.via === 'rest' ? ' (REST)' : ''}`
+                          : item.status === 'exists'
+                            ? `Já existe${item.via === 'rest' ? ' (REST)' : ''}`
+                            : `Erro: ${item.error || 'permissão negada'}`}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Coleções transacionais (<span className="font-mono text-slate-400">users</span>,{' '}
+              <span className="font-mono text-slate-400">projects</span>,{' '}
+              <span className="font-mono text-slate-400">allvacreator_projects</span>,{' '}
+              <span className="font-mono text-slate-400">user_chats</span>,{' '}
+              <span className="font-mono text-slate-400">allvacreator_chats</span>,{' '}
+              <span className="font-mono text-slate-400">user_quotas</span>,{' '}
+              <span className="font-mono text-slate-400">store_orders</span>,{' '}
+              <span className="font-mono text-slate-400">store_partnerships</span>,{' '}
+              <span className="font-mono text-slate-400">store_affiliates</span>,{' '}
+              <span className="font-mono text-slate-400">moderation_reports</span>) são criadas
+              automaticamente com dados reais assim que os utilizadores guardam projetos, fazem login ou submetem encomendas.
+            </p>
           </div>
         </div>
       )}

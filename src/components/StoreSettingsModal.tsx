@@ -26,6 +26,12 @@ import QRCode from 'qrcode';
 import { updatePassword } from 'firebase/auth';
 import { auth } from '../firebase';
 import { getAuthHeaders } from '../lib/authClient';
+import {
+  apiUrl,
+  isApiUnavailableResponse,
+  loadMySupportThreadFromFirestore,
+  sendSupportMessageToFirestore,
+} from '../lib/firestoreStore';
 import { SupportThread } from '../lib/communityTypes';
 import { STORE_PRODUCTS, StoreProduct, formatKZ } from '../data/storeCatalog';
 import { AppLanguage } from '../store';
@@ -114,14 +120,26 @@ export function StoreSettingsModal({
     if (!silent) setSupportLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/support/my-thread', { headers });
+      const res = await fetch(apiUrl('/api/support/my-thread'), { headers });
+      if (isApiUnavailableResponse(res)) {
+        const fb = await loadMySupportThreadFromFirestore();
+        if (fb) {
+          setSupportThread(fb.thread);
+          setSupportAiEnabled(fb.aiAutoReplyEnabled);
+        }
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setSupportThread(data.thread || null);
         setSupportAiEnabled(data.aiAutoReplyEnabled !== false);
       }
     } catch {
-      // Ignore transient network errors
+      const fb = await loadMySupportThreadFromFirestore();
+      if (fb) {
+        setSupportThread(fb.thread);
+        setSupportAiEnabled(fb.aiAutoReplyEnabled);
+      }
     } finally {
       if (!silent) setSupportLoading(false);
     }
@@ -167,11 +185,21 @@ export function StoreSettingsModal({
     setSupportSending(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/support/my-thread/messages', {
+      const res = await fetch(apiUrl('/api/support/my-thread/messages'), {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
       });
+      if (isApiUnavailableResponse(res)) {
+        const fb = await sendSupportMessageToFirestore(text);
+        if (!fb) {
+          throw new Error(isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.');
+        }
+        setSupportThread(fb.thread);
+        setSupportAiEnabled(fb.aiAutoReplyEnabled);
+        setSupportInput('');
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || (isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.'));
@@ -181,7 +209,16 @@ export function StoreSettingsModal({
         setSupportAiEnabled(data.aiAutoReplyEnabled);
       }
       setSupportInput('');
+      // Keep Firestore mirrored so Vercel stays in sync
+      sendSupportMessageToFirestore(text).catch(() => {});
     } catch (err: any) {
+      const fb = await sendSupportMessageToFirestore(text);
+      if (fb) {
+        setSupportThread(fb.thread);
+        setSupportAiEnabled(fb.aiAutoReplyEnabled);
+        setSupportInput('');
+        return;
+      }
       onNotify(
         err?.message || (isEn ? 'Could not send message.' : 'Não foi possível enviar a mensagem.'),
         'error'

@@ -237,5 +237,109 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // Verified Admin RBAC helper for AllvaTronics shared collections (Vercel + AI Studio)
+    function isStoreAdmin() {
+      return isSignedIn() && (
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'weyaalberto27@gmail.com'
+        ) ||
+        (
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+        )
+      );
+    }
+
+    // Admin role registry (read by self/admin, write by admin only)
+    match /admins/{adminEmail} {
+      allow get: if isSignedIn() && (isStoreAdmin() || (request.auth.token.email_verified == true && request.auth.token.email == adminEmail));
+      allow list: if isStoreAdmin();
+      allow create, update, delete: if isStoreAdmin();
+    }
+
+    // Public store catalog & global platform settings (read public, write admin only)
+    match /allva_meta/{docId} {
+      allow get: if docId in ['catalog', 'settings'];
+      allow list: if false;
+      allow create, update, delete: if isStoreAdmin();
+    }
+
+    // Store profile & saved items (owner & admin only — strict PII protection)
+    match /store_profiles/{profileId} {
+      allow get: if isValidId(profileId) && isSignedIn() && (request.auth.uid == profileId || isStoreAdmin());
+      allow list: if isStoreAdmin();
+      allow create, update: if isValidId(profileId)
+        && isSignedIn()
+        && (request.auth.uid == profileId || isStoreAdmin())
+        && incoming().userId == request.auth.uid;
+      allow delete: if isStoreAdmin();
+    }
+
+    // Store orders (create by authenticated user/guest checkout, read/manage by owner or admin)
+    match /store_orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().ownerId == request.auth.uid || isStoreAdmin());
+      allow list: if isStoreAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(orderId) && incoming().keys().size() <= 40;
+      allow update, delete: if isStoreAdmin();
+    }
+
+    // Partnerships & affiliate sign-ups (create allowed, read/manage by admin only)
+    match /store_partnerships/{recordId} {
+      allow create: if isValidId(recordId) && incoming().keys().size() <= 30;
+      allow read, update, delete: if isStoreAdmin();
+    }
+
+    match /store_affiliates/{recordId} {
+      allow create: if isValidId(recordId) && incoming().keys().size() <= 30;
+      allow read, update, delete: if isStoreAdmin();
+    }
+
+    // Community feed posts (public read, admin create/delete, signed-in interactions)
+    match /community_feeds/{feedId} {
+      allow get, list: if true;
+      allow create, delete: if isStoreAdmin();
+      allow update: if isStoreAdmin() || (
+        isSignedIn() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'comments'])
+      );
+    }
+
+    // Community chat groups & messages (readable by signed-in users, scoped writes)
+    match /chat_groups/{groupId} {
+      allow get, list: if true;
+      allow create, update, delete: if isStoreAdmin();
+
+      match /messages/{msgId} {
+        allow get, list: if isSignedIn();
+        allow create: if isValidId(msgId) && isSignedIn() && incoming().userId == request.auth.uid;
+        allow update, delete: if isStoreAdmin();
+      }
+    }
+
+    // Moderation reports (signed-in users create, admins review)
+    match /moderation_reports/{reportId} {
+      allow create: if isValidId(reportId) && isSignedIn() && incoming().reporterUserId == request.auth.uid;
+      allow read, update, delete: if isStoreAdmin();
+    }
+
+    // Support chat threads (strict isolation: owner reads/writes own thread; admins manage all)
+    match /support_threads/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn() && (request.auth.uid == threadId || isStoreAdmin());
+      allow list: if isStoreAdmin();
+      allow create: if isValidId(threadId)
+        && isSignedIn()
+        && request.auth.uid == threadId
+        && incoming().userId == request.auth.uid;
+      allow update: if isValidId(threadId)
+        && isSignedIn()
+        && (
+          isStoreAdmin() ||
+          (request.auth.uid == threadId && incoming().userId == existing().userId)
+        );
+      allow delete: if isStoreAdmin();
+    }
   }
 }

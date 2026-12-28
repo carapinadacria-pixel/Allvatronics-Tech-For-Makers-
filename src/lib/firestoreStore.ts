@@ -1,0 +1,1071 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  arrayUnion,
+  arrayRemove,
+} from 'firebase/firestore';
+import { activeFirebaseConfig, auth, db, isRemixed } from '../firebase';
+import {
+  AdminRole,
+  ChatGroup,
+  ChatMessage,
+  CommunityFeedPost,
+  DEFAULT_BANK_SETTINGS,
+  DEFAULT_CATEGORY_COMMISSIONS,
+  DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+  MaintenanceState,
+  ModerationReport,
+  PaymentBankSettings,
+  ProvinceDeliverySetting,
+  SUPER_ADMIN_EMAIL,
+  SupportMessage,
+  SupportThread,
+} from './communityTypes';
+
+export function isFirestoreAvailable(): boolean {
+  return Boolean(!isRemixed && db);
+}
+
+/**
+ * Helper to detect when a fetch('/api/...') response is actually unavailable
+ * (e.g., on Vercel static hosting where /api/* returns 404 or index.html).
+ */
+export function isApiUnavailableResponse(res: Response | null): boolean {
+  if (!res) return true;
+  if (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503) {
+    return true;
+  }
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html')) return true;
+  return false;
+}
+
+export function getApiBaseUrl(): string {
+  const env = (import.meta as any).env || {};
+  const raw = String(env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  return raw;
+}
+
+export function apiUrl(path: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  const base = getApiBaseUrl();
+  return base ? `${base}${clean}` : clean;
+}
+
+function normalizeText(s: string): string {
+  return (s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function generateSupportAutoReplyClient(rawText: string): string {
+  const text = normalizeText(rawText || '');
+  const isEnglish =
+    /\b(hello|hi|help|issue|problem|error|bug|login|password|payment|invoice|order|course|store|account|report|thanks|thank you|cant|cannot|not working|reset)\b/.test(
+      text
+    ) &&
+    !/\b(ola|bom dia|boa tarde|boa noite|erro|problema|ajuda|conta|senha|palavra|passe|curso|loja|pagamento|fatura|pedido|encomenda|denuncia|obrigado|nao)\b/.test(
+      text
+    );
+
+  if (/(senha|palavra|passe|login|entrar|password|reset|signin|sign in|2fa|codigo|autentica)/.test(text)) {
+    return isEnglish
+      ? "Quick AI Support: For sign-in or password issues, click 'Forgot password' on the login screen to receive a Firebase reset email. If you use Google sign-in, choose the same email account. An administrator has also received your ticket and can step in if needed."
+      : "Suporte Rápido IA: Para problemas de acesso ou palavra-passe, use a opção 'Esqueci a palavra-passe' no ecrã de login para receber o link de recuperação por e-mail. Se entrou com Google, utilize o mesmo endereço. Um administrador também recebeu a sua mensagem caso precise de ajuda manual.";
+  }
+  if (/(pagamento|fatura|express|iban|bai|atlantico|comprovativo|payment|invoice|receipt|transfer)/.test(text)) {
+    return isEnglish
+      ? "Quick AI Support: Thank you for reaching out about payments or invoices. Please share your invoice number (AT-...) or order reference here so our team can verify it quickly. An administrator will review your message shortly."
+      : "Suporte Rápido IA: Obrigado por contactar sobre pagamentos ou faturas. Por favor indique aqui o número da fatura ou referência do pedido para agilizar a verificação. Um administrador irá rever o seu caso em breve.";
+  }
+  if (/(3d|pcb|esquematic|schematic|creator|allvacreator|simula|editor|bug|travar|erro|error|crash|lento|slow)/.test(text)) {
+    return isEnglish
+      ? "Quick AI Support: Got it! For editor, PCB, or AllvaCreator 3D issues, please mention which screen you were on and what action triggered the issue. Refreshing the page clears temporary cache while your saved projects remain intact. Our admin team has been notified."
+      : "Suporte Rápido IA: Registado! Para problemas no editor, PCB ou AllvaCreator 3D, indique em que ecrã estava e o que fez antes do erro acontecer. Atualizar a página costuma limpar falhas temporárias sem perder projetos guardados. A equipa administradora já foi notificada.";
+  }
+  if (/(curso|aula|certificado|formador|inscricao|course|lesson|trainer|enroll)/.test(text)) {
+    return isEnglish
+      ? "Quick AI Support: Regarding courses and enrollments, paid course approvals are confirmed by our admins/trainers once payment is checked. Free courses are unlocked automatically. Share the course name here if you need priority follow-up."
+      : "Suporte Rápido IA: Sobre cursos e inscrições, os cursos pagos são aprovados pela administração/formadores após validação do pagamento, e os gratuitos ficam logo disponíveis. Se precisar de acompanhamento prioritário, diga-nos o nome do curso aqui.";
+  }
+  if (/(loja|encomenda|pedido|produto|entrega|stock|envio|store|order|shipping|delivery|product)/.test(text)) {
+    return isEnglish
+      ? "Quick AI Support: Thanks for asking about the store or delivery! Shipping fees and pickup points depend on your province (free pickup at Lubango HQ). Include your order details or product name here and an admin will confirm stock & delivery timing."
+      : "Suporte Rápido IA: Obrigado pelo contacto sobre a loja ou entregas! As taxas de envio variam por província (levantamento gratuito na sede do Lubango). Indique o produto ou referência da encomenda e um administrador confirmará disponibilidade e prazo.";
+  }
+  if (/(denuncia|abuso|ofensa|spam|burla|report|ban|suspend|conta|security|seguranca)/.test(text)) {
+    return isEnglish
+      ? "Quick AI Support: We take safety and community guidelines seriously. Please include the member name or context here (you can also use the Report button inside Chat or on the user's profile). An administrator will review your report promptly."
+      : "Suporte Rápido IA: Levamos a segurança da comunidade muito a sério. Indique aqui o nome do utilizador e os detalhes do ocorrido (também pode usar o botão Denunciar no chat ou no perfil). Um administrador irá analisar o seu reporte com prioridade.";
+  }
+  return isEnglish
+    ? "Quick AI Support: Thanks for contacting AllvaTronics Support! Your message has been received and logged for our admin team. Feel free to add any extra details (screen, order/course name, or steps) while an administrator prepares a personal reply."
+    : "Suporte Rápido IA: Obrigado por contactar o Suporte AllvaTronics! A sua mensagem foi recebida e encaminhada para a equipa administradora. Pode acrescentar mais detalhes (ecrã, nome do curso/pedido ou o que aconteceu) enquanto um administrador prepara a resposta.";
+}
+
+function safeDocId(raw: string): string {
+  return String(raw || 'item')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .slice(0, 120) || 'item';
+}
+
+export async function resolveFirestoreRole(email?: string | null): Promise<AdminRole> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return 'user';
+  if (cleanEmail === SUPER_ADMIN_EMAIL.toLowerCase()) return 'super_admin';
+  if (!isFirestoreAvailable()) return 'user';
+  try {
+    const snap = await getDoc(doc(db, 'admins', cleanEmail));
+    if (snap.exists()) {
+      const r = String(snap.data()?.role || 'user');
+      if (r === 'super_admin' || r === 'admin' || r === 'formador') return r;
+    }
+  } catch {
+    // Graceful fallback if rules not yet published
+  }
+  return 'user';
+}
+
+export interface FirestoreCommunitySnapshot {
+  role: AdminRole;
+  maintenance: MaintenanceState | null;
+  productOverrides: Record<string, any>;
+  customProducts: any[];
+  feeds: CommunityFeedPost[];
+  chatGroups: ChatGroup[];
+  affiliateCategoryCommissions: Record<string, number>;
+  bankSettings: PaymentBankSettings;
+  provinceDeliverySettings: ProvinceDeliverySetting[];
+  supportAiAutoReplyEnabled: boolean;
+}
+
+export async function loadCommunityFromFirestore(
+  email?: string
+): Promise<FirestoreCommunitySnapshot | null> {
+  if (!isFirestoreAvailable()) return null;
+  try {
+    const [role, catalogSnap, settingsSnap, feedsSnap, groupsSnap] = await Promise.all([
+      resolveFirestoreRole(email),
+      getDoc(doc(db, 'allva_meta', 'catalog')).catch(() => null),
+      getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
+      getDocs(query(collection(db, 'community_feeds'), orderBy('createdAt', 'desc'), limit(60))).catch(
+        () => null
+      ),
+      getDocs(query(collection(db, 'chat_groups'), limit(30))).catch(() => null),
+    ]);
+
+    const catalogData = catalogSnap?.exists() ? catalogSnap.data() : {};
+    const settingsData = settingsSnap?.exists() ? settingsSnap.data() : {};
+
+    const feeds: CommunityFeedPost[] = feedsSnap
+      ? feedsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+      : [];
+
+    const chatGroups: ChatGroup[] =
+      groupsSnap && groupsSnap.size > 0
+        ? groupsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+        : [
+            {
+              id: 'geral',
+              namePt: 'Comunidade Geral',
+              nameEn: 'General Community',
+              descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
+              descriptionEn: 'Open space for makers, questions, and builds.',
+              category: 'general',
+              createdBy: SUPER_ADMIN_EMAIL,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              isSystem: true,
+            },
+          ];
+
+    return {
+      role,
+      maintenance: settingsData?.maintenance || null,
+      productOverrides: catalogData?.productOverrides || {},
+      customProducts: Array.isArray(catalogData?.customProducts) ? catalogData.customProducts : [],
+      feeds,
+      chatGroups,
+      affiliateCategoryCommissions: {
+        ...DEFAULT_CATEGORY_COMMISSIONS,
+        ...(settingsData?.affiliateCategoryCommissions || {}),
+      },
+      bankSettings: settingsData?.bankSettings || DEFAULT_BANK_SETTINGS,
+      provinceDeliverySettings:
+        Array.isArray(settingsData?.provinceDeliverySettings) &&
+        settingsData.provinceDeliverySettings.length > 0
+          ? settingsData.provinceDeliverySettings
+          : DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+      supportAiAutoReplyEnabled:
+        typeof settingsData?.supportAiAutoReplyEnabled === 'boolean'
+          ? settingsData.supportAiAutoReplyEnabled
+          : true,
+    };
+  } catch (err) {
+    console.warn('[firestoreStore] loadCommunityFromFirestore error:', err);
+    return null;
+  }
+}
+
+export async function loadStoreProfileFromFirestore(userId: string) {
+  if (!isFirestoreAvailable() || !userId || userId === 'guest') return null;
+  try {
+    const snap = await getDoc(doc(db, 'store_profiles', safeDocId(userId)));
+    if (!snap.exists()) return null;
+    return snap.data() as {
+      displayName?: string;
+      bio?: string;
+      photoDataUrl?: string;
+      phoneNumber?: string;
+      phoneVisible?: boolean;
+      savedIds?: string[];
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveStoreProfileToFirestore(
+  userId: string,
+  payload: {
+    displayName: string;
+    bio: string;
+    photoDataUrl?: string;
+    phoneNumber?: string;
+    phoneVisible?: boolean;
+    savedIds?: string[];
+  }
+) {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !userId || userId === 'guest') return;
+  try {
+    await setDoc(
+      doc(db, 'store_profiles', safeDocId(userId)),
+      {
+        userId: auth.currentUser.uid,
+        displayName: String(payload.displayName || '').slice(0, 80),
+        bio: String(payload.bio || '').slice(0, 400),
+        photoDataUrl: String(payload.photoDataUrl || '').slice(0, 350000),
+        phoneNumber: String(payload.phoneNumber || '').slice(0, 32),
+        phoneVisible: Boolean(payload.phoneVisible),
+        ...(Array.isArray(payload.savedIds) ? { savedIds: payload.savedIds.slice(0, 120) } : {}),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('[firestoreStore] saveStoreProfileToFirestore error:', err);
+  }
+}
+
+export async function toggleSavedProductInFirestore(userId: string, productId: string, save: boolean) {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !userId || userId === 'guest') return;
+  try {
+    await setDoc(
+      doc(db, 'store_profiles', safeDocId(userId)),
+      {
+        userId: auth.currentUser.uid,
+        savedIds: save ? arrayUnion(productId) : arrayRemove(productId),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('[firestoreStore] toggleSavedProductInFirestore error:', err);
+  }
+}
+
+export async function submitReportToFirestore(report: Omit<ModerationReport, 'id' | 'createdAt' | 'status'>) {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const id = `rep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const record: ModerationReport = {
+      ...report,
+      id,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'moderation_reports', id), record);
+    return record;
+  } catch (err) {
+    console.warn('[firestoreStore] submitReportToFirestore error:', err);
+    return null;
+  }
+}
+
+export async function loadMySupportThreadFromFirestore(): Promise<{
+  thread: SupportThread | null;
+  aiAutoReplyEnabled: boolean;
+} | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  const uid = auth.currentUser.uid;
+  try {
+    const [threadSnap, settingsSnap] = await Promise.all([
+      getDoc(doc(db, 'support_threads', uid)),
+      getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
+    ]);
+    const aiEnabled =
+      settingsSnap?.exists() && typeof settingsSnap.data()?.supportAiAutoReplyEnabled === 'boolean'
+        ? Boolean(settingsSnap.data()?.supportAiAutoReplyEnabled)
+        : true;
+    if (!threadSnap.exists()) {
+      return { thread: null, aiAutoReplyEnabled: aiEnabled };
+    }
+    const thread = threadSnap.data() as SupportThread;
+    if ((thread.unreadForUser || 0) > 0) {
+      updateDoc(doc(db, 'support_threads', uid), { unreadForUser: 0 }).catch(() => {});
+      thread.unreadForUser = 0;
+    }
+    return { thread, aiAutoReplyEnabled: aiEnabled };
+  } catch (err) {
+    console.warn('[firestoreStore] loadMySupportThreadFromFirestore error:', err);
+    return null;
+  }
+}
+
+export async function sendSupportMessageToFirestore(text: string): Promise<{
+  thread: SupportThread;
+  aiAutoReplyEnabled: boolean;
+} | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  const user = auth.currentUser;
+  const uid = user.uid;
+  const cleanText = text.trim().slice(0, 1200);
+  if (!cleanText) return null;
+  try {
+    const ref = doc(db, 'support_threads', uid);
+    const [snap, settingsSnap] = await Promise.all([
+      getDoc(ref),
+      getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
+    ]);
+    const aiEnabled =
+      settingsSnap?.exists() && typeof settingsSnap.data()?.supportAiAutoReplyEnabled === 'boolean'
+        ? Boolean(settingsSnap.data()?.supportAiAutoReplyEnabled)
+        : true;
+
+    const now = new Date().toISOString();
+    const userName = user.displayName || user.email?.split('@')[0] || 'Maker';
+    const existing: SupportThread = snap.exists()
+      ? (snap.data() as SupportThread)
+      : {
+          id: uid,
+          userId: uid,
+          userEmail: user.email || '',
+          userName,
+          status: 'open',
+          messages: [],
+          unreadForAdmin: 0,
+          unreadForUser: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+    const messages: SupportMessage[] = [...(existing.messages || [])];
+    messages.push({
+      id: `sm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderRole: 'user',
+      senderName: userName,
+      text: cleanText,
+      createdAt: now,
+    });
+
+    if (aiEnabled) {
+      messages.push({
+        id: `sm-ai-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
+        senderRole: 'ai',
+        senderName: 'Allva AI (Suporte)',
+        text: generateSupportAutoReplyClient(cleanText),
+        createdAt: new Date(Date.now() + 50).toISOString(),
+      });
+    }
+
+    const updated: SupportThread = {
+      ...existing,
+      id: uid,
+      userId: uid,
+      userEmail: user.email || existing.userEmail,
+      userName,
+      status: 'open',
+      messages: messages.slice(-150),
+      unreadForAdmin: (existing.unreadForAdmin || 0) + 1,
+      updatedAt: messages[messages.length - 1].createdAt,
+    };
+
+    await setDoc(ref, updated);
+    return { thread: updated, aiAutoReplyEnabled: aiEnabled };
+  } catch (err) {
+    console.warn('[firestoreStore] sendSupportMessageToFirestore error:', err);
+    return null;
+  }
+}
+
+export async function loadAllSupportThreadsForAdmin(): Promise<{
+  threads: SupportThread[];
+  aiAutoReplyEnabled: boolean;
+} | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const [threadsSnap, settingsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'support_threads'), orderBy('updatedAt', 'desc'), limit(100))),
+      getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
+    ]);
+    const aiEnabled =
+      settingsSnap?.exists() && typeof settingsSnap.data()?.supportAiAutoReplyEnabled === 'boolean'
+        ? Boolean(settingsSnap.data()?.supportAiAutoReplyEnabled)
+        : true;
+    const threads = threadsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as SupportThread[];
+    return { threads, aiAutoReplyEnabled: aiEnabled };
+  } catch (err) {
+    console.warn('[firestoreStore] loadAllSupportThreadsForAdmin error:', err);
+    return null;
+  }
+}
+
+export async function replySupportThreadAsAdmin(threadId: string, text: string): Promise<SupportThread | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  const cleanText = text.trim().slice(0, 1200);
+  if (!cleanText) return null;
+  try {
+    const ref = doc(db, 'support_threads', threadId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const thread = snap.data() as SupportThread;
+    const now = new Date().toISOString();
+    const adminName = auth.currentUser.displayName || auth.currentUser.email?.split('@')[0] || 'Admin';
+    const nextMessages: SupportMessage[] = [
+      ...(thread.messages || []),
+      {
+        id: `sm-adm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        senderRole: 'admin' as const,
+        senderName: adminName,
+        text: cleanText,
+        createdAt: now,
+      },
+    ].slice(-150);
+    const updated: SupportThread = {
+      ...thread,
+      messages: nextMessages,
+      unreadForAdmin: 0,
+      unreadForUser: (thread.unreadForUser || 0) + 1,
+      updatedAt: now,
+    };
+    await setDoc(ref, updated);
+    return updated;
+  } catch (err) {
+    console.warn('[firestoreStore] replySupportThreadAsAdmin error:', err);
+    return null;
+  }
+}
+
+export async function updateSupportThreadStatusInFirestore(
+  threadId: string,
+  status: 'open' | 'resolved'
+): Promise<SupportThread | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const ref = doc(db, 'support_threads', threadId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const thread = snap.data() as SupportThread;
+    const updated: SupportThread = {
+      ...thread,
+      status,
+      ...(status === 'resolved' ? { unreadForAdmin: 0 } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(ref, updated);
+    return updated;
+  } catch (err) {
+    console.warn('[firestoreStore] updateSupportThreadStatusInFirestore error:', err);
+    return null;
+  }
+}
+
+export async function setSupportAiAutoReplyInFirestore(enabled: boolean): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await setDoc(
+      doc(db, 'allva_meta', 'settings'),
+      { supportAiAutoReplyEnabled: enabled, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] setSupportAiAutoReplyInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function loadChatMessagesFromFirestore(groupId: string): Promise<ChatMessage[]> {
+  if (!isFirestoreAvailable()) return [];
+  try {
+    const q = query(
+      collection(db, 'chat_groups', safeDocId(groupId), 'messages'),
+      orderBy('createdAt', 'asc'),
+      limit(120)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatMessage[];
+  } catch {
+    return [];
+  }
+}
+
+export async function sendChatMessageToFirestore(groupId: string, message: ChatMessage) {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await setDoc(
+      doc(db, 'chat_groups', safeDocId(groupId), 'messages', safeDocId(message.id)),
+      message
+    );
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] sendChatMessageToFirestore error:', err);
+    return false;
+  }
+}
+
+export async function saveOrderToFirestore(order: any) {
+  if (!isFirestoreAvailable() || !order?.id) return false;
+  try {
+    await setDoc(doc(db, 'store_orders', safeDocId(order.id)), {
+      ...order,
+      ownerId: auth?.currentUser?.uid || 'guest',
+      createdAt: order.createdAt || new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] saveOrderToFirestore error:', err);
+    return false;
+  }
+}
+
+export async function savePartnershipToFirestore(record: any) {
+  if (!isFirestoreAvailable() || !record?.id) return false;
+  try {
+    await setDoc(doc(db, 'store_partnerships', safeDocId(record.id)), {
+      ...record,
+      ownerId: auth?.currentUser?.uid || 'guest',
+      createdAt: record.createdAt || new Date().toISOString(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveAffiliateToFirestore(record: any) {
+  if (!isFirestoreAvailable() || !record?.id) return false;
+  try {
+    await setDoc(doc(db, 'store_affiliates', safeDocId(record.id)), {
+      ...record,
+      ownerId: auth?.currentUser?.uid || 'guest',
+      createdAt: record.createdAt || new Date().toISOString(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncCatalogToFirestore(payload: {
+  customProducts?: any[];
+  productOverrides?: Record<string, any>;
+}) {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await setDoc(
+      doc(db, 'allva_meta', 'catalog'),
+      {
+        ...(payload.customProducts ? { customProducts: payload.customProducts } : {}),
+        ...(payload.productOverrides ? { productOverrides: payload.productOverrides } : {}),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteFeedFromFirestore(feedId: string) {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  try {
+    await deleteDoc(doc(db, 'community_feeds', safeDocId(feedId)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface FirestoreSeedResult {
+  collection: string;
+  docId: string;
+  status: 'created' | 'exists' | 'error';
+  via?: 'sdk' | 'rest';
+  error?: string;
+}
+
+function toFirestoreRestValue(val: any): any {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === 'string') return { stringValue: val };
+  if (val instanceof Date) return { timestampValue: val.toISOString() };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((item) => toFirestoreRestValue(item)) } };
+  }
+  if (typeof val === 'object') {
+    // Convert Firestore serverTimestamp() sentinel objects cleanly for REST API
+    if (typeof (val as any)._methodName === 'string' && (val as any)._methodName.includes('serverTimestamp')) {
+      return { timestampValue: new Date().toISOString() };
+    }
+    const fields: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) {
+        fields[k] = toFirestoreRestValue(v);
+      }
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function toFirestoreRestFields(data: Record<string, any>): Record<string, any> {
+  const fields: Record<string, any> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== undefined) {
+      fields[k] = toFirestoreRestValue(v);
+    }
+  }
+  return fields;
+}
+
+function isUnavailableError(err: any): boolean {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'failed-precondition' ||
+    msg.includes('offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('could not reach') ||
+    msg.includes('network')
+  );
+}
+
+async function ensureDocViaRest(
+  projectId: string,
+  databaseId: string,
+  apiKey: string,
+  idToken: string,
+  pathSegments: string[],
+  data: Record<string, any>
+): Promise<{ status: 'created' | 'exists' | 'error'; error?: string }> {
+  const encodedPath = pathSegments.map((s) => encodeURIComponent(s)).join('/');
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(databaseId)}/documents/${encodedPath}`;
+  const keyParam = apiKey ? `?key=${encodeURIComponent(apiKey)}` : '';
+  const authHeaders: Record<string, string> = {
+    Authorization: `Bearer ${idToken}`,
+    'Content-Type': 'application/json',
+  };
+
+  try {
+    const getRes = await fetch(`${baseUrl}${keyParam}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      cache: 'no-store',
+    });
+
+    if (getRes.status === 200) {
+      return { status: 'exists' };
+    }
+
+    if (getRes.status !== 404) {
+      const errBody = await getRes.json().catch(() => null);
+      const errStatus = errBody?.error?.status || `HTTP ${getRes.status}`;
+      const errMsg = errBody?.error?.message || getRes.statusText || 'Falha na leitura';
+      return { status: 'error', error: `${errStatus}: ${errMsg}` };
+    }
+
+    const restData: Record<string, any> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (v && typeof v === 'object' && typeof (v as any)._methodName === 'string') {
+        restData[k] = new Date();
+      } else {
+        restData[k] = v;
+      }
+    }
+
+    const patchRes = await fetch(`${baseUrl}${keyParam}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ fields: toFirestoreRestFields(restData) }),
+    });
+
+    if (patchRes.ok) {
+      return { status: 'created' };
+    }
+
+    const errBody = await patchRes.json().catch(() => null);
+    const errStatus = errBody?.error?.status || `HTTP ${patchRes.status}`;
+    const errMsg = errBody?.error?.message || patchRes.statusText || 'Falha na gravação';
+    return { status: 'error', error: `${errStatus}: ${errMsg}` };
+  } catch (err: any) {
+    return { status: 'error', error: err?.message || 'Falha de rede ao aceder ao Firestore' };
+  }
+}
+
+export async function initializeFirestoreCollections(): Promise<{
+  projectId: string;
+  databaseId: string;
+  results: FirestoreSeedResult[];
+}> {
+  const projectId = activeFirebaseConfig.projectId || 'allvatronics-tech';
+  const databaseId =
+    activeFirebaseConfig.firestoreDatabaseId ||
+    'ai-studio-allvatronicspro-3a73bc5c-af66-474a-9928-abc951fab138';
+  const apiKey = activeFirebaseConfig.apiKey || '';
+
+  if (!isFirestoreAvailable() || !auth?.currentUser) {
+    return {
+      projectId,
+      databaseId,
+      results: [
+        {
+          collection: 'firestore',
+          docId: '-',
+          status: 'error',
+          error: 'Inicie sessão no Firebase antes de inicializar as coleções.',
+        },
+      ],
+    };
+  }
+
+  const user = auth.currentUser;
+  const uid = user.uid;
+  const userEmail = String(user.email || SUPER_ADMIN_EMAIL).trim().toLowerCase();
+  const userName = String(user.displayName || userEmail.split('@')[0] || 'Admin').slice(0, 80);
+  const nowIso = new Date().toISOString();
+
+  const tasks: Array<{
+    collection: string;
+    docId: string;
+    path: string[];
+    data: Record<string, any>;
+    restData: Record<string, any>;
+  }> = [
+    {
+      collection: 'allva_meta',
+      docId: 'settings',
+      path: ['allva_meta', 'settings'],
+      data: {
+        maintenance: {
+          enabled: false,
+          messagePt: 'A plataforma está em manutenção programada. Voltamos já!',
+          messageEn: 'The platform is undergoing scheduled maintenance. Back soon!',
+          updatedBy: userEmail,
+          updatedAt: nowIso,
+        },
+        bankSettings: DEFAULT_BANK_SETTINGS,
+        provinceDeliverySettings: DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+        affiliateCategoryCommissions: DEFAULT_CATEGORY_COMMISSIONS,
+        supportAiAutoReplyEnabled: true,
+        updatedAt: serverTimestamp(),
+      },
+      restData: {
+        maintenance: {
+          enabled: false,
+          messagePt: 'A plataforma está em manutenção programada. Voltamos já!',
+          messageEn: 'The platform is undergoing scheduled maintenance. Back soon!',
+          updatedBy: userEmail,
+          updatedAt: nowIso,
+        },
+        bankSettings: DEFAULT_BANK_SETTINGS,
+        provinceDeliverySettings: DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+        affiliateCategoryCommissions: DEFAULT_CATEGORY_COMMISSIONS,
+        supportAiAutoReplyEnabled: true,
+        updatedAt: new Date(),
+      },
+    },
+    {
+      collection: 'allva_meta',
+      docId: 'catalog',
+      path: ['allva_meta', 'catalog'],
+      data: {
+        customProducts: [],
+        productOverrides: {},
+        updatedAt: serverTimestamp(),
+      },
+      restData: {
+        customProducts: [],
+        productOverrides: {},
+        updatedAt: new Date(),
+      },
+    },
+    {
+      collection: 'admins',
+      docId: SUPER_ADMIN_EMAIL,
+      path: ['admins', SUPER_ADMIN_EMAIL],
+      data: {
+        email: SUPER_ADMIN_EMAIL,
+        role: 'super_admin',
+        addedBy: userEmail,
+        addedAt: nowIso,
+      },
+      restData: {
+        email: SUPER_ADMIN_EMAIL,
+        role: 'super_admin',
+        addedBy: userEmail,
+        addedAt: nowIso,
+      },
+    },
+    {
+      collection: 'chat_groups',
+      docId: 'geral',
+      path: ['chat_groups', 'geral'],
+      data: {
+        id: 'geral',
+        namePt: 'Comunidade Geral',
+        nameEn: 'General Community',
+        descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
+        descriptionEn: 'Open space for makers, questions, and builds.',
+        category: 'general',
+        createdBy: userEmail,
+        createdAt: nowIso,
+        isSystem: true,
+      },
+      restData: {
+        id: 'geral',
+        namePt: 'Comunidade Geral',
+        nameEn: 'General Community',
+        descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
+        descriptionEn: 'Open space for makers, questions, and builds.',
+        category: 'general',
+        createdBy: userEmail,
+        createdAt: nowIso,
+        isSystem: true,
+      },
+    },
+    {
+      collection: 'chat_groups/geral/messages',
+      docId: 'boas-vindas-msg',
+      path: ['chat_groups', 'geral', 'messages', 'boas-vindas-msg'],
+      data: {
+        id: 'boas-vindas-msg',
+        groupId: 'geral',
+        userId: uid,
+        email: userEmail,
+        authorName: userName,
+        text: 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.',
+        createdAt: nowIso,
+      },
+      restData: {
+        id: 'boas-vindas-msg',
+        groupId: 'geral',
+        userId: uid,
+        email: userEmail,
+        authorName: userName,
+        text: 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.',
+        createdAt: nowIso,
+      },
+    },
+    {
+      collection: 'community_feeds',
+      docId: 'boas-vindas',
+      path: ['community_feeds', 'boas-vindas'],
+      data: {
+        id: 'boas-vindas',
+        authorEmail: userEmail,
+        authorName: userName,
+        title: 'Bem-vindo à AllvaTronics Tech for Makers',
+        caption:
+          'A comunidade e a loja estão ligadas em tempo real ao Firestore. Partilhe os seus projetos de esquemáticos, PCB e 3D!',
+        imageUrl: '',
+        category: 'announcement',
+        likes: [],
+        comments: [],
+        createdAt: nowIso,
+      },
+      restData: {
+        id: 'boas-vindas',
+        authorEmail: userEmail,
+        authorName: userName,
+        title: 'Bem-vindo à AllvaTronics Tech for Makers',
+        caption:
+          'A comunidade e a loja estão ligadas em tempo real ao Firestore. Partilhe os seus projetos de esquemáticos, PCB e 3D!',
+        imageUrl: '',
+        category: 'announcement',
+        likes: [],
+        comments: [],
+        createdAt: nowIso,
+      },
+    },
+    {
+      collection: 'store_profiles',
+      docId: uid,
+      path: ['store_profiles', uid],
+      data: {
+        userId: uid,
+        displayName: userName,
+        bio: 'Administrador AllvaTronics',
+        photoDataUrl: '',
+        phoneNumber: '',
+        phoneVisible: false,
+        savedIds: [],
+        updatedAt: serverTimestamp(),
+      },
+      restData: {
+        userId: uid,
+        displayName: userName,
+        bio: 'Administrador AllvaTronics',
+        photoDataUrl: '',
+        phoneNumber: '',
+        phoneVisible: false,
+        savedIds: [],
+        updatedAt: new Date(),
+      },
+    },
+    {
+      collection: 'support_threads',
+      docId: uid,
+      path: ['support_threads', uid],
+      data: {
+        id: uid,
+        userId: uid,
+        userEmail,
+        userName,
+        status: 'open',
+        messages: [
+          {
+            id: 'sm-init',
+            senderRole: 'ai',
+            senderName: 'Allva AI (Suporte)',
+            text: 'Canal de suporte AllvaTronics inicializado. Os tickets dos utilizadores aparecerão aqui.',
+            createdAt: nowIso,
+          },
+        ],
+        unreadForAdmin: 0,
+        unreadForUser: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      restData: {
+        id: uid,
+        userId: uid,
+        userEmail,
+        userName,
+        status: 'open',
+        messages: [
+          {
+            id: 'sm-init',
+            senderRole: 'ai',
+            senderName: 'Allva AI (Suporte)',
+            text: 'Canal de suporte AllvaTronics inicializado. Os tickets dos utilizadores aparecerão aqui.',
+            createdAt: nowIso,
+          },
+        ],
+        unreadForAdmin: 0,
+        unreadForUser: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    },
+  ];
+
+  let preferRest = false;
+  let cachedIdToken: string | null = null;
+  const getToken = async () => {
+    if (!cachedIdToken) {
+      cachedIdToken = await user.getIdToken();
+    }
+    return cachedIdToken;
+  };
+
+  const results: FirestoreSeedResult[] = [];
+  for (const task of tasks) {
+    if (!preferRest) {
+      try {
+        const ref = doc(db, ...(task.path as [string, ...string[]]));
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          results.push({
+            collection: task.collection,
+            docId: task.docId,
+            status: 'exists',
+            via: 'sdk',
+          });
+          continue;
+        }
+        await setDoc(ref, task.data);
+        results.push({
+          collection: task.collection,
+          docId: task.docId,
+          status: 'created',
+          via: 'sdk',
+        });
+        continue;
+      } catch (err: any) {
+        if (!isUnavailableError(err)) {
+          const raw = err?.code || err?.message || 'Erro desconhecido';
+          results.push({
+            collection: task.collection,
+            docId: task.docId,
+            status: 'error',
+            via: 'sdk',
+            error: String(raw),
+          });
+          continue;
+        }
+        // WebChannel/Long-Polling returned unavailable — switch to authenticated REST API v1
+        preferRest = true;
+      }
+    }
+
+    try {
+      const token = await getToken();
+      const restRes = await ensureDocViaRest(
+        projectId,
+        databaseId,
+        apiKey,
+        token,
+        task.path,
+        task.restData
+      );
+      results.push({
+        collection: task.collection,
+        docId: task.docId,
+        status: restRes.status,
+        via: 'rest',
+        ...(restRes.error ? { error: restRes.error } : {}),
+      });
+    } catch (err: any) {
+      results.push({
+        collection: task.collection,
+        docId: task.docId,
+        status: 'error',
+        via: 'rest',
+        error: err?.message || 'Erro ao autenticar pedido REST',
+      });
+    }
+  }
+
+  return { projectId, databaseId, results };
+}
+

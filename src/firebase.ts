@@ -23,7 +23,7 @@ const DEFAULT_ALLVATRONICS_CONFIG = {
   storageBucket: "allvatronics-tech.firebasestorage.app",
   messagingSenderId: "472803894046",
   appId: "1:472803894046:web:f1c5346c017abdf1e5df0f",
-  firestoreDatabaseId: "(default)",
+  firestoreDatabaseId: "ai-studio-allvatronicspro-3a73bc5c-af66-474a-9928-abc951fab138",
 };
 
 const env = (import.meta as any).env || {};
@@ -41,6 +41,11 @@ const resolvedFirebaseConfig: any = {
 };
 
 const configAny = resolvedFirebaseConfig;
+export const activeFirebaseConfig = {
+  apiKey: String(configAny.apiKey || '').trim(),
+  projectId: String(configAny.projectId || '').trim(),
+  firestoreDatabaseId: String(configAny.firestoreDatabaseId || '(default)').trim(),
+};
 export const isRemixed = configAny?.apiKey?.includes('remixed') || !configAny?.apiKey;
 
 export let app: any = null;
@@ -54,8 +59,7 @@ if (!isRemixed) {
     const rawDbId = String(configAny.firestoreDatabaseId || '').trim();
     const dbId = !rawDbId || rawDbId === '(default)' ? undefined : rawDbId;
     const firestoreSettings = {
-      experimentalForceLongPolling: true,
-      experimentalLongPollingOptions: { timeoutSeconds: 15 },
+      experimentalAutoDetectLongPolling: true,
       ignoreUndefinedProperties: true,
     };
     try {

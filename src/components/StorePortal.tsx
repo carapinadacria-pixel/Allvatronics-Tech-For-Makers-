@@ -43,6 +43,17 @@ import {
   ProvinceDeliverySetting,
 } from '../lib/communityTypes';
 import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
+import {
+  apiUrl,
+  isApiUnavailableResponse,
+  loadCommunityFromFirestore,
+  loadStoreProfileFromFirestore,
+  saveAffiliateToFirestore,
+  saveOrderToFirestore,
+  savePartnershipToFirestore,
+  saveStoreProfileToFirestore,
+  toggleSavedProductInFirestore,
+} from '../lib/firestoreStore';
 import { generateInvoicePdf } from '../lib/invoicePdf';
 import { PortalTab, StoreWelcomeTab } from './StoreWelcomeTab';
 import { StoreShopTab } from './StoreShopTab';
@@ -195,6 +206,20 @@ export function StorePortal({
   const [cartBounce, setCartBounce] = useState(false);
 
   const loadCommunityInit = useCallback(async () => {
+    const applyFirestoreFallback = async () => {
+      const fb = await loadCommunityFromFirestore(me.email);
+      if (!fb) return;
+      setUserRole(fb.role);
+      if (fb.maintenance) setMaintenance(fb.maintenance);
+      setProductOverrides(fb.productOverrides);
+      setCustomProducts(fb.customProducts);
+      setFeeds(fb.feeds);
+      setChatGroups(fb.chatGroups);
+      setAffiliateCategoryCommissions(fb.affiliateCategoryCommissions);
+      setBankSettings(fb.bankSettings);
+      setProvinceDeliverySettings(fb.provinceDeliverySettings);
+    };
+
     try {
       const headers = await getAuthHeaders();
       const qs = new URLSearchParams({
@@ -202,7 +227,11 @@ export function StorePortal({
         email: me.email,
         displayName: profile.displayName || me.displayName,
       });
-      const res = await fetch(`/api/community/init?${qs.toString()}`, { headers });
+      const res = await fetch(apiUrl(`/api/community/init?${qs.toString()}`), { headers });
+      if (isApiUnavailableResponse(res)) {
+        await applyFirestoreFallback();
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       setUserRole(data.role || 'user');
@@ -221,17 +250,34 @@ export function StorePortal({
       if (Array.isArray(data.provinceDeliverySettings) && data.provinceDeliverySettings.length > 0) {
         setProvinceDeliverySettings(data.provinceDeliverySettings);
       }
-    } catch (err) {
-      console.warn('Could not load community state:', err);
+    } catch {
+      await applyFirestoreFallback();
     }
   }, [userKey, me.email, me.displayName, profile.displayName]);
 
   // Fetch initial store state (favorites, profile, partnerships, affiliates)
   useEffect(() => {
     let active = true;
-    fetch(`/api/store/state?userId=${encodeURIComponent(userKey)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    fetch(apiUrl(`/api/store/state?userId=${encodeURIComponent(userKey)}`))
+      .then(async (res) => {
+        if (isApiUnavailableResponse(res)) {
+          const fbProfile = await loadStoreProfileFromFirestore(userKey);
+          if (!active || !fbProfile) return;
+          if (Array.isArray(fbProfile.savedIds)) setSavedIds(fbProfile.savedIds);
+          setProfile((prev) => ({
+            ...prev,
+            displayName: fbProfile.displayName || prev.displayName,
+            bio: fbProfile.bio || prev.bio,
+            photoDataUrl: fbProfile.photoDataUrl || prev.photoDataUrl,
+            phoneNumber: fbProfile.phoneNumber || prev.phoneNumber,
+            phoneVisible: Boolean(fbProfile.phoneVisible),
+          }));
+          if (fbProfile.displayName && !customerName) {
+            setCustomerName(fbProfile.displayName);
+          }
+          return;
+        }
+        const data = res.ok ? await res.json() : null;
         if (!active || !data) return;
         setSavedIds(Array.isArray(data.savedIds) ? data.savedIds : []);
         if (data.profile) {
@@ -243,7 +289,11 @@ export function StorePortal({
         if (Array.isArray(data.partnerships)) setPartnerships(data.partnerships);
         if (Array.isArray(data.affiliates)) setAffiliates(data.affiliates);
       })
-      .catch(() => {});
+      .catch(async () => {
+        const fbProfile = await loadStoreProfileFromFirestore(userKey);
+        if (!active || !fbProfile) return;
+        if (Array.isArray(fbProfile.savedIds)) setSavedIds(fbProfile.savedIds);
+      });
     return () => {
       active = false;
     };
@@ -458,12 +508,26 @@ export function StorePortal({
     setSavedIds((prev) =>
       wasSaved ? prev.filter((id) => id !== productId) : [productId, ...prev]
     );
+    toggleSavedProductInFirestore(userKey, productId, !wasSaved).catch(() => {});
     try {
-      const res = await fetch('/api/store/save', {
+      const res = await fetch(apiUrl('/api/store/save'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productId, userId: userKey }),
       });
+      if (isApiUnavailableResponse(res)) {
+        showToast(
+          !wasSaved
+            ? isEn
+              ? 'Product saved to your profile!'
+              : 'Produto guardado nas Definições!'
+            : isEn
+              ? 'Removed from saved products.'
+              : 'Removido dos produtos gravados.',
+          'info'
+        );
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setSavedIds(Array.isArray(data.savedIds) ? data.savedIds : []);
@@ -479,7 +543,16 @@ export function StorePortal({
         );
       }
     } catch {
-      showToast(isEn ? 'Could not save product.' : 'Erro ao guardar produto.', 'error');
+      showToast(
+        !wasSaved
+          ? isEn
+            ? 'Product saved locally/cloud!'
+            : 'Produto guardado no perfil!'
+          : isEn
+            ? 'Removed from saved products.'
+            : 'Removido dos produtos gravados.',
+        'info'
+      );
     }
   };
 
@@ -611,6 +684,7 @@ export function StorePortal({
 
       setOrderReceipt(data.receipt);
       setLastInvoice(data.invoice || null);
+      saveOrderToFirestore(data.receipt).catch(() => {});
       setCart([]);
       if (data.invoice) {
         await generateInvoicePdf(data.invoice, bankSettings);
@@ -631,39 +705,86 @@ export function StorePortal({
   const handleSubmitPartnership = async (
     entry: Omit<PartnershipSubmission, 'id' | 'createdAt'>
   ) => {
-    const res = await fetch('/api/store/partnership', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: userKey, ...entry }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.record) {
-      throw new Error(data.error || 'Falha ao enviar proposta.');
+    const fallbackRecord: PartnershipSubmission = {
+      id: `PAR-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      ...entry,
+    };
+    try {
+      const res = await fetch(apiUrl('/api/store/partnership'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: userKey, ...entry }),
+      });
+      if (isApiUnavailableResponse(res)) {
+        const ok = await savePartnershipToFirestore(fallbackRecord);
+        if (!ok) throw new Error('Falha ao enviar proposta.');
+        setPartnerships((prev) => [fallbackRecord, ...prev]);
+        showToast(isEn ? 'Partnership inquiry submitted!' : 'Proposta de parceria enviada!', 'success');
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.record) {
+        throw new Error(data.error || 'Falha ao enviar proposta.');
+      }
+      savePartnershipToFirestore(data.record).catch(() => {});
+      setPartnerships((prev) => [data.record, ...prev]);
+      showToast(
+        isEn ? 'Partnership inquiry submitted!' : 'Proposta de parceria enviada!',
+        'success'
+      );
+    } catch (err) {
+      const ok = await savePartnershipToFirestore(fallbackRecord);
+      if (ok) {
+        setPartnerships((prev) => [fallbackRecord, ...prev]);
+        showToast(isEn ? 'Partnership inquiry submitted!' : 'Proposta de parceria enviada!', 'success');
+        return;
+      }
+      throw err;
     }
-    setPartnerships((prev) => [data.record, ...prev]);
-    showToast(
-      isEn ? 'Partnership inquiry submitted!' : 'Proposta de parceria enviada!',
-      'success'
-    );
   };
 
   const handleSubmitAffiliate = async (
     entry: Omit<AffiliateSubmission, 'id' | 'createdAt' | 'affiliateCode'>
   ) => {
-    const res = await fetch('/api/store/affiliate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: userKey, ...entry }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.record) {
-      throw new Error(data.error || 'Falha ao registar afiliado.');
+    const fallbackRecord: AffiliateSubmission = {
+      id: `AF-${Date.now()}`,
+      affiliateCode: `ALLVA-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      createdAt: new Date().toISOString(),
+      ...entry,
+    };
+    try {
+      const res = await fetch(apiUrl('/api/store/affiliate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: userKey, ...entry }),
+      });
+      if (isApiUnavailableResponse(res)) {
+        const ok = await saveAffiliateToFirestore(fallbackRecord);
+        if (!ok) throw new Error('Falha ao registar afiliado.');
+        setAffiliates((prev) => [fallbackRecord, ...prev]);
+        showToast(isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!', 'success');
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.record) {
+        throw new Error(data.error || 'Falha ao registar afiliado.');
+      }
+      saveAffiliateToFirestore(data.record).catch(() => {});
+      setAffiliates((prev) => [data.record, ...prev]);
+      showToast(
+        isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!',
+        'success'
+      );
+    } catch (err) {
+      const ok = await saveAffiliateToFirestore(fallbackRecord);
+      if (ok) {
+        setAffiliates((prev) => [fallbackRecord, ...prev]);
+        showToast(isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!', 'success');
+        return;
+      }
+      throw err;
     }
-    setAffiliates((prev) => [data.record, ...prev]);
-    showToast(
-      isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!',
-      'success'
-    );
   };
 
   const handleSaveProfile = async (next: {
@@ -673,17 +794,26 @@ export function StorePortal({
     phoneNumber?: string;
     phoneVisible?: boolean;
   }) => {
-    const headers = await getAuthHeaders();
-    const res = await fetch('/api/store/profile', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ userId: userKey, ...next }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.profile) {
-      throw new Error(data.error || 'Falha ao guardar perfil.');
+    saveStoreProfileToFirestore(userKey, { ...next, savedIds }).catch(() => {});
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(apiUrl('/api/store/profile'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ userId: userKey, ...next }),
+      });
+      if (isApiUnavailableResponse(res)) {
+        setProfile((prev) => ({ ...prev, ...next }));
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.profile) {
+        throw new Error(data.error || 'Falha ao guardar perfil.');
+      }
+      setProfile(data.profile);
+    } catch {
+      setProfile((prev) => ({ ...prev, ...next }));
     }
-    setProfile(data.profile);
   };
 
   const handleSignOut = () => {

@@ -333,14 +333,59 @@ function EditorLayout() {
                 setIsCodePanelOpen(false);
                 setFloating3dPulseKey((k) => k + 1);
               }}
-              className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap ${currentTab === 'pcb' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
+              className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${currentTab === 'pcb' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
             >
               PCB
             </button>
+            <AnimatePresence initial={false}>
+              {(currentTab === 'schematic' || currentTab === 'pcb' || currentTab === '3d') && (
+                <motion.div
+                  key="tab-3d-inline"
+                  initial={{ opacity: 0, width: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, width: 'auto', scale: 1 }}
+                  exit={{ opacity: 0, width: 0, scale: 0.85 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                  className="flex items-center shrink-0 overflow-hidden border-r border-[#2d2d33] px-2 py-1.5"
+                >
+                  <motion.button
+                    key={`tab-3d-btn-${floating3dPulseKey}`}
+                    type="button"
+                    initial={{ scale: 0.82, opacity: 0.7 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 20 }}
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => {
+                      setIs3DView(true);
+                      setIsCodePanelOpen(false);
+                    }}
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer border ${
+                      currentTab === '3d'
+                        ? 'bg-gradient-to-r from-teal-500 via-cyan-500 to-blue-600 text-white border-cyan-200/70 shadow-[0_0_16px_rgba(20,184,166,0.5)]'
+                        : 'bg-gradient-to-r from-teal-500/20 via-cyan-500/20 to-blue-600/25 hover:from-teal-500 hover:via-cyan-500 hover:to-blue-600 text-cyan-200 hover:text-white border-cyan-400/45 shadow-[0_0_12px_rgba(20,184,166,0.2)]'
+                    }`}
+                    title={
+                      mode === 'pcb'
+                        ? (isEn ? 'Open 3D PCB View' : 'Abrir Vista 3D da PCB')
+                        : (isEn ? 'Open 3D Schematic View' : 'Abrir Vista 3D do Esquemático')
+                    }
+                  >
+                    <motion.span
+                      animate={{ rotateY: [0, 360] }}
+                      transition={{ duration: 4.5, repeat: Infinity, ease: 'linear' }}
+                      className="flex items-center justify-center"
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                    </motion.span>
+                    <span>{isEn ? '3D View' : 'Vista 3D'}</span>
+                  </motion.button>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {hasMCU && (
               <button
                 onClick={() => { setIsCodePanelOpen(true); setIs3DView(false); }}
-                className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap ${currentTab === 'code' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
+                className={`px-6 py-2.5 text-sm font-medium border-r border-[#2d2d33] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${currentTab === 'code' ? 'bg-[#1e1e24] text-blue-400 border-b-2 border-b-blue-500' : 'text-gray-400 hover:bg-[#1a1a1f] hover:text-gray-200 border-b-2 border-b-transparent'}`}
               >
                 {isEn ? 'Code' : 'Código'}
               </button>
@@ -352,40 +397,6 @@ function EditorLayout() {
             <div className={`flex-1 relative flex flex-col min-w-0 ${currentTab === 'code' ? 'hidden' : ''}`}>
               {is3DView ? <CanvasViewer3D /> : <CanvasEditor />}
               <RealTimeOscilloscope />
-
-              <AnimatePresence>
-                {(currentTab === 'schematic' || currentTab === 'pcb') && !is3DView && (
-                  <motion.button
-                    key={`fab-3d-${currentTab}-${floating3dPulseKey}`}
-                    type="button"
-                    initial={{ opacity: 0, scale: 0.72, y: 20 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.75, y: 16 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                    whileHover={{ scale: 1.06, y: -2 }}
-                    whileTap={{ scale: 0.94 }}
-                    onClick={() => {
-                      setIs3DView(true);
-                      setIsCodePanelOpen(false);
-                    }}
-                    className="absolute bottom-5 right-5 z-20 flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-teal-500 via-cyan-500 to-blue-600 text-white font-bold text-xs tracking-wide shadow-[0_8px_28px_rgba(20,184,166,0.45)] border border-cyan-300/40 cursor-pointer"
-                    title={
-                      currentTab === 'pcb'
-                        ? (isEn ? 'Open 3D PCB View' : 'Abrir Vista 3D da PCB')
-                        : (isEn ? 'Open 3D Schematic View' : 'Abrir Vista 3D do Esquemático')
-                    }
-                  >
-                    <motion.span
-                      animate={{ rotateY: [0, 360] }}
-                      transition={{ duration: 4.5, repeat: Infinity, ease: 'linear' }}
-                      className="flex items-center justify-center"
-                    >
-                      <Box className="w-4 h-4 text-white" />
-                    </motion.span>
-                    <span>{isEn ? '3D View' : 'Vista 3D'}</span>
-                  </motion.button>
-                )}
-              </AnimatePresence>
             </div>
 
             {currentTab === 'code' && isSimulating && (

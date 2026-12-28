@@ -30,9 +30,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: {
-        overlay: false
-      },
+      hmr: false,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

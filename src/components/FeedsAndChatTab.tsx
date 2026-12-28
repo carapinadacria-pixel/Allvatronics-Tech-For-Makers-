@@ -25,6 +25,13 @@ import {
   PublicUserProfile,
 } from '../lib/communityTypes';
 import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
+import {
+  apiUrl,
+  isApiUnavailableResponse,
+  loadChatMessagesFromFirestore,
+  sendChatMessageToFirestore,
+  submitReportToFirestore,
+} from '../lib/firestoreStore';
 
 interface ReportDraft {
   targetType: 'chat_message' | 'feed_comment' | 'user' | 'feed_post';
@@ -181,15 +188,23 @@ export function FeedsAndChatTab({
     if (subTab !== 'chat' || !activeGroup?.id) return;
     let active = true;
     setLoadingMsgs(true);
-    fetch(`/api/community/messages/${encodeURIComponent(activeGroup.id)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    fetch(apiUrl(`/api/community/messages/${encodeURIComponent(activeGroup.id)}`))
+      .then(async (res) => {
+        if (isApiUnavailableResponse(res)) {
+          const fbMsgs = await loadChatMessagesFromFirestore(activeGroup.id);
+          if (active) onMessagesLoaded(activeGroup.id, fbMsgs);
+          return;
+        }
+        const data = res.ok ? await res.json() : null;
         if (!active || !data) return;
         if (Array.isArray(data.messages)) {
           onMessagesLoaded(activeGroup.id, data.messages);
         }
       })
-      .catch(() => {})
+      .catch(async () => {
+        const fbMsgs = await loadChatMessagesFromFirestore(activeGroup.id);
+        if (active) onMessagesLoaded(activeGroup.id, fbMsgs);
+      })
       .finally(() => {
         if (active) setLoadingMsgs(false);
       });
@@ -364,7 +379,7 @@ export function FeedsAndChatTab({
         uploadedImageUrl = uploadData.imageUrl;
       }
 
-      const res = await fetch('/api/community/messages', {
+      const res = await fetch(apiUrl('/api/community/messages'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -377,8 +392,29 @@ export function FeedsAndChatTab({
           caption: uploadedImageUrl ? caption : undefined,
         }),
       });
+      if (isApiUnavailableResponse(res)) {
+        const fallbackMsg: ChatMessage = {
+          id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          groupId: activeGroup.id,
+          userId: me.userId,
+          email: me.email,
+          authorName: displayName || me.displayName,
+          photoDataUrl: photoDataUrl || me.photoDataUrl,
+          text,
+          createdAt: new Date().toISOString(),
+        };
+        const ok = await sendChatMessageToFirestore(activeGroup.id, fallbackMsg);
+        if (!ok) throw new Error(isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.');
+        onMessagesLoaded(activeGroup.id, [...activeMessages, fallbackMsg]);
+        setChatInput('');
+        clearPendingChatImage();
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Erro ao enviar mensagem.');
+      if (data.message) {
+        sendChatMessageToFirestore(activeGroup.id, data.message).catch(() => {});
+      }
       setChatInput('');
       clearPendingChatImage();
       if (data.flagged) {
@@ -415,19 +451,30 @@ export function FeedsAndChatTab({
     e.preventDefault();
     if (!reportDraft || submittingReport) return;
     setSubmittingReport(true);
+    const reasonText = reportReason.trim() || (isEn ? 'Inappropriate content' : 'Conteúdo inadequado');
+    const reportPayload = {
+      type: 'user_report' as const,
+      ...reportDraft,
+      reporterUserId: me.userId,
+      reporterEmail: me.email,
+      reporterName: displayName || me.displayName,
+      reason: reasonText,
+    };
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/community/report', {
+      const res = await fetch(apiUrl('/api/community/report'), {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          ...reportDraft,
-          reporterUserId: me.userId,
-          reporterName: displayName || me.displayName,
-          reason: reportReason.trim() || (isEn ? 'Inappropriate content' : 'Conteúdo inadequado'),
-        }),
+        body: JSON.stringify(reportPayload),
       });
-      if (!res.ok) throw new Error();
+      if (isApiUnavailableResponse(res)) {
+        const fb = await submitReportToFirestore(reportPayload);
+        if (!fb) throw new Error();
+      } else if (!res.ok) {
+        throw new Error();
+      } else {
+        submitReportToFirestore(reportPayload).catch(() => {});
+      }
       setReportDraft(null);
       setReportReason('');
       onNotify(
@@ -437,6 +484,18 @@ export function FeedsAndChatTab({
         'success'
       );
     } catch {
+      const fb = await submitReportToFirestore(reportPayload);
+      if (fb) {
+        setReportDraft(null);
+        setReportReason('');
+        onNotify(
+          isEn
+            ? 'Report submitted to AllvaTronics moderation.'
+            : 'Denúncia enviada para a equipa de moderação.',
+          'success'
+        );
+        return;
+      }
       onNotify(isEn ? 'Failed to submit report.' : 'Falha ao enviar denúncia.', 'error');
     } finally {
       setSubmittingReport(false);

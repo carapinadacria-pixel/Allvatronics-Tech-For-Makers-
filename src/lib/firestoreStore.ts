@@ -12,6 +12,7 @@ import {
   deleteDoc,
   arrayUnion,
   arrayRemove,
+  onSnapshot,
 } from 'firebase/firestore';
 import { activeFirebaseConfig, auth, db, isRemixed } from '../firebase';
 import {
@@ -609,8 +610,104 @@ export async function setSupportAiAutoReplyInFirestore(enabled: boolean): Promis
   }
 }
 
-export async function loadChatMessagesFromFirestore(groupId: string): Promise<ChatMessage[]> {
-  if (!isFirestoreAvailable()) return [];
+export const SYSTEM_WELCOME_AUTHOR = 'AllvaTronics';
+export const SYSTEM_WELCOME_EMAIL = 'suporte@allvatronics.ao';
+const SYSTEM_WELCOME_LOGO = '/assets/aistudio/IMG_8017_c360fe63.jpeg';
+
+export function isSystemWelcomeMessage(m: Partial<ChatMessage> | null | undefined): boolean {
+  if (!m) return false;
+  return Boolean(
+    m.isSystem ||
+      m.id === 'boas-vindas-msg' ||
+      String(m.email || '').trim().toLowerCase() === SYSTEM_WELCOME_EMAIL
+  );
+}
+
+export function buildWelcomeMessage(
+  groupId: string,
+  groupNamePt?: string,
+  ownerUid?: string
+): ChatMessage {
+  const safeGid = safeDocId(groupId || 'geral');
+  const label = (groupNamePt || (safeGid === 'geral' ? 'Comunidade Geral' : safeGid)).trim();
+  const text =
+    safeGid === 'geral'
+      ? 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.'
+      : `Bem-vindos à área #${label} da AllvaTronics! Partilhem projetos, dúvidas e conteúdos técnicos com respeito.`;
+  return {
+    id: 'boas-vindas-msg',
+    groupId: safeGid,
+    userId: ownerUid || auth?.currentUser?.uid || 'allvatronics-system',
+    email: SYSTEM_WELCOME_EMAIL,
+    authorName: SYSTEM_WELCOME_AUTHOR,
+    photoDataUrl: SYSTEM_WELCOME_LOGO,
+    text,
+    isSystem: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+export function ensureWelcomeMessageInList(
+  groupId: string,
+  messages: ChatMessage[],
+  groupNamePt?: string
+): ChatMessage[] {
+  const normalized = messages.map((m) =>
+    isSystemWelcomeMessage(m)
+      ? {
+          ...m,
+          authorName: SYSTEM_WELCOME_AUTHOR,
+          email: SYSTEM_WELCOME_EMAIL,
+          photoDataUrl: m.photoDataUrl || SYSTEM_WELCOME_LOGO,
+          isSystem: true,
+        }
+      : m
+  );
+  const hasWelcome = normalized.some((m) => isSystemWelcomeMessage(m));
+  if (!hasWelcome) {
+    return [buildWelcomeMessage(groupId, groupNamePt), ...normalized];
+  }
+  return normalized;
+}
+
+export async function ensureGroupWelcomeMessageInFirestore(
+  groupId: string,
+  groupNamePt?: string
+): Promise<void> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return;
+  try {
+    const safeGid = safeDocId(groupId);
+    const ref = doc(db, 'chat_groups', safeGid, 'messages', 'boas-vindas-msg');
+    const snap = await getDoc(ref).catch(() => null);
+    const welcome = buildWelcomeMessage(safeGid, groupNamePt, auth.currentUser.uid);
+    if (!snap?.exists()) {
+      await setDoc(ref, welcome);
+    } else {
+      const existing = snap.data() as any;
+      if (existing?.authorName !== SYSTEM_WELCOME_AUTHOR || !existing?.isSystem) {
+        await setDoc(
+          ref,
+          {
+            ...existing,
+            authorName: SYSTEM_WELCOME_AUTHOR,
+            email: SYSTEM_WELCOME_EMAIL,
+            photoDataUrl: SYSTEM_WELCOME_LOGO,
+            isSystem: true,
+          },
+          { merge: true }
+        );
+      }
+    }
+  } catch {
+    // Non-admins may not have update permissions on legacy welcome messages; UI normalizes cleanly.
+  }
+}
+
+export async function loadChatMessagesFromFirestore(
+  groupId: string,
+  groupNamePt?: string
+): Promise<ChatMessage[]> {
+  if (!isFirestoreAvailable()) return [buildWelcomeMessage(groupId, groupNamePt)];
   try {
     const q = query(
       collection(db, 'chat_groups', safeDocId(groupId), 'messages'),
@@ -618,9 +715,10 @@ export async function loadChatMessagesFromFirestore(groupId: string): Promise<Ch
       limit(120)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatMessage[];
+    const msgs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatMessage[];
+    return ensureWelcomeMessageInList(groupId, msgs, groupNamePt);
   } catch {
-    return [];
+    return [buildWelcomeMessage(groupId, groupNamePt)];
   }
 }
 
@@ -634,6 +732,20 @@ export async function sendChatMessageToFirestore(groupId: string, message: ChatM
     return true;
   } catch (err) {
     console.warn('[firestoreStore] sendChatMessageToFirestore error:', err);
+    return false;
+  }
+}
+
+export async function deleteChatMessageFromFirestore(
+  groupId: string,
+  msgId: string
+): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !groupId || !msgId) return false;
+  try {
+    await deleteDoc(doc(db, 'chat_groups', safeDocId(groupId), 'messages', safeDocId(msgId)));
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] deleteChatMessageFromFirestore error:', err);
     return false;
   }
 }
@@ -696,6 +808,7 @@ export async function syncCatalogToFirestore(payload: {
       },
       { merge: true }
     );
+    invalidateCommunityCache();
     return true;
   } catch {
     return false;
@@ -706,6 +819,8 @@ export async function deleteFeedFromFirestore(feedId: string) {
   if (!isFirestoreAvailable() || !auth?.currentUser) return false;
   try {
     await deleteDoc(doc(db, 'community_feeds', safeDocId(feedId)));
+    invalidateCommunityCache();
+    invalidateAdminCache();
     return true;
   } catch {
     return false;
@@ -974,19 +1089,23 @@ export async function initializeFirestoreCollections(): Promise<{
         id: 'boas-vindas-msg',
         groupId: 'geral',
         userId: uid,
-        email: userEmail,
-        authorName: userName,
+        email: SYSTEM_WELCOME_EMAIL,
+        authorName: SYSTEM_WELCOME_AUTHOR,
+        photoDataUrl: SYSTEM_WELCOME_LOGO,
         text: 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.',
-        createdAt: nowIso,
+        isSystem: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
       },
       restData: {
         id: 'boas-vindas-msg',
         groupId: 'geral',
         userId: uid,
-        email: userEmail,
-        authorName: userName,
+        email: SYSTEM_WELCOME_EMAIL,
+        authorName: SYSTEM_WELCOME_AUTHOR,
+        photoDataUrl: SYSTEM_WELCOME_LOGO,
         text: 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.',
-        createdAt: nowIso,
+        isSystem: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
       },
     },
     {
@@ -995,8 +1114,9 @@ export async function initializeFirestoreCollections(): Promise<{
       path: ['community_feeds', 'boas-vindas'],
       data: {
         id: 'boas-vindas',
-        authorEmail: userEmail,
-        authorName: userName,
+        authorEmail: SYSTEM_WELCOME_EMAIL,
+        authorName: SYSTEM_WELCOME_AUTHOR,
+        authorPhoto: SYSTEM_WELCOME_LOGO,
         title: 'Bem-vindo à AllvaTronics Tech for Makers',
         caption:
           'A comunidade e a loja estão ligadas em tempo real ao Firestore. Partilhe os seus projetos de esquemáticos, PCB e 3D!',
@@ -1008,8 +1128,9 @@ export async function initializeFirestoreCollections(): Promise<{
       },
       restData: {
         id: 'boas-vindas',
-        authorEmail: userEmail,
-        authorName: userName,
+        authorEmail: SYSTEM_WELCOME_EMAIL,
+        authorName: SYSTEM_WELCOME_AUTHOR,
+        authorPhoto: SYSTEM_WELCOME_LOGO,
         title: 'Bem-vindo à AllvaTronics Tech for Makers',
         caption:
           'A comunidade e a loja estão ligadas em tempo real ao Firestore. Partilhe os seus projetos de esquemáticos, PCB e 3D!',
@@ -1193,6 +1314,8 @@ export async function saveSettingsInFirestore(partial: {
       },
       { merge: true }
     );
+    invalidateCommunityCache();
+    invalidateAdminCache();
     return true;
   } catch (err) {
     console.warn('[firestoreStore] saveSettingsInFirestore error:', err);
@@ -1212,6 +1335,8 @@ export async function createFeedInFirestore(feed: CommunityFeedPost): Promise<Co
       createdAt: feed.createdAt || new Date().toISOString(),
     };
     await setDoc(doc(db, 'community_feeds', id), payload);
+    invalidateCommunityCache();
+    invalidateAdminCache();
     return payload;
   } catch (err) {
     console.warn('[firestoreStore] createFeedInFirestore error:', err);
@@ -1226,6 +1351,7 @@ export async function updateFeedInteractionsInFirestore(
   if (!isFirestoreAvailable() || !auth?.currentUser) return false;
   try {
     await updateDoc(doc(db, 'community_feeds', safeDocId(feedId)), payload);
+    invalidateCommunityCache();
     return true;
   } catch (err) {
     console.warn('[firestoreStore] updateFeedInteractionsInFirestore error:', err);
@@ -1240,9 +1366,19 @@ export async function createChatGroupInFirestore(group: ChatGroup): Promise<Chat
     const payload: ChatGroup = {
       ...group,
       id,
+      descriptionPt:
+        (group.descriptionPt || '').trim() ||
+        `Espaço oficial AllvaTronics para ${group.namePt || id}.`,
+      descriptionEn:
+        (group.descriptionEn || '').trim() ||
+        `Official AllvaTronics space for ${group.nameEn || group.namePt || id}.`,
+      createdBy: SYSTEM_WELCOME_AUTHOR,
       createdAt: group.createdAt || new Date().toISOString(),
     };
     await setDoc(doc(db, 'chat_groups', id), payload);
+    await ensureGroupWelcomeMessageInFirestore(id, payload.namePt).catch(() => {});
+    invalidateCommunityCache();
+    invalidateAdminCache();
     return payload;
   } catch (err) {
     console.warn('[firestoreStore] createChatGroupInFirestore error:', err);
@@ -1254,6 +1390,8 @@ export async function deleteChatGroupInFirestore(groupId: string): Promise<boole
   if (!isFirestoreAvailable() || !auth?.currentUser || groupId === 'geral') return false;
   try {
     await deleteDoc(doc(db, 'chat_groups', safeDocId(groupId)));
+    invalidateCommunityCache();
+    invalidateAdminCache();
     return true;
   } catch (err) {
     console.warn('[firestoreStore] deleteChatGroupInFirestore error:', err);
@@ -1294,6 +1432,7 @@ export async function saveAdminRoleInFirestore(
       addedBy: auth.currentUser.email || SUPER_ADMIN_EMAIL,
       addedAt: new Date().toISOString(),
     });
+    invalidateAdminCache();
     return true;
   } catch (err) {
     console.warn('[firestoreStore] saveAdminRoleInFirestore error:', err);
@@ -1307,6 +1446,7 @@ export async function deleteAdminRoleInFirestore(email: string): Promise<boolean
   if (!cleanEmail || isSuperAdminEmail(cleanEmail)) return false;
   try {
     await deleteDoc(doc(db, 'admins', cleanEmail));
+    invalidateAdminCache();
     return true;
   } catch (err) {
     console.warn('[firestoreStore] deleteAdminRoleInFirestore error:', err);
@@ -1325,6 +1465,7 @@ export async function updateReportStatusInFirestore(
       resolvedBy: auth.currentUser.email || '',
       resolvedAt: new Date().toISOString(),
     });
+    invalidateAdminCache();
     return true;
   } catch (err) {
     console.warn('[firestoreStore] updateReportStatusInFirestore error:', err);
@@ -1437,43 +1578,16 @@ export async function loadAdminOverviewFromFirestore(
     const currentUid = auth.currentUser.uid;
     const currentEmail = String(auth.currentUser.email || '').trim().toLowerCase();
 
-    const users = profilesSnap
-      ? profilesSnap.docs.map((d) => {
-          const data = d.data() as any;
-          const uid = String(data.userId || d.id);
-          const resolvedEmail = String(
-            data.email || (uid === currentUid ? currentEmail : '')
-          )
-            .trim()
-            .toLowerCase();
-          const adminMatch = resolvedEmail ? adminsMap.get(resolvedEmail) : null;
-          const resolvedRole: AdminRole = isSuperAdminEmail(resolvedEmail)
-            ? 'super_admin'
-            : adminMatch?.role || 'user';
-          const lastSeenAt =
-            toIsoStringSafe(data.lastSeenAt) ||
-            toIsoStringSafe(data.updatedAt) ||
-            toIsoStringSafe(data.createdAt) ||
-            '';
-          const lastLoginAt =
-            toIsoStringSafe(data.lastLoginAt) ||
-            lastSeenAt ||
-            toIsoStringSafe(data.createdAt) ||
-            '';
-          return {
-            userId: uid,
-            email: resolvedEmail,
-            displayName: data.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : 'Maker'),
-            bio: data.bio || '',
-            photoDataUrl: data.photoDataUrl || '',
-            role: resolvedRole,
-            banned: Boolean(data.banned),
-            lastSeenAt,
-            lastLoginAt,
-            createdAt: toIsoStringSafe(data.createdAt) || '',
-          };
-        })
+    const rawProfiles = profilesSnap
+      ? profilesSnap.docs.map((d) => ({ docId: d.id, data: d.data() as any }))
       : [];
+    const { users } = deduplicateAndNormalizeProfiles(
+      rawProfiles,
+      adminsMap,
+      currentUid,
+      currentEmail,
+      role === 'super_admin' || isSuperAdminEmail(currentEmail)
+    );
 
     // Ensure online users & most recently active users always appear first
     users.sort((a, b) => {
@@ -1608,6 +1722,299 @@ export async function loadAdminOverviewFromFirestore(
   } catch (err) {
     console.warn('[firestoreStore] loadAdminOverviewFromFirestore error:', err);
     return cachedAdminOverview?.data || null;
+  }
+}
+
+/* ========================================================================== */
+/* Profile deduplication, admin helpers & bounded real-time subscriptions     */
+/* ========================================================================== */
+
+const cleanedDuplicateProfileIds = new Set<string>();
+
+export async function deleteStoreProfileFromFirestore(profileId: string): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !profileId) return false;
+  try {
+    await deleteDoc(doc(db, 'store_profiles', safeDocId(profileId)));
+    invalidateAdminCache();
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] deleteStoreProfileFromFirestore error:', err);
+    return false;
+  }
+}
+
+export async function toggleBanUserInFirestore(
+  profileId: string,
+  banned: boolean
+): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !profileId) return false;
+  try {
+    await setDoc(
+      doc(db, 'store_profiles', safeDocId(profileId)),
+      { banned, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    invalidateAdminCache();
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] toggleBanUserInFirestore error:', err);
+    return false;
+  }
+}
+
+function deduplicateAndNormalizeProfiles(
+  rawDocs: Array<{ docId: string; data: any }>,
+  adminsMap: Map<string, any>,
+  currentUid: string,
+  currentEmail: string,
+  cleanupAsSuperAdmin: boolean
+) {
+  type NormalizedProfile = {
+    docId: string;
+    userId: string;
+    email: string;
+    displayName: string;
+    bio: string;
+    photoDataUrl: string;
+    role: AdminRole;
+    banned: boolean;
+    lastSeenAt: string;
+    lastLoginAt: string;
+    createdAt: string;
+  };
+
+  const normalized: NormalizedProfile[] = rawDocs.map(({ docId, data }) => {
+    const uid = String(data?.userId || docId);
+    const resolvedEmail = String(
+      data?.email || (uid === currentUid || docId === currentUid ? currentEmail : '')
+    )
+      .trim()
+      .toLowerCase();
+    const adminMatch = resolvedEmail ? adminsMap.get(resolvedEmail) : null;
+    const resolvedRole: AdminRole = isSuperAdminEmail(resolvedEmail)
+      ? 'super_admin'
+      : adminMatch?.role || 'user';
+    const lastSeenAt =
+      toIsoStringSafe(data?.lastSeenAt) ||
+      toIsoStringSafe(data?.updatedAt) ||
+      toIsoStringSafe(data?.createdAt) ||
+      '';
+    const lastLoginAt =
+      toIsoStringSafe(data?.lastLoginAt) ||
+      lastSeenAt ||
+      toIsoStringSafe(data?.createdAt) ||
+      '';
+    return {
+      docId,
+      userId: uid,
+      email: resolvedEmail,
+      displayName: data?.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : 'Maker'),
+      bio: data?.bio || '',
+      photoDataUrl: data?.photoDataUrl || '',
+      role: resolvedRole,
+      banned: Boolean(data?.banned),
+      lastSeenAt,
+      lastLoginAt,
+      createdAt: toIsoStringSafe(data?.createdAt) || '',
+    };
+  });
+
+  const staleIds: string[] = [];
+
+  // 1) Deduplicate by lowercase email keeping the newest (preferring active currentUid on tie)
+  const byEmail = new Map<string, NormalizedProfile>();
+  const withoutEmail: NormalizedProfile[] = [];
+  const scoreProfile = (p: NormalizedProfile) => {
+    const ts = Date.parse(p.lastSeenAt || p.lastLoginAt || p.createdAt || '') || 0;
+    const currentBonus = p.docId === currentUid || p.userId === currentUid ? 1 : 0;
+    return { ts, currentBonus };
+  };
+
+  for (const p of normalized) {
+    if (!p.email) {
+      withoutEmail.push(p);
+      continue;
+    }
+    const existing = byEmail.get(p.email);
+    if (!existing) {
+      byEmail.set(p.email, p);
+      continue;
+    }
+    const ps = scoreProfile(p);
+    const es = scoreProfile(existing);
+    const keepNew =
+      ps.ts > es.ts || (ps.ts === es.ts && ps.currentBonus > es.currentBonus);
+    if (keepNew) {
+      staleIds.push(existing.docId);
+      byEmail.set(p.email, p);
+    } else {
+      staleIds.push(p.docId);
+    }
+  }
+
+  // 2) Drop orphan legacy profiles without email when a verified profile shares the exact displayName
+  const verifiedNames = new Set(
+    Array.from(byEmail.values()).map((p) => normalizeText(p.displayName).trim()).filter(Boolean)
+  );
+  const keptNoEmail: NormalizedProfile[] = [];
+  for (const orphan of withoutEmail) {
+    const normName = normalizeText(orphan.displayName).trim();
+    if (normName && verifiedNames.has(normName)) {
+      staleIds.push(orphan.docId);
+    } else {
+      keptNoEmail.push(orphan);
+    }
+  }
+
+  // Automatically remove stale duplicate documents when signed in as Super Admin
+  if (cleanupAsSuperAdmin && staleIds.length > 0 && isFirestoreAvailable()) {
+    for (const staleId of staleIds) {
+      if (!staleId || staleId === currentUid || cleanedDuplicateProfileIds.has(staleId)) continue;
+      cleanedDuplicateProfileIds.add(staleId);
+      deleteDoc(doc(db, 'store_profiles', staleId)).catch(() => {});
+    }
+  }
+
+  const users = [...Array.from(byEmail.values()), ...keptNoEmail].map(({ docId: _ignored, ...u }) => u);
+  return { users, staleIds };
+}
+
+export function subscribeFeedsFromFirestore(
+  onUpdate: (feeds: CommunityFeedPost[]) => void
+): () => void {
+  if (!isFirestoreAvailable()) return () => {};
+  try {
+    const q = query(collection(db, 'community_feeds'), orderBy('createdAt', 'desc'), limit(30));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as CommunityFeedPost[];
+        if (cachedCommunitySnapshot) {
+          cachedCommunitySnapshot = {
+            data: { ...cachedCommunitySnapshot.data, feeds: list },
+            ts: Date.now(),
+          };
+        }
+        onUpdate(list);
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export function subscribeChatGroupsFromFirestore(
+  onUpdate: (groups: ChatGroup[]) => void
+): () => void {
+  if (!isFirestoreAvailable()) return () => {};
+  try {
+    const q = query(collection(db, 'chat_groups'), limit(25));
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (snap.empty) return;
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatGroup[];
+        if (cachedCommunitySnapshot) {
+          cachedCommunitySnapshot = {
+            data: { ...cachedCommunitySnapshot.data, chatGroups: list },
+            ts: Date.now(),
+          };
+        }
+        onUpdate(list);
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export function subscribeChatMessagesFromFirestore(
+  groupId: string,
+  onUpdate: (messages: ChatMessage[]) => void,
+  groupNamePt?: string
+): () => void {
+  if (!isFirestoreAvailable() || !groupId) return () => {};
+  try {
+    const q = query(
+      collection(db, 'chat_groups', safeDocId(groupId), 'messages'),
+      orderBy('createdAt', 'asc'),
+      limit(120)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const msgs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatMessage[];
+        onUpdate(ensureWelcomeMessageInList(groupId, msgs, groupNamePt));
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export function subscribeAdminProfilesFromFirestore(
+  adminsList: Array<{ email: string; role: AdminRole }>,
+  onUpdate: (users: any[], onlineMembers: any[]) => void
+): () => void {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return () => {};
+  try {
+    const q = query(collection(db, 'store_profiles'), limit(120));
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (!auth?.currentUser) return;
+        const adminsMap = new Map<string, any>();
+        for (const saEmail of SUPER_ADMIN_EMAILS) {
+          adminsMap.set(saEmail, { email: saEmail, role: 'super_admin' });
+        }
+        for (const adm of adminsList || []) {
+          const email = String(adm.email || '').trim().toLowerCase();
+          if (email) {
+            adminsMap.set(email, {
+              email,
+              role: isSuperAdminEmail(email) ? 'super_admin' : adm.role || 'admin',
+            });
+          }
+        }
+        const currentUid = auth.currentUser.uid;
+        const currentEmail = String(auth.currentUser.email || '').trim().toLowerCase();
+        const rawDocs = snap.docs.map((d) => ({ docId: d.id, data: d.data() as any }));
+        const { users } = deduplicateAndNormalizeProfiles(
+          rawDocs,
+          adminsMap,
+          currentUid,
+          currentEmail,
+          isSuperAdminEmail(currentEmail)
+        );
+        users.sort((a, b) => {
+          const aOnline = isTimestampOnline(a.lastSeenAt) ? 1 : 0;
+          const bOnline = isTimestampOnline(b.lastSeenAt) ? 1 : 0;
+          if (aOnline !== bOnline) return bOnline - aOnline;
+          const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || '') || 0;
+          const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || '') || 0;
+          return bMs - aMs;
+        });
+        const onlineMembers = users
+          .filter((u) => isTimestampOnline(u.lastSeenAt))
+          .map((u) => ({
+            userId: u.userId,
+            email: u.email,
+            displayName: u.displayName,
+            photoDataUrl: u.photoDataUrl || '',
+            role: u.role,
+            activeGroupId: 'geral',
+            online: true,
+            lastSeenAt: u.lastSeenAt,
+          }));
+        onUpdate(users, onlineMembers);
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
   }
 }
 

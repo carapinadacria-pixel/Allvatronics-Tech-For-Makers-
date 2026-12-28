@@ -52,7 +52,7 @@ service cloud.firestore {
 
     function isValidProject(data) {
       return data.keys().hasAll(['ownerId', 'name', 'elements', 'pcbElements', 'updateAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'elements', 'pcbElements', 'code', 'blocks', 'updateAt', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'elements', 'pcbElements', 'code', 'blocks', 'mode', 'updateAt', 'createdAt'])
         && data.ownerId is string
         && data.ownerId == request.auth.uid
         && data.name is string
@@ -64,6 +64,7 @@ service cloud.firestore {
         && data.pcbElements.size() <= 850000
         && (!('code' in data) || (data.code is string && data.code.size() <= 100000))
         && (!('blocks' in data) || (data.blocks is string && data.blocks.size() <= 100000))
+        && (!('mode' in data) || (data.mode is string && data.mode in ['beginner', 'pro']))
         && data.updateAt is timestamp
         && (!('createdAt' in data) || data.createdAt is timestamp);
     }
@@ -158,7 +159,7 @@ service cloud.firestore {
         && isValidProject(incoming())
         && incoming().ownerId == existing().ownerId
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'elements', 'pcbElements', 'code', 'blocks', 'updateAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'elements', 'pcbElements', 'code', 'blocks', 'mode', 'updateAt'])
         && incoming().updateAt == request.time;
       allow delete: if isValidId(projectId) && isVerifiedUser() && existing().ownerId == request.auth.uid;
     }
@@ -389,8 +390,9 @@ service cloud.firestore {
 
       match /messages/{msgId} {
         allow get, list: if isSignedIn();
-        allow create: if isValidId(msgId) && isSignedIn() && incoming().userId == request.auth.uid;
-        allow update, delete: if isStoreAdmin();
+        allow create: if isValidId(msgId) && isSignedIn() && (incoming().userId == request.auth.uid || isStoreAdmin());
+        allow update: if isStoreAdmin();
+        allow delete: if isStoreAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
       }
     }
 

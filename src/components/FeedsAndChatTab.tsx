@@ -27,11 +27,15 @@ import {
 import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
 import {
   apiUrl,
+  deleteChatMessageFromFirestore,
   deleteFeedFromFirestore,
+  ensureGroupWelcomeMessageInFirestore,
   isApiUnavailableResponse,
-  loadChatMessagesFromFirestore,
+  isSystemWelcomeMessage,
   sendChatMessageToFirestore,
   submitReportToFirestore,
+  subscribeChatMessagesFromFirestore,
+  SYSTEM_WELCOME_AUTHOR,
   updateFeedInteractionsInFirestore,
 } from '../lib/firestoreStore';
 
@@ -208,23 +212,27 @@ export function FeedsAndChatTab({
     [onlineMembers, activeGroup]
   );
 
-  // Fetch messages directly from shared Firestore when activeGroup changes
+  // Real-time messages subscription for active chat area (includes AllvaTronics welcome normalization)
   useEffect(() => {
     if (subTab !== 'chat' || !activeGroup?.id) return;
-    let active = true;
     setLoadingMsgs(true);
-    loadChatMessagesFromFirestore(activeGroup.id)
-      .then((fbMsgs) => {
-        if (active) onMessagesLoaded(activeGroup.id, fbMsgs);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingMsgs(false);
-      });
+    if (isAdmin) {
+      ensureGroupWelcomeMessageInFirestore(activeGroup.id, activeGroup.namePt).catch(() => {});
+    }
+    const unsub = subscribeChatMessagesFromFirestore(
+      activeGroup.id,
+      (fbMsgs) => {
+        onMessagesLoaded(activeGroup.id, fbMsgs);
+        setLoadingMsgs(false);
+      },
+      activeGroup.namePt
+    );
+    const fallbackTimer = window.setTimeout(() => setLoadingMsgs(false), 1800);
     return () => {
-      active = false;
+      window.clearTimeout(fallbackTimer);
+      unsub();
     };
-  }, [subTab, activeGroup?.id]);
+  }, [subTab, activeGroup?.id, activeGroup?.namePt, isAdmin]);
 
   // Auto-scroll chat feed when new messages arrive
   useEffect(() => {
@@ -454,18 +462,27 @@ export function FeedsAndChatTab({
     }
   };
 
-  const handleDeleteMessage = async (groupId: string, msgId: string) => {
-    if (!isAdmin) return;
+  const handleDeleteMessage = async (groupId: string, msg: ChatMessage) => {
+    const isSys = isSystemWelcomeMessage(msg);
+    const isOwn = msg.userId === me.userId;
+    if (!isAdmin && (!isOwn || isSys)) return;
+    const prevList = messagesByGroup[groupId] || [];
+    onMessagesLoaded(
+      groupId,
+      prevList.filter((m) => m.id !== msg.id)
+    );
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(
-        `/api/admin/messages/${encodeURIComponent(groupId)}/${encodeURIComponent(msgId)}`,
-        { method: 'DELETE', headers }
-      );
-      if (!res.ok) throw new Error();
+      const ok = await deleteChatMessageFromFirestore(groupId, msg.id);
+      if (!ok) throw new Error();
       onNotify(isEn ? 'Message removed.' : 'Mensagem apagada.', 'info');
     } catch {
-      onNotify(isEn ? 'Failed to delete message.' : 'Falha ao apagar mensagem.', 'error');
+      onMessagesLoaded(groupId, prevList);
+      onNotify(
+        isEn
+          ? 'Could not delete message. Check permissions and try again.'
+          : 'Falha ao apagar mensagem. Verifique as permissões e tente novamente.',
+        'error'
+      );
     }
   };
 
@@ -1001,7 +1018,19 @@ export function FeedsAndChatTab({
                   <span>{activeGroup ? (isEn ? activeGroup.nameEn : activeGroup.namePt) : 'Geral'}</span>
                 </div>
                 <p className="text-[11px] text-slate-400 truncate">
-                  {activeGroup ? (isEn ? activeGroup.descriptionEn : activeGroup.descriptionPt) : ''}
+                  {activeGroup
+                    ? (() => {
+                        const rawDesc = String(
+                          (isEn ? activeGroup.descriptionEn : activeGroup.descriptionPt) || ''
+                        ).trim();
+                        if (!rawDesc || /weya alberto/i.test(rawDesc)) {
+                          return isEn
+                            ? 'Official AllvaTronics community space for projects and questions.'
+                            : 'Espaço oficial AllvaTronics para projetos, dúvidas e partilhas.';
+                        }
+                        return rawDesc.replace(/weya alberto/gi, SYSTEM_WELCOME_AUTHOR);
+                      })()
+                    : ''}
                 </p>
               </div>
               <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg shrink-0">
@@ -1024,7 +1053,13 @@ export function FeedsAndChatTab({
                 </div>
               ) : (
                 activeMessages.map((m) => {
-                  const isMine = m.userId === me.userId;
+                  const isSys = isSystemWelcomeMessage(m);
+                  const isMine = !isSys && m.userId === me.userId;
+                  const canDeleteMsg = isAdmin || (isMine && !isSys);
+                  const labelName = isSys ? SYSTEM_WELCOME_AUTHOR : m.authorName;
+                  const avatarSrc = isSys
+                    ? '/assets/aistudio/IMG_8017_c360fe63.jpeg'
+                    : m.photoDataUrl;
                   return (
                     <div
                       key={m.id}
@@ -1032,29 +1067,35 @@ export function FeedsAndChatTab({
                     >
                       <button
                         type="button"
-                        onClick={() =>
-                          openPublicProfile(m.userId, m.authorName, m.photoDataUrl, m.email)
-                        }
-                        className="shrink-0 mt-0.5 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        disabled={isSys}
+                        onClick={() => {
+                          if (isSys) return;
+                          openPublicProfile(m.userId, labelName, avatarSrc, m.email);
+                        }}
+                        className={`shrink-0 mt-0.5 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                          isSys ? 'cursor-default' : 'cursor-pointer'
+                        }`}
                         title={
-                          isMine
-                            ? isEn
-                              ? 'Open my profile'
-                              : 'Abrir o meu perfil'
-                            : isEn
-                              ? 'View public profile'
-                              : 'Ver perfil público'
+                          isSys
+                            ? SYSTEM_WELCOME_AUTHOR
+                            : isMine
+                              ? isEn
+                                ? 'Open my profile'
+                                : 'Abrir o meu perfil'
+                              : isEn
+                                ? 'View public profile'
+                                : 'Ver perfil público'
                         }
                       >
-                        {m.photoDataUrl ? (
+                        {avatarSrc ? (
                           <img
-                            src={m.photoDataUrl}
-                            alt={m.authorName}
+                            src={avatarSrc}
+                            alt={labelName}
                             className="w-7 h-7 rounded-full object-cover"
                           />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-indigo-500/20 text-indigo-200 text-xs font-bold flex items-center justify-center">
-                            {m.authorName.slice(0, 1).toUpperCase()}
+                            {labelName.slice(0, 1).toUpperCase()}
                           </div>
                         )}
                       </button>
@@ -1063,16 +1104,22 @@ export function FeedsAndChatTab({
                         <div className="flex items-center gap-2 text-[10px] text-slate-400">
                           <button
                             type="button"
-                            onClick={() =>
-                              openPublicProfile(m.userId, m.authorName, m.photoDataUrl, m.email)
-                            }
-                            className="font-semibold text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
+                            disabled={isSys}
+                            onClick={() => {
+                              if (isSys) return;
+                              openPublicProfile(m.userId, labelName, avatarSrc, m.email);
+                            }}
+                            className={`font-semibold transition-colors ${
+                              isSys
+                                ? 'text-emerald-300 cursor-default'
+                                : 'text-slate-200 hover:text-emerald-300 cursor-pointer'
+                            }`}
                           >
-                            {m.authorName}
+                            {labelName}
                           </button>
                           <span className="font-mono tabular-nums">{formatTime(m.createdAt)}</span>
-                          <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
-                            {!isMine && (
+                          <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                            {!isMine && !isSys && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1082,7 +1129,7 @@ export function FeedsAndChatTab({
                                     groupId: m.groupId,
                                     reportedUserId: m.userId,
                                     reportedEmail: m.email,
-                                    reportedName: m.authorName,
+                                    reportedName: labelName,
                                     excerpt: m.text,
                                   })
                                 }
@@ -1092,11 +1139,11 @@ export function FeedsAndChatTab({
                                 <Flag className="w-3 h-3" />
                               </button>
                             )}
-                            {isAdmin && (
+                            {canDeleteMsg && (
                               <button
                                 type="button"
-                                onClick={() => handleDeleteMessage(m.groupId, m.id)}
-                                className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                                onClick={() => handleDeleteMessage(m.groupId, m)}
+                                className="text-slate-400 hover:text-rose-400 cursor-pointer"
                                 title={isEn ? 'Delete message' : 'Apagar mensagem'}
                               >
                                 <Trash2 className="w-3 h-3" />

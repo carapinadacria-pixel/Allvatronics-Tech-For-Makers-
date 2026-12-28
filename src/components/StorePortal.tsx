@@ -56,6 +56,8 @@ import {
   saveOrderToFirestore,
   savePartnershipToFirestore,
   saveStoreProfileToFirestore,
+  subscribeChatGroupsFromFirestore,
+  subscribeFeedsFromFirestore,
   toggleSavedProductInFirestore,
 } from '../lib/firestoreStore';
 import { generateInvoicePdf } from '../lib/invoicePdf';
@@ -220,8 +222,8 @@ export function StorePortal({
   const [flyingTokens, setFlyingTokens] = useState<FlyingCartToken[]>([]);
   const [cartBounce, setCartBounce] = useState(false);
 
-  const loadCommunityInit = useCallback(async () => {
-    const fb = await loadCommunityFromFirestore(me.email);
+  const loadCommunityInit = useCallback(async (force = false) => {
+    const fb = await loadCommunityFromFirestore(me.email, { force });
     if (fb) {
       setUserRole(fb.role);
       if (fb.maintenance) setMaintenance(fb.maintenance);
@@ -262,9 +264,19 @@ export function StorePortal({
     };
   }, [userKey]);
 
-  // Bootstrap community & RBAC on mount
+  // Bootstrap community & RBAC on mount + live real-time Firestore subscriptions
   useEffect(() => {
     loadCommunityInit();
+    const unsubFeeds = subscribeFeedsFromFirestore((liveFeeds) => {
+      setFeeds(liveFeeds);
+    });
+    const unsubGroups = subscribeChatGroupsFromFirestore((liveGroups) => {
+      setChatGroups(liveGroups);
+    });
+    return () => {
+      unsubFeeds();
+      unsubGroups();
+    };
   }, [loadCommunityInit]);
 
   // Silent one-time Firestore base collection initialization for Super Admins
@@ -1164,7 +1176,7 @@ export function StorePortal({
                 setBankSettings(nextBank);
                 setProvinceDeliverySettings(nextProvinces);
               }}
-              onCatalogRefresh={loadCommunityInit}
+              onCatalogRefresh={() => loadCommunityInit(true)}
               onNotify={showToast}
             />
           )}

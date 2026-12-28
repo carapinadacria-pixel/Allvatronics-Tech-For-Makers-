@@ -67,6 +67,7 @@ import {
   createFeedInFirestore,
   deleteAdminRoleInFirestore,
   deleteChatGroupInFirestore,
+  deleteChatMessageFromFirestore,
   deleteFeedFromFirestore,
   getCachedAdminOverview,
   isApiUnavailableResponse,
@@ -77,6 +78,8 @@ import {
   saveAdminRoleInFirestore,
   saveSettingsInFirestore,
   setSupportAiAutoReplyInFirestore,
+  subscribeAdminProfilesFromFirestore,
+  toggleBanUserInFirestore,
   updateReportStatusInFirestore,
   updateSupportThreadStatusInFirestore,
 } from '../lib/firestoreStore';
@@ -532,13 +535,17 @@ export function AdminPanelTab({
   const recentLoginsList = useMemo(() => {
     if (!overview?.users?.length) return [];
     return [...overview.users]
-      .filter((u) => Boolean(u.lastLoginAt || u.lastSeenAt))
+      .filter(
+        (u) =>
+          (u.role === 'super_admin' || u.role === 'admin') &&
+          Boolean(u.lastLoginAt || u.lastSeenAt)
+      )
       .sort((a, b) => {
         const aMs = Date.parse(a.lastLoginAt || a.lastSeenAt || '') || 0;
         const bMs = Date.parse(b.lastLoginAt || b.lastSeenAt || '') || 0;
         return bMs - aMs;
       })
-      .slice(0, 6);
+      .slice(0, 8);
   }, [overview?.users]);
 
   const handleDownloadOrderInvoice = async (orderId: string) => {
@@ -598,6 +605,31 @@ export function AdminPanelTab({
   useEffect(() => {
     fetchOverview();
   }, []);
+
+  // Live real-time listener for store_profiles so presence, deduplication & edits update immediately
+  useEffect(() => {
+    if (!overview?.admins) return;
+    const unsub = subscribeAdminProfilesFromFirestore(
+      overview.admins,
+      (liveUsers, liveOnlineMembers) => {
+        setOverview((prev) =>
+          prev
+            ? {
+                ...prev,
+                users: liveUsers,
+                onlineMembers: liveOnlineMembers,
+                metrics: {
+                  ...prev.metrics,
+                  totalUsers: liveUsers.length,
+                  onlineNow: liveOnlineMembers.length,
+                },
+              }
+            : prev
+        );
+      }
+    );
+    return () => unsub();
+  }, [overview?.admins?.length]);
 
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
@@ -700,7 +732,7 @@ export function AdminPanelTab({
       setNewProdDesc('');
       setNewProdSpecs('');
       setNewProdVariants([]);
-      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(
         isEn
           ? 'Product added to the store with an automatic AT-... code!'
@@ -759,7 +791,7 @@ export function AdminPanelTab({
         throw new Error(d.error || (isEn ? 'Failed to update product.' : 'Erro ao atualizar produto.'));
       }
       setEditingProd(null);
-      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Product updated in real time!' : 'Produto atualizado em tempo real!', 'success');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to update product.' : 'Erro ao atualizar produto.'), 'error');
@@ -786,7 +818,7 @@ export function AdminPanelTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to save commissions.' : 'Falha ao guardar comissões.'));
-      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Affiliate commission percentages updated!' : 'Percentagens de comissão de afiliado atualizadas!', 'success');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to save commissions.' : 'Erro ao guardar comissões.'), 'error');
@@ -804,7 +836,7 @@ export function AdminPanelTab({
       });
       if (!res.ok) throw new Error();
       setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
-      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Product removed/hidden from the store.' : 'Produto removido/ocultado da loja.', 'info');
     } catch {
       onNotify(isEn ? 'Failed to remove product.' : 'Erro ao remover produto.', 'error');
@@ -821,7 +853,7 @@ export function AdminPanelTab({
       });
       if (!res.ok) throw new Error();
       setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
-      await Promise.all([onCatalogRefresh(), fetchOverview()]);
+      await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Product restored and visible in the store!' : 'Produto restaurado e visível na loja!', 'success');
     } catch {
       onNotify(isEn ? 'Failed to restore product.' : 'Erro ao restaurar produto.', 'error');
@@ -885,8 +917,7 @@ export function AdminPanelTab({
       setFeedCaption('');
       setFeedImage('');
       setFeedVideoUrl('');
-      await fetchOverview();
-      await onCatalogRefresh();
+      await Promise.all([fetchOverview(true), onCatalogRefresh()]);
       onNotify(isEn ? 'Post published to shared Feed!' : 'Publicação lançada no Feed partilhado!', 'success');
     } catch {
       onNotify(isEn ? 'Failed to publish to Feed.' : 'Erro ao publicar no Feed.', 'error');
@@ -896,13 +927,23 @@ export function AdminPanelTab({
   };
 
   const handleDeleteFeed = async (feedId: string) => {
+    const prevFeeds = overview?.feeds || [];
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            feeds: prev.feeds.filter((f) => f.id !== feedId),
+            metrics: { ...prev.metrics, totalFeeds: Math.max(0, prev.metrics.totalFeeds - 1) },
+          }
+        : prev
+    );
     try {
       const ok = await deleteFeedFromFirestore(feedId);
       if (!ok) throw new Error();
-      await fetchOverview();
-      await onCatalogRefresh();
+      await Promise.all([fetchOverview(true), onCatalogRefresh()]);
       onNotify(isEn ? 'Feed post removed.' : 'Feed removido.', 'info');
     } catch {
+      setOverview((prev) => (prev ? { ...prev, feeds: prevFeeds } : prev));
       onNotify(isEn ? 'Failed to remove post.' : 'Erro ao remover publicação.', 'error');
     }
   };
@@ -912,7 +953,6 @@ export function AdminPanelTab({
     if (!groupNamePt.trim()) return;
     setCreatingGroup(true);
     try {
-      const userEmail = auth?.currentUser?.email || SUPER_ADMIN_EMAIL;
       const slug = groupNamePt
         .trim()
         .toLowerCase()
@@ -925,16 +965,30 @@ export function AdminPanelTab({
         namePt: groupNamePt.trim(),
         nameEn: groupNamePt.trim(),
         category: groupCat.trim() || 'Científica',
-        descriptionPt: groupDesc.trim(),
-        descriptionEn: groupDesc.trim(),
-        createdBy: userEmail,
+        descriptionPt:
+          groupDesc.trim() ||
+          `Espaço oficial AllvaTronics para ${groupNamePt.trim()}.`,
+        descriptionEn:
+          groupDesc.trim() ||
+          `Official AllvaTronics space for ${groupNamePt.trim()}.`,
+        createdBy: 'AllvaTronics',
         createdAt: new Date().toISOString(),
       });
       if (!created) throw new Error();
       setGroupNamePt('');
       setGroupDesc('');
-      await fetchOverview();
-      await onCatalogRefresh();
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              chatGroups: [
+                ...prev.chatGroups.filter((g) => g.id !== created.id),
+                created,
+              ],
+            }
+          : prev
+      );
+      await Promise.all([fetchOverview(true), onCatalogRefresh()]);
       onNotify(isEn ? 'New scientific group created!' : 'Nova área científica criada!', 'success');
     } catch {
       onNotify(isEn ? 'Failed to create group.' : 'Erro ao criar área.', 'error');
@@ -944,55 +998,91 @@ export function AdminPanelTab({
   };
 
   const handleDeleteGroup = async (groupId: string) => {
+    const prevGroups = overview?.chatGroups || [];
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            chatGroups: prev.chatGroups.filter((g) => g.id !== groupId),
+          }
+        : prev
+    );
     try {
       const ok = await deleteChatGroupInFirestore(groupId);
       if (!ok) throw new Error();
-      await fetchOverview();
-      await onCatalogRefresh();
+      await Promise.all([fetchOverview(true), onCatalogRefresh()]);
       onNotify(isEn ? 'Group removed.' : 'Área removida.', 'info');
     } catch {
+      setOverview((prev) => (prev ? { ...prev, chatGroups: prevGroups } : prev));
       onNotify(isEn ? 'The General group cannot be removed.' : 'O grupo Geral não pode ser removido.', 'error');
     }
   };
 
   const handleResolveReport = async (id: string, status: 'resolved' | 'dismissed') => {
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            reports: prev.reports.map((r) => (r.id === id ? { ...r, status } : r)),
+          }
+        : prev
+    );
     try {
       const ok = await updateReportStatusInFirestore(id, status);
       if (!ok) throw new Error();
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Report status updated.' : 'Estado da denúncia atualizado.', 'success');
-    } catch {}
+    } catch {
+      await fetchOverview(true);
+    }
   };
 
   const handleDeleteReportedMsg = async (groupId: string, msgId: string) => {
     try {
-      const headers = await getAuthHeaders();
-      await fetch(
-        `/api/admin/messages/${encodeURIComponent(groupId)}/${encodeURIComponent(msgId)}`,
-        { method: 'DELETE', headers }
-      );
+      const ok = await deleteChatMessageFromFirestore(groupId, msgId);
+      if (!ok) throw new Error();
       onNotify(isEn ? 'Offensive message removed from the group.' : 'Mensagem ofensiva removida do grupo.', 'info');
-    } catch {}
+    } catch {
+      onNotify(isEn ? 'Failed to remove message.' : 'Erro ao remover mensagem.', 'error');
+    }
   };
 
   const handleToggleBanUser = async (user: TrackedUser) => {
     if (isSuperAdminEmail(user.email)) return;
+    const nextBanned = !user.banned;
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            users: prev.users.map((u) =>
+              u.userId === user.userId ? { ...u, banned: nextBanned } : u
+            ),
+          }
+        : prev
+    );
     try {
-      const headers = await getAuthHeaders();
-      const endpoint = user.banned ? '/api/admin/users/unban' : '/api/admin/users/ban';
-      await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ userId: user.userId, email: user.email }),
-      });
-      await fetchOverview();
+      const ok = await toggleBanUserInFirestore(user.userId, nextBanned);
+      if (!ok) throw new Error();
+      await fetchOverview(true);
       onNotify(
         user.banned
           ? isEn ? 'User reactivated.' : 'Utilizador reativado.'
           : isEn ? 'User suspended/removed.' : 'Utilizador removido/suspenso.',
         'info'
       );
-    } catch {}
+    } catch {
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              users: prev.users.map((u) =>
+                u.userId === user.userId ? { ...u, banned: user.banned } : u
+              ),
+            }
+          : prev
+      );
+      onNotify(isEn ? 'Failed to update user status.' : 'Erro ao atualizar estado do utilizador.', 'error');
+    }
   };
 
   const handleAddRole = async (e: React.FormEvent) => {
@@ -1003,7 +1093,7 @@ export function AdminPanelTab({
       const ok = await saveAdminRoleInFirestore(roleEmail.trim().toLowerCase(), roleLevel);
       if (!ok) throw new Error(isEn ? 'Permission denied by Firestore rules.' : 'Permissão negada pelas regras do Firestore.');
       setRoleEmail('');
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Admin permission updated!' : 'Permissão administrativa atualizada!', 'success');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to add administrator.' : 'Erro ao adicionar administrador.'), 'error');
@@ -1017,7 +1107,7 @@ export function AdminPanelTab({
     try {
       const ok = await deleteAdminRoleInFirestore(email);
       if (!ok) throw new Error();
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Administrator removed.' : 'Administrador removido.', 'info');
     } catch {}
   };
@@ -1035,8 +1125,7 @@ export function AdminPanelTab({
         },
       });
       if (!ok) throw new Error();
-      await fetchOverview();
-      await onCatalogRefresh();
+      await Promise.all([fetchOverview(true), onCatalogRefresh()]);
       onNotify(
         enabled
           ? isEn
@@ -1064,7 +1153,7 @@ export function AdminPanelTab({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to authorize instructor.' : 'Falha ao autorizar formador.'));
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Applicant authorized as a Paid Courses Instructor!' : 'Candidato autorizado como Formador de Cursos Pagos!', 'success');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to authorize instructor.' : 'Erro ao autorizar formador.'), 'error');
@@ -1082,7 +1171,7 @@ export function AdminPanelTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to update enrollment.' : 'Falha ao atualizar inscrição.'));
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(
         status === 'approved'
           ? isEn ? 'Enrollment approved and access unlocked!' : 'Inscrição aprovada e acesso desbloqueado!'
@@ -1104,7 +1193,7 @@ export function AdminPanelTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete course.' : 'Falha ao apagar curso.'));
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Paid course permanently deleted.' : 'Curso pago apagado definitivamente.', 'info');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to delete course.' : 'Erro ao apagar curso.'), 'error');
@@ -1121,7 +1210,7 @@ export function AdminPanelTab({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete video.' : 'Falha ao apagar vídeo.'));
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Video removed from the course.' : 'Vídeo removido do curso.', 'info');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to delete video.' : 'Erro ao apagar vídeo.'), 'error');
@@ -1138,7 +1227,7 @@ export function AdminPanelTab({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to delete exercise.' : 'Falha ao apagar exercício.'));
-      await fetchOverview();
+      await fetchOverview(true);
       onNotify(isEn ? 'Exercise removed from the course.' : 'Exercício removido do curso.', 'info');
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to delete exercise.' : 'Erro ao apagar exercício.'), 'error');

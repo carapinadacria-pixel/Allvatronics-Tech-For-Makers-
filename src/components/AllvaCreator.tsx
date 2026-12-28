@@ -3737,7 +3737,7 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
 
       {/* Left Sidebar - Summary & Catalog */}
       <div
-        className={`w-full md:w-64 border-r border-[#2d2d33] flex-col shadow-sm z-10 shrink-0 bg-[#16161a] md:flex h-full ${mobileTab === "CATALOG" ? "flex" : "hidden"}`}
+        className={`w-full md:w-64 border-r border-[#2d2d33] flex-col shadow-sm z-10 shrink-0 bg-[#16161a] md:flex h-full min-h-0 overflow-hidden ${mobileTab === "CATALOG" ? "flex" : "hidden"}`}
       >
         <div className="p-4 border-b border-[#2d2d33] flex-shrink-0">
           <div className="text-xs font-semibold text-gray-500 mb-4 flex items-center">
@@ -3755,8 +3755,8 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 flex flex-col md:custom-scrollbar">
-          <div className="text-xs font-semibold text-gray-300 mb-2 flex items-center justify-between">
+        <div className="flex-1 min-h-0 p-3 flex flex-col overflow-hidden">
+          <div className="text-xs font-semibold text-gray-300 mb-2 flex items-center justify-between shrink-0">
             <span className="flex items-center"><Box className="w-4 h-4 mr-1.5 text-teal-400" /> {isEn ? "PARTS CATALOG" : "CATÁLOGO DE PEÇAS"}</span>
             <span className="text-[10px] text-gray-400 font-mono bg-[#23232a] px-1.5 py-0.5 rounded">
               {CATALOG_PARTS.filter(c => (catalogCategory === "ALL" || c.category === catalogCategory) && (!catalogSearch.trim() || c.name.toLowerCase().includes(catalogSearch.toLowerCase()) || (c.description && c.description.toLowerCase().includes(catalogSearch.toLowerCase())))).length} {isEn ? "items" : "itens"}
@@ -3784,7 +3784,7 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
           </div>
 
           {/* Abas de Categorias */}
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide pb-2 mb-2">
+          <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide md:custom-scrollbar pb-2 mb-2 shrink-0">
             {[
               { id: "ALL", label: isEn ? "All" : "Todos" },
               { id: "Óculos & Wearables", label: isEn ? "👓 Glasses/AR" : "👓 Óculos/AR" },
@@ -3810,11 +3810,11 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
             ))}
           </div>
 
-          <div className="text-[10px] text-gray-400 mb-2">
+          <div className="text-[10px] text-gray-400 mb-2 shrink-0">
             {isEn ? "Drag or click to add to the 3D workspace" : "Arraste ou clique para adicionar à área 3D"}
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 flex flex-col gap-1.5 pb-4">
             {CATALOG_PARTS
               .filter((cat) => {
                 const matchesCategory = catalogCategory === "ALL" || cat.category === catalogCategory;
@@ -4964,7 +4964,7 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
           </div>
           {/* AI Chat Workspace */}
           {showAIAssistant && (
-            <div className="h-[52vh] md:h-full md:w-84 border-t md:border-t-0 md:border-l border-[#2d2d33] flex-shrink-0 z-30 w-full flex flex-col bg-[#0f0f13] shadow-2xl absolute bottom-0 md:relative md:bottom-auto">
+            <div className="h-[52vh] md:h-full md:w-84 min-h-0 overflow-hidden border-t md:border-t-0 md:border-l border-[#2d2d33] flex-shrink-0 z-30 w-full flex flex-col bg-[#0f0f13] shadow-2xl absolute bottom-0 md:relative md:bottom-auto">
                <AIAssistantChat onClose={() => setShowAIAssistant(false)} inline={true} onAddParts={handleAddGeneratedParts} />
             </div>
           )}

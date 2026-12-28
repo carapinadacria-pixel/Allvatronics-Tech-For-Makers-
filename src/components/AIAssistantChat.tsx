@@ -135,7 +135,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
   };
 
   return (
-    <div className={`flex flex-col ${inline ? "h-full w-full" : "h-[40vh] md:h-full bg-[#16161a] border-t md:border-t-0 md:border-r border-[#2d2d33] w-full md:w-80 shrink-0 shadow-2xl relative z-40 rounded-t-xl md:rounded-none"}`}>
+    <div className={`flex flex-col min-h-0 overflow-hidden ${inline ? "h-full w-full" : "h-[40vh] md:h-full bg-[#16161a] border-t md:border-t-0 md:border-r border-[#2d2d33] w-full md:w-80 shrink-0 shadow-2xl relative z-40 rounded-t-xl md:rounded-none"}`}>
       <div className="flex items-center justify-between px-4 py-3 border-b border-[#2d2d33] bg-[#121215] rounded-t-xl md:rounded-none gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Bot className="w-4 h-4 text-teal-400 shrink-0" />
@@ -300,8 +300,9 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
                 showSuggestions ? 'grid-rows-[1fr] opacity-100 mt-1.5' : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
               }`}
             >
-              <div className="overflow-hidden space-y-1.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-1">
+              <div className="overflow-hidden">
+                <div className="space-y-1.5 md:max-h-40 md:overflow-y-auto md:custom-scrollbar md:pr-1">
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-1 md:flex-wrap md:overflow-x-visible md:pb-0">
               {[
                 {
                   label: language === 'en' ? '🏎️ Car Chassis' : '🏎️ Chassi de Carro',
@@ -453,7 +454,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-0.5 md:flex-wrap md:overflow-x-visible md:pb-1">
               {[
                 { label: "🏎️ Supercarro Completo", prompt: "Cria um super carro esportivo completo misturando peças curvas, finas e grossas: carenagens arredondadas, faróis bi-LED, para-brisa curvo translúcido, interior com bancos esportivos, rodas cromadas com pinças de freio, difusor fino e aerofólio." },
                 { label: "🛸 Drone Tático 4K", prompt: "Projeta um drone quadricóptero tático completo com corpo aerodinâmico curvo, braços tubulares finos, gimbal estabilizado, câmera 4K, 4 motores brushless, hélices finas, trem de pouso e bateria LiPo grossa." },
@@ -472,6 +473,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
                   {sug.label}
                 </button>
               ))}
+                </div>
                 </div>
               </div>
             </div>

@@ -132,13 +132,16 @@ export const saveProject = async (
   }
 
   const projectsRef = collection(db, "projects");
-  const basePayload = {
+  const firestorePayload = {
     ownerId: auth.currentUser.uid,
     name: safeName,
     elements: serializedElements,
     pcbElements: serializedPcb,
     code: serializedCode,
     blocks: serializedBlocks,
+  };
+  const localPayload = {
+    ...firestorePayload,
     mode: mode || "beginner",
   };
 
@@ -154,18 +157,17 @@ export const saveProject = async (
           pcbElements: serializedPcb,
           code: serializedCode,
           blocks: serializedBlocks,
-          mode: mode || "beginner",
           updateAt: serverTimestamp(),
         });
       } else if (!existingSnap.exists()) {
         await setDoc(docRef, {
-          ...basePayload,
+          ...firestorePayload,
           createdAt: serverTimestamp(),
           updateAt: serverTimestamp(),
         });
       } else {
         const createdRef = await addDoc(projectsRef, {
-          ...basePayload,
+          ...firestorePayload,
           createdAt: serverTimestamp(),
           updateAt: serverTimestamp(),
         });
@@ -173,21 +175,21 @@ export const saveProject = async (
       }
     } else {
       const createdRef = await addDoc(projectsRef, {
-        ...basePayload,
+        ...firestorePayload,
         createdAt: serverTimestamp(),
         updateAt: serverTimestamp(),
       });
       savedId = createdRef.id;
     }
 
-    // Keep local cache synchronized with ISO timestamps
+    // Keep local cache synchronized with ISO timestamps and editor mode
     try {
       const lsData = localStorage.getItem("allvatronics_projects");
       const lsProjects = lsData && lsData !== "undefined" ? JSON.parse(lsData) : [];
       const pid = savedId!;
       const nowIso = new Date().toISOString();
       const existingIdx = lsProjects.findIndex((x: any) => x.id === pid);
-      const cachedItem = { ...basePayload, id: pid, updateAt: nowIso };
+      const cachedItem = { ...localPayload, id: pid, updateAt: nowIso };
       if (existingIdx >= 0) {
         lsProjects[existingIdx] = cachedItem;
       } else {

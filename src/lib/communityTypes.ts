@@ -236,6 +236,7 @@ export interface ChatMessage {
   imageUrl?: string;
   caption?: string;
   censored?: boolean;
+  isSystem?: boolean;
   createdAt: string;
 }
 

@@ -14,7 +14,17 @@ import {
   getMultiFactorResolver,
   MultiFactorResolver,
 } from 'firebase/auth';
-import { getFirestore, initializeFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
 import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 // Default web config provided for project allvatronics-tech (overridable via VITE_FIREBASE_* env vars)
 const DEFAULT_ALLVATRONICS_CONFIG = {
@@ -61,16 +71,31 @@ if (!isRemixed) {
     app = isExistingApp ? getApp() : initializeApp(resolvedFirebaseConfig);
     const rawDbId = String(configAny.firestoreDatabaseId || '').trim();
     const dbId = !rawDbId || rawDbId === '(default)' ? undefined : rawDbId;
-    const firestoreSettings = {
+    const baseFirestoreSettings = {
       experimentalAutoDetectLongPolling: true,
       ignoreUndefinedProperties: true,
     };
     try {
+      const persistentSettings =
+        typeof window !== 'undefined' && typeof indexedDB !== 'undefined'
+          ? {
+              ...baseFirestoreSettings,
+              localCache: persistentLocalCache({
+                tabManager: persistentMultipleTabManager(),
+              }),
+            }
+          : baseFirestoreSettings;
       db = dbId
-        ? initializeFirestore(app, firestoreSettings, dbId)
-        : initializeFirestore(app, firestoreSettings);
+        ? initializeFirestore(app, persistentSettings, dbId)
+        : initializeFirestore(app, persistentSettings);
     } catch {
-      db = dbId ? getFirestore(app, dbId) : getFirestore(app);
+      try {
+        db = dbId
+          ? initializeFirestore(app, baseFirestoreSettings, dbId)
+          : initializeFirestore(app, baseFirestoreSettings);
+      } catch {
+        db = dbId ? getFirestore(app, dbId) : getFirestore(app);
+      }
     }
     auth = getAuth(app);
     try {

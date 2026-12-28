@@ -57,6 +57,8 @@ export function FeedsAndChatTab({
   messagesByGroup,
   onSelectGroup,
   onMessagesLoaded,
+  onOpenMyProfile,
+  onFeedsChange,
   onNotify,
 }: {
   language: AppLanguage;
@@ -70,6 +72,8 @@ export function FeedsAndChatTab({
   messagesByGroup: Record<string, ChatMessage[]>;
   onSelectGroup: (groupId: string) => void;
   onMessagesLoaded: (groupId: string, messages: ChatMessage[]) => void;
+  onOpenMyProfile?: () => void;
+  onFeedsChange?: (updater: (prev: CommunityFeedPost[]) => CommunityFeedPost[]) => void;
   onNotify: (msg: string, type: 'success' | 'error' | 'info') => void;
 }) {
   const isEn = language === 'en';
@@ -136,11 +140,30 @@ export function FeedsAndChatTab({
   const [publicProfile, setPublicProfile] = useState<PublicUserProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
 
+  const isSelfUser = (targetUserId?: string, targetEmail?: string) => {
+    if (targetUserId && me.userId && targetUserId === me.userId) return true;
+    if (
+      targetEmail &&
+      me.email &&
+      targetEmail.trim().toLowerCase() === me.email.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const openPublicProfile = async (
     targetUserId: string,
     fallbackName: string,
-    fallbackPhoto?: string
+    fallbackPhoto?: string,
+    targetEmail?: string
   ) => {
+    if (isSelfUser(targetUserId, targetEmail)) {
+      if (onOpenMyProfile) {
+        onOpenMyProfile();
+      }
+      return;
+    }
     setPublicProfile({
       userId: targetUserId,
       displayName: fallbackName || 'Maker',
@@ -218,11 +241,16 @@ export function FeedsAndChatTab({
     const nextLikes = hasLiked
       ? prevLikes.filter((id) => id !== me.userId)
       : [...prevLikes, me.userId];
+    onFeedsChange?.((prev) =>
+      prev.map((f) => (f.id === feedId ? { ...f, likes: nextLikes } : f))
+    );
     try {
       const ok = await updateFeedInteractionsInFirestore(feedId, { likes: nextLikes });
       if (!ok) throw new Error();
-      onNotify(hasLiked ? (isEn ? 'Like removed.' : 'Like removido.') : (isEn ? 'Liked!' : 'Gostou!'), 'info');
     } catch {
+      onFeedsChange?.((prev) =>
+        prev.map((f) => (f.id === feedId ? { ...f, likes: prevLikes } : f))
+      );
       onNotify(isEn ? 'Could not update like.' : 'Erro ao atualizar like.', 'error');
     }
   };
@@ -234,36 +262,70 @@ export function FeedsAndChatTab({
     const target = feeds.find((f) => f.id === feedId);
     if (!target) return;
     setCommentSendingId(feedId);
+    const prevComments = Array.isArray(target.comments) ? target.comments : [];
+    const newComment = {
+      id: `cmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId: me.userId,
+      email: me.email,
+      authorName: displayName || me.displayName,
+      photoDataUrl: photoDataUrl || me.photoDataUrl || '',
+      text,
+      createdAt: new Date().toISOString(),
+    };
+    const nextComments = [...prevComments, newComment];
+    onFeedsChange?.((prev) =>
+      prev.map((f) => (f.id === feedId ? { ...f, comments: nextComments } : f))
+    );
+    setCommentInputs((prev) => ({ ...prev, [feedId]: '' }));
+    setExpandedComments((prev) => ({ ...prev, [feedId]: true }));
     try {
-      const newComment = {
-        id: `cmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        userId: me.userId,
-        email: me.email,
-        authorName: displayName || me.displayName,
-        photoDataUrl: photoDataUrl || me.photoDataUrl || '',
-        text,
-        createdAt: new Date().toISOString(),
-      };
-      const nextComments = [...(Array.isArray(target.comments) ? target.comments : []), newComment];
       const ok = await updateFeedInteractionsInFirestore(feedId, { comments: nextComments });
       if (!ok) throw new Error(isEn ? 'Failed to post comment.' : 'Falha ao publicar comentário.');
-      setCommentInputs((prev) => ({ ...prev, [feedId]: '' }));
-      setExpandedComments((prev) => ({ ...prev, [feedId]: true }));
       onNotify(isEn ? 'Comment posted!' : 'Comentário publicado!', 'success');
     } catch (err: any) {
+      onFeedsChange?.((prev) =>
+        prev.map((f) => (f.id === feedId ? { ...f, comments: prevComments } : f))
+      );
       onNotify(err?.message || (isEn ? 'Failed to post comment.' : 'Falha ao publicar comentário.'), 'error');
     } finally {
       setCommentSendingId(null);
     }
   };
 
+  const handleDeleteComment = async (feedId: string, commentId: string) => {
+    const target = feeds.find((f) => f.id === feedId);
+    if (!target) return;
+    const prevComments = Array.isArray(target.comments) ? target.comments : [];
+    const comment = prevComments.find((c) => c.id === commentId);
+    if (!comment) return;
+    const canDelete = isAdmin || isSelfUser(comment.userId, comment.email);
+    if (!canDelete) return;
+    const nextComments = prevComments.filter((c) => c.id !== commentId);
+    onFeedsChange?.((prev) =>
+      prev.map((f) => (f.id === feedId ? { ...f, comments: nextComments } : f))
+    );
+    try {
+      const ok = await updateFeedInteractionsInFirestore(feedId, { comments: nextComments });
+      if (!ok) throw new Error();
+      onNotify(isEn ? 'Comment deleted.' : 'Comentário apagado.', 'info');
+    } catch {
+      onFeedsChange?.((prev) =>
+        prev.map((f) => (f.id === feedId ? { ...f, comments: prevComments } : f))
+      );
+      onNotify(isEn ? 'Could not delete comment.' : 'Erro ao apagar comentário.', 'error');
+    }
+  };
+
   const handleDeleteFeed = async (feedId: string) => {
     if (!isAdmin) return;
+    const prevFeeds = feeds;
+    onFeedsChange?.((prev) => prev.filter((f) => f.id !== feedId));
     try {
       const ok = await deleteFeedFromFirestore(feedId);
       if (!ok) throw new Error();
       onNotify(isEn ? 'Post deleted.' : 'Publicação removida.', 'info');
     } catch {
+      onFeedsChange?.(() => prevFeeds);
       onNotify(isEn ? 'Could not delete post.' : 'Falha ao remover publicação.', 'error');
     }
   };
@@ -539,21 +601,41 @@ export function FeedsAndChatTab({
                 >
                   {/* IG Header */}
                   <div className="px-4 py-3 flex items-center justify-between border-b border-[#24242c]">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPublicProfile(
+                          post.authorEmail || post.authorName,
+                          post.authorName,
+                          post.authorPhoto,
+                          post.authorEmail
+                        )
+                      }
+                      className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group/author"
+                      title={
+                        isSelfUser(post.authorEmail, post.authorEmail)
+                          ? isEn
+                            ? 'Open my profile'
+                            : 'Abrir o meu perfil'
+                          : isEn
+                            ? 'View profile'
+                            : 'Ver perfil'
+                      }
+                    >
                       <img
                         src={post.authorPhoto || '/assets/aistudio/IMG_8017_c360fe63.jpeg'}
                         alt={post.authorName}
                         className="w-9 h-9 rounded-full object-cover shrink-0 bg-[#0a2f35]"
                       />
                       <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-bold text-white truncate">
+                        <div className="text-xs sm:text-sm font-bold text-white group-hover/author:text-emerald-300 transition-colors truncate">
                           {post.authorName}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
                           {post.category} · {new Date(post.createdAt).toLocaleDateString(isEn ? 'en-US' : 'pt-PT')}
                         </div>
                       </div>
-                    </div>
+                    </button>
 
                     <div className="flex items-center gap-1">
                       <button
@@ -697,56 +779,107 @@ export function FeedsAndChatTab({
                         </button>
                       )}
 
-                      {visibleComments.map((cmt) => (
-                        <div
-                          key={cmt.id}
-                          className="flex items-start justify-between gap-2 text-xs bg-[#0f0f13] border border-[#22222c] rounded-xl p-2.5"
-                        >
-                          <div className="flex items-start gap-2 min-w-0">
-                            {cmt.photoDataUrl ? (
-                              <img
-                                src={cmt.photoDataUrl}
-                                alt={cmt.authorName}
-                                className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
-                              />
-                            ) : (
-                              <div className="w-6 h-6 rounded-full bg-emerald-600/20 text-emerald-300 flex items-center justify-center font-bold shrink-0 mt-0.5">
-                                {cmt.authorName.slice(0, 1).toUpperCase()}
+                      {visibleComments.map((cmt) => {
+                        const isOwnComment = isSelfUser(cmt.userId, cmt.email);
+                        const canDeleteComment = isAdmin || isOwnComment;
+                        return (
+                          <div
+                            key={cmt.id}
+                            className="flex items-start justify-between gap-2 text-xs bg-[#0f0f13] border border-[#22222c] rounded-xl p-2.5"
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPublicProfile(
+                                    cmt.userId,
+                                    cmt.authorName,
+                                    cmt.photoDataUrl,
+                                    cmt.email
+                                  )
+                                }
+                                className="shrink-0 mt-0.5 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                title={
+                                  isOwnComment
+                                    ? isEn
+                                      ? 'Open my profile'
+                                      : 'Abrir o meu perfil'
+                                    : isEn
+                                      ? 'View profile'
+                                      : 'Ver perfil'
+                                }
+                              >
+                                {cmt.photoDataUrl ? (
+                                  <img
+                                    src={cmt.photoDataUrl}
+                                    alt={cmt.authorName}
+                                    className="w-6 h-6 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-6 h-6 rounded-full bg-emerald-600/20 text-emerald-300 flex items-center justify-center font-bold">
+                                    {cmt.authorName.slice(0, 1).toUpperCase()}
+                                  </div>
+                                )}
+                              </button>
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openPublicProfile(
+                                      cmt.userId,
+                                      cmt.authorName,
+                                      cmt.photoDataUrl,
+                                      cmt.email
+                                    )
+                                  }
+                                  className="font-semibold text-white hover:text-emerald-300 transition-colors mr-1.5 cursor-pointer"
+                                >
+                                  {cmt.authorName}
+                                </button>
+                                <span className="text-slate-300 break-words">{cmt.text}</span>
+                                {cmt.flagged && (
+                                  <span className="block text-[10px] text-amber-400 mt-0.5">
+                                    {isEn
+                                      ? 'Filtered by anti-obscenity shield'
+                                      : 'Filtrado pela segurança anti-obsceno'}
+                                  </span>
+                                )}
                               </div>
-                            )}
-                            <div className="min-w-0">
-                              <span className="font-semibold text-white mr-1.5">
-                                {cmt.authorName}
-                              </span>
-                              <span className="text-slate-300 break-words">{cmt.text}</span>
-                              {cmt.flagged && (
-                                <span className="block text-[10px] text-amber-400 mt-0.5">
-                                  {isEn
-                                    ? 'Filtered by anti-obscenity shield'
-                                    : 'Filtrado pela segurança anti-obsceno'}
-                                </span>
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {canDeleteComment && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComment(post.id, cmt.id)}
+                                  className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                                  title={isEn ? 'Delete comment' : 'Apagar comentário'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {!isOwnComment && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReportDraft({
+                                      targetType: 'feed_comment',
+                                      targetId: cmt.id,
+                                      reportedUserId: cmt.userId,
+                                      reportedEmail: cmt.email,
+                                      reportedName: cmt.authorName,
+                                      excerpt: cmt.text,
+                                    })
+                                  }
+                                  className="p-1 text-slate-500 hover:text-amber-400 cursor-pointer"
+                                  title={isEn ? 'Report comment' : 'Denunciar comentário'}
+                                >
+                                  <Flag className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReportDraft({
-                                targetType: 'feed_comment',
-                                targetId: cmt.id,
-                                reportedUserId: cmt.userId,
-                                reportedEmail: cmt.email,
-                                reportedName: cmt.authorName,
-                                excerpt: cmt.text,
-                              })
-                            }
-                            className="p-1 text-slate-500 hover:text-amber-400 shrink-0 cursor-pointer"
-                            title={isEn ? 'Report comment' : 'Denunciar comentário'}
-                          >
-                            <Flag className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
 
                       <form
                         onSubmit={(e) => handleCommentFeed(post.id, e)}
@@ -900,10 +1033,18 @@ export function FeedsAndChatTab({
                       <button
                         type="button"
                         onClick={() =>
-                          openPublicProfile(m.userId, m.authorName, m.photoDataUrl)
+                          openPublicProfile(m.userId, m.authorName, m.photoDataUrl, m.email)
                         }
                         className="shrink-0 mt-0.5 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                        title={isEn ? 'View public profile' : 'Ver perfil público'}
+                        title={
+                          isMine
+                            ? isEn
+                              ? 'Open my profile'
+                              : 'Abrir o meu perfil'
+                            : isEn
+                              ? 'View public profile'
+                              : 'Ver perfil público'
+                        }
                       >
                         {m.photoDataUrl ? (
                           <img
@@ -923,7 +1064,7 @@ export function FeedsAndChatTab({
                           <button
                             type="button"
                             onClick={() =>
-                              openPublicProfile(m.userId, m.authorName, m.photoDataUrl)
+                              openPublicProfile(m.userId, m.authorName, m.photoDataUrl, m.email)
                             }
                             className="font-semibold text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
                           >
@@ -1107,10 +1248,23 @@ export function FeedsAndChatTab({
                     <button
                       type="button"
                       onClick={() =>
-                        openPublicProfile(member.userId, member.displayName, member.photoDataUrl)
+                        openPublicProfile(
+                          member.userId,
+                          member.displayName,
+                          member.photoDataUrl,
+                          member.email
+                        )
                       }
                       className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group/mem"
-                      title={isEn ? 'View public profile' : 'Ver perfil público'}
+                      title={
+                        isSelfUser(member.userId, member.email)
+                          ? isEn
+                            ? 'Open my profile'
+                            : 'Abrir o meu perfil'
+                          : isEn
+                            ? 'View public profile'
+                            : 'Ver perfil público'
+                      }
                     >
                       <div className="relative shrink-0">
                         {member.photoDataUrl ? (

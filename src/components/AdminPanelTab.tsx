@@ -62,14 +62,15 @@ import { auth } from '../firebase';
 import { getAuthHeaders } from '../lib/authClient';
 import {
   apiUrl,
+  autoInitializeFirestoreOnceForSuperAdmin,
   createChatGroupInFirestore,
   createFeedInFirestore,
   deleteAdminRoleInFirestore,
   deleteChatGroupInFirestore,
   deleteFeedFromFirestore,
-  FirestoreSeedResult,
-  initializeFirestoreCollections,
+  getCachedAdminOverview,
   isApiUnavailableResponse,
+  isTimestampOnline,
   loadAdminOverviewFromFirestore,
   loadAllSupportThreadsForAdmin,
   replySupportThreadAsAdmin,
@@ -188,8 +189,9 @@ export function AdminPanelTab({
     'overview' | 'security' | 'support' | 'products' | 'community' | 'courses' | 'payments' | 'super'
   >('overview');
   const [dbTable, setDbTable] = useState<'users' | 'orders' | 'invoices' | 'partnerships' | 'affiliates'>('users');
-  const [loading, setLoading] = useState(true);
-  const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+  const cachedInit = getCachedAdminOverview() as AdminOverviewData | null;
+  const [loading, setLoading] = useState(!cachedInit);
+  const [overview, setOverview] = useState<AdminOverviewData | null>(cachedInit);
 
   // Order details modal & invoice PDF download state
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
@@ -205,42 +207,11 @@ export function AdminPanelTab({
   const [supportTogglingAi, setSupportTogglingAi] = useState(false);
   const supportEndRef = useRef<HTMLDivElement>(null);
 
-  // Explicit Firestore base-collections initialization (Super Admin only)
-  const [seedingFirestore, setSeedingFirestore] = useState(false);
-  const [seedReport, setSeedReport] = useState<{
-    projectId: string;
-    databaseId: string;
-    results: FirestoreSeedResult[];
-  } | null>(null);
-
-  const handleSeedFirestoreCollections = async () => {
-    if (seedingFirestore) return;
-    setSeedingFirestore(true);
-    try {
-      const report = await initializeFirestoreCollections();
-      setSeedReport(report);
-      const created = report.results.filter((r) => r.status === 'created').length;
-      const errors = report.results.filter((r) => r.status === 'error').length;
-      if (errors > 0 && created === 0) {
-        onNotify(
-          'Erro ao criar coleções. Confirme que publicou o firestore.rules e iniciou sessão como admin.',
-          'error'
-        );
-      } else if (errors > 0) {
-        onNotify(`${created} coleção(ões) criada(s), ${errors} com erro.`, 'info');
-      } else if (created > 0) {
-        onNotify(`${created} documento(s) base criado(s) no Firestore!`, 'success');
-        await fetchSupportThreads(true);
-        await onCatalogRefresh();
-      } else {
-        onNotify('Todas as coleções base já existem no Firestore.', 'info');
-      }
-    } catch {
-      onNotify('Falha ao comunicar com o Firestore.', 'error');
-    } finally {
-      setSeedingFirestore(false);
-    }
-  };
+  // Silent one-time Firestore initialization for Super Admins (no manual button shown)
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    autoInitializeFirestoreOnceForSuperAdmin().catch(() => {});
+  }, [isSuperAdmin]);
 
   const fetchSupportThreads = async (silent = false) => {
     if (!silent) setSupportLoading(true);
@@ -473,10 +444,10 @@ export function AdminPanelTab({
   const [maintMsgEn, setMaintMsgEn] = useState('');
   const [savingMaint, setSavingMaint] = useState(false);
 
-  const fetchOverview = async () => {
-    setLoading(true);
+  const fetchOverview = async (force = false) => {
+    if (!overview) setLoading(true);
     try {
-      const data = await loadAdminOverviewFromFirestore(userRole);
+      const data = await loadAdminOverviewFromFirestore(userRole, { force });
       if (!data) {
         throw new Error(
           isEn
@@ -512,7 +483,17 @@ export function AdminPanelTab({
     }
   };
 
-  const liveOnlineList = onlineMembers ?? overview?.onlineMembers ?? [];
+  const liveOnlineList = useMemo(() => {
+    const merged = new Map<string, GroupMemberPresence>();
+    for (const m of overview?.onlineMembers || []) {
+      if (m?.userId) merged.set(m.userId, m);
+    }
+    for (const m of onlineMembers || []) {
+      if (m?.userId) merged.set(m.userId, m);
+    }
+    return Array.from(merged.values());
+  }, [onlineMembers, overview?.onlineMembers]);
+
   const onlineUserIds = useMemo(
     () => new Set(liveOnlineList.map((o) => o.userId)),
     [liveOnlineList]
@@ -528,10 +509,37 @@ export function AdminPanelTab({
   );
 
   const isUserLiveOnline = (u: TrackedUser) => {
+    if (isTimestampOnline(u.lastSeenAt)) return true;
     if (onlineUserIds.has(u.userId)) return true;
     if (u.email && onlineEmails.has(u.email.toLowerCase())) return true;
     return false;
   };
+
+  const formatLastSeenLabel = (iso?: string) => {
+    if (!iso) return isEn ? 'No activity yet' : 'Sem atividade';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return isEn ? 'No activity yet' : 'Sem atividade';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 150) return isEn ? 'Active now' : 'Ativo agora';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return isEn ? `${diffMin}m ago` : `há ${diffMin} min`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return isEn ? `${diffHr}h ago` : `há ${diffHr} h`;
+    const diffDay = Math.floor(diffHr / 24);
+    return isEn ? `${diffDay}d ago` : `há ${diffDay} d`;
+  };
+
+  const recentLoginsList = useMemo(() => {
+    if (!overview?.users?.length) return [];
+    return [...overview.users]
+      .filter((u) => Boolean(u.lastLoginAt || u.lastSeenAt))
+      .sort((a, b) => {
+        const aMs = Date.parse(a.lastLoginAt || a.lastSeenAt || '') || 0;
+        const bMs = Date.parse(b.lastLoginAt || b.lastSeenAt || '') || 0;
+        return bMs - aMs;
+      })
+      .slice(0, 6);
+  }, [overview?.users]);
 
   const handleDownloadOrderInvoice = async (orderId: string) => {
     setDownloadingInvoiceId(orderId);
@@ -1177,7 +1185,7 @@ export function AdminPanelTab({
 
         <button
           type="button"
-          onClick={fetchOverview}
+          onClick={() => fetchOverview(true)}
           className="px-4 py-2 rounded-xl bg-[#16161f] hover:bg-[#1f1f2b] border border-[#2d2d39] text-xs font-semibold text-slate-200 flex items-center gap-2 self-start md:self-auto cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1311,64 +1319,122 @@ export function AdminPanelTab({
 
             <div className="overflow-x-auto custom-scrollbar">
               {dbTable === 'users' && (
-                <table className="w-full text-left text-xs min-w-[680px]">
-                  <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
-                    <tr>
-                      <th className="px-4 py-2.5">Utilizador</th>
-                      <th className="px-4 py-2.5">E-mail</th>
-                      <th className="px-4 py-2.5">Cargo</th>
-                      <th className="px-4 py-2.5">Presença</th>
-                      <th className="px-4 py-2.5">Conta</th>
-                      <th className="px-4 py-2.5 text-right">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#20202b]">
-                    {overview.users.map((u) => {
-                      const live = isUserLiveOnline(u);
-                      return (
-                        <tr key={u.userId} className="hover:bg-[#191923]">
-                          <td className="px-4 py-2.5 font-medium text-white">{u.displayName}</td>
-                          <td className="px-4 py-2.5 font-mono text-slate-300">{u.email || '—'}</td>
-                          <td className="px-4 py-2.5 text-emerald-300 font-semibold">{u.role}</td>
-                          <td className="px-4 py-2.5">
+                <div>
+                  {recentLoginsList.length > 0 && (
+                    <div className="px-4 py-3 border-b border-[#22222e] bg-[#101017] flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold text-slate-400 mr-1">
+                        {isEn ? 'Recent logins:' : 'Logins recentes:'}
+                      </span>
+                      {recentLoginsList.map((ru) => {
+                        const ruOnline = isUserLiveOnline(ru);
+                        return (
+                          <span
+                            key={`recent-${ru.userId}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#171722] border border-[#2a2a38] text-[11px] text-slate-200"
+                            title={ru.email || ru.displayName}
+                          >
                             <span
-                              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
-                                live ? 'text-emerald-400' : 'text-slate-500'
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                ruOnline ? 'bg-emerald-400' : 'bg-slate-500'
                               }`}
-                            >
+                            />
+                            <span className="font-medium truncate max-w-[140px]">{ru.displayName}</span>
+                            <span className="text-[10px] text-slate-400">
+                              {ruOnline
+                                ? 'Online'
+                                : formatLastSeenLabel(ru.lastLoginAt || ru.lastSeenAt)}
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <table className="w-full text-left text-xs min-w-[680px]">
+                    <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
+                      <tr>
+                        <th className="px-4 py-2.5">Utilizador</th>
+                        <th className="px-4 py-2.5">E-mail</th>
+                        <th className="px-4 py-2.5">Cargo</th>
+                        <th className="px-4 py-2.5">Presença / Último login</th>
+                        <th className="px-4 py-2.5">Conta</th>
+                        <th className="px-4 py-2.5 text-right">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#20202b]">
+                      {overview.users.map((u) => {
+                        const live = isUserLiveOnline(u);
+                        return (
+                          <tr key={u.userId} className="hover:bg-[#191923]">
+                            <td className="px-4 py-2.5 font-medium text-white">{u.displayName}</td>
+                            <td className="px-4 py-2.5 font-mono text-slate-300">{u.email || '—'}</td>
+                            <td className="px-4 py-2.5">
                               <span
-                                className={`w-2 h-2 rounded-full ${
-                                  live ? 'bg-emerald-400' : 'bg-slate-600'
-                                }`}
-                              />
-                              {live ? 'Online' : 'Offline'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <span className={u.banned ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
-                              {u.banned ? 'Suspenso' : 'Ativo'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            {!isSuperAdminEmail(u.email) && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleBanUser(u)}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                                  u.banned
-                                    ? 'bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30'
-                                    : 'bg-rose-600/15 text-rose-300 hover:bg-rose-600/25'
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  u.role === 'super_admin'
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                                    : u.role === 'admin'
+                                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/35'
+                                      : u.role === 'formador'
+                                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                                        : 'text-slate-300'
                                 }`}
                               >
-                                {u.banned ? 'Reativar' : 'Remover / Banir'}
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                                {u.role === 'super_admin'
+                                  ? 'Super Admin'
+                                  : u.role === 'admin'
+                                    ? 'Admin'
+                                    : u.role === 'formador'
+                                      ? 'Formador'
+                                      : 'user'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex flex-col gap-0.5">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
+                                    live ? 'text-emerald-400' : 'text-slate-400'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-2 h-2 rounded-full ${
+                                      live ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'
+                                    }`}
+                                  />
+                                  {live ? 'Online' : 'Offline'}
+                                </span>
+                                {!live && (
+                                  <span className="text-[10px] text-slate-500">
+                                    {formatLastSeenLabel(u.lastSeenAt || u.lastLoginAt)}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span className={u.banned ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
+                                {u.banned ? 'Suspenso' : 'Ativo'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              {!isSuperAdminEmail(u.email) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleBanUser(u)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                    u.banned
+                                      ? 'bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30'
+                                      : 'bg-rose-600/15 text-rose-300 hover:bg-rose-600/25'
+                                  }`}
+                                >
+                                  {u.banned ? 'Reativar' : 'Remover / Banir'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
 
               {dbTable === 'orders' && (
@@ -2583,87 +2649,6 @@ export function AdminPanelTab({
             </div>
           </div>
 
-          {/* Explicit Firestore Base Collections Initializer */}
-          <div className="lg:col-span-2 p-6 rounded-2xl bg-[#14141c] border border-[#262632] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <Database className="w-4 h-4 text-emerald-400" />
-                  <span>Inicializar Coleções no Firestore</span>
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  No Firestore, coleções vazias só aparecem depois de receberem o primeiro documento.
-                  Este botão cria apenas os registos base em falta (nunca substitui dados existentes) na base{' '}
-                  <span className="font-mono text-slate-200">
-                    ai-studio-allvatronicspro-3a73bc5c-af66-474a-9928-abc951fab138
-                  </span>
-                  .
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={seedingFirestore}
-                onClick={handleSeedFirestoreCollections}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer shrink-0"
-              >
-                {seedingFirestore ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Database className="w-3.5 h-3.5" />
-                )}
-                <span>{seedingFirestore ? 'A criar...' : 'Inicializar coleções vazias'}</span>
-              </button>
-            </div>
-
-            {seedReport && (
-              <div className="space-y-2 pt-1">
-                <div className="text-[11px] text-slate-400">
-                  Projeto: <span className="font-mono text-slate-200">{seedReport.projectId}</span> ·
-                  Base: <span className="font-mono text-slate-200">{seedReport.databaseId}</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                  {seedReport.results.map((item) => (
-                    <div
-                      key={`${item.collection}/${item.docId}`}
-                      className="p-2.5 rounded-xl bg-[#0e0e14] border border-[#22222e] text-[11px] space-y-0.5"
-                    >
-                      <div className="font-mono text-slate-200 truncate">{item.collection}</div>
-                      <div className="text-slate-500 truncate">{item.docId}</div>
-                      <div
-                        className={`font-semibold break-words ${
-                          item.status === 'created'
-                            ? 'text-emerald-400'
-                            : item.status === 'exists'
-                              ? 'text-sky-300'
-                              : 'text-rose-400'
-                        }`}
-                      >
-                        {item.status === 'created'
-                          ? `Criada${item.via === 'rest' ? ' (REST)' : ''}`
-                          : item.status === 'exists'
-                            ? `Já existe${item.via === 'rest' ? ' (REST)' : ''}`
-                            : `Erro: ${item.error || 'permissão negada'}`}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Coleções transacionais (<span className="font-mono text-slate-400">users</span>,{' '}
-              <span className="font-mono text-slate-400">projects</span>,{' '}
-              <span className="font-mono text-slate-400">allvacreator_projects</span>,{' '}
-              <span className="font-mono text-slate-400">user_chats</span>,{' '}
-              <span className="font-mono text-slate-400">allvacreator_chats</span>,{' '}
-              <span className="font-mono text-slate-400">user_quotas</span>,{' '}
-              <span className="font-mono text-slate-400">store_orders</span>,{' '}
-              <span className="font-mono text-slate-400">store_partnerships</span>,{' '}
-              <span className="font-mono text-slate-400">store_affiliates</span>,{' '}
-              <span className="font-mono text-slate-400">moderation_reports</span>) são criadas
-              automaticamente com dados reais assim que os utilizadores guardam projetos, fazem login ou submetem encomendas.
-            </p>
-          </div>
         </div>
       )}
 

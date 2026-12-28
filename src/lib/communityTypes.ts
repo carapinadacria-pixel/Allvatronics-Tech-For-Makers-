@@ -183,6 +183,7 @@ export interface TrackedUser {
   role: AdminRole;
   banned?: boolean;
   lastSeenAt: string;
+  lastLoginAt?: string;
   createdAt: string;
 }
 

@@ -46,6 +46,9 @@ import {
 import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
 import {
   apiUrl,
+  autoInitializeFirestoreOnceForSuperAdmin,
+  getCachedCommunitySnapshot,
+  heartbeatPresenceInFirestore,
   isApiUnavailableResponse,
   loadCommunityFromFirestore,
   loadStoreProfileFromFirestore,
@@ -146,20 +149,31 @@ export function StorePortal({
     updatedBy: '',
     updatedAt: '',
   });
-  const [productOverrides, setProductOverrides] = useState<Record<string, EditableProductOverride>>({});
-  const [customProducts, setCustomProducts] = useState<StoreProduct[]>([]);
-  const [feeds, setFeeds] = useState<CommunityFeedPost[]>([]);
-  const [chatGroups, setChatGroups] = useState<ChatGroup[]>([]);
+  const bootCachedCommunity = getCachedCommunitySnapshot();
+  const [productOverrides, setProductOverrides] = useState<Record<string, EditableProductOverride>>(
+    () => bootCachedCommunity?.productOverrides || {}
+  );
+  const [customProducts, setCustomProducts] = useState<StoreProduct[]>(
+    () => bootCachedCommunity?.customProducts || []
+  );
+  const [feeds, setFeeds] = useState<CommunityFeedPost[]>(
+    () => bootCachedCommunity?.feeds || []
+  );
+  const [chatGroups, setChatGroups] = useState<ChatGroup[]>(
+    () => bootCachedCommunity?.chatGroups || []
+  );
   const [onlineMembers, setOnlineMembers] = useState<GroupMemberPresence[]>([]);
   const [activeGroupId, setActiveGroupId] = useState('geral');
   const [messagesByGroup, setMessagesByGroup] = useState<Record<string, ChatMessage[]>>({});
   const [affiliateCategoryCommissions, setAffiliateCategoryCommissions] = useState<
     Record<string, number>
-  >(DEFAULT_CATEGORY_COMMISSIONS);
-  const [bankSettings, setBankSettings] = useState<PaymentBankSettings>(DEFAULT_BANK_SETTINGS);
+  >(() => bootCachedCommunity?.affiliateCategoryCommissions || DEFAULT_CATEGORY_COMMISSIONS);
+  const [bankSettings, setBankSettings] = useState<PaymentBankSettings>(
+    () => bootCachedCommunity?.bankSettings || DEFAULT_BANK_SETTINGS
+  );
   const [provinceDeliverySettings, setProvinceDeliverySettings] = useState<
     ProvinceDeliverySetting[]
-  >(DEFAULT_PROVINCE_DELIVERY_SETTINGS);
+  >(() => bootCachedCommunity?.provinceDeliverySettings || DEFAULT_PROVINCE_DELIVERY_SETTINGS);
 
   const wsRef = useRef<WebSocket | null>(null);
   const activeGroupRef = useRef(activeGroupId);
@@ -252,6 +266,43 @@ export function StorePortal({
   useEffect(() => {
     loadCommunityInit();
   }, [loadCommunityInit]);
+
+  // Silent one-time Firestore base collection initialization for Super Admins
+  useEffect(() => {
+    if (isGuest || !auth?.currentUser) return;
+    if (isSuperAdminEmail(auth.currentUser.email)) {
+      autoInitializeFirestoreOnceForSuperAdmin().catch(() => {});
+    }
+  }, [isGuest, userKey]);
+
+  // Lightweight 60s Firestore presence heartbeat (works across Vercel & AI Studio)
+  useEffect(() => {
+    if (isGuest || !auth?.currentUser || !userKey || userKey === 'guest') return;
+    const sendHeartbeat = (isLogin = false) => {
+      heartbeatPresenceInFirestore(userKey, {
+        email: me.email,
+        displayName: profile.displayName || me.displayName,
+        photoDataUrl: profile.photoDataUrl || me.photoDataUrl,
+        isLogin,
+        activeGroupId: activeGroupRef.current,
+      }).catch(() => {});
+    };
+
+    sendHeartbeat(true);
+    const timer = window.setInterval(() => {
+      sendHeartbeat(false);
+    }, 60_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isGuest, userKey, me.email]);
 
   // WebSocket real-time connection for Feeds, Chat, Presence, Catalog & Maintenance
   useEffect(() => {
@@ -743,7 +794,7 @@ export function StorePortal({
     phoneNumber?: string;
     phoneVisible?: boolean;
   }) => {
-    saveStoreProfileToFirestore(userKey, { ...next, savedIds }).catch(() => {});
+    saveStoreProfileToFirestore(userKey, { ...next, email: me.email, savedIds }).catch(() => {});
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(apiUrl('/api/store/profile'), {
@@ -1058,6 +1109,8 @@ export function StorePortal({
               onMessagesLoaded={(gId, msgs) =>
                 setMessagesByGroup((prev) => ({ ...prev, [gId]: msgs }))
               }
+              onOpenMyProfile={() => setSettingsOpen(true)}
+              onFeedsChange={setFeeds}
               onNotify={showToast}
             />
           )}

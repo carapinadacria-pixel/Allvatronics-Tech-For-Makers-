@@ -12,7 +12,6 @@ import { StorePortal } from './components/StorePortal';
 import { Dashboard } from './components/Dashboard';
 import { FootprintEditor } from './components/FootprintEditor';
 import { AIAssistantChat } from './components/AIAssistantChat';
-import { WelcomeGreetingBanner } from './components/WelcomeGreetingBanner';
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { stepMcuSimulation, stopAllMcus } from './lib/mcuRunner';
@@ -30,10 +29,6 @@ function EditorLayout() {
   const [portalSessionKey, setPortalSessionKey] = useState(0);
   const [showFootprintEditor, setShowFootprintEditor] = useState(false);
   const [floating3dPulseKey, setFloating3dPulseKey] = useState(0);
-  const [welcomeGreeting, setWelcomeGreeting] = useState<{ open: boolean; name: string }>({
-    open: false,
-    name: '',
-  });
 
   const {
     is3DView,
@@ -177,11 +172,6 @@ function EditorLayout() {
             if (!current) {
               (window as any).guestAuthBypass = true;
             }
-            const derivedName =
-              current?.displayName?.trim() ||
-              current?.email?.split('@')[0] ||
-              (isEn ? 'Maker' : 'Maker');
-            setWelcomeGreeting({ open: true, name: derivedName });
             setIsAuthenticated(true);
           }}
         />
@@ -189,19 +179,9 @@ function EditorLayout() {
     );
   }
 
-  const greetingBanner = (
-    <WelcomeGreetingBanner
-      visible={welcomeGreeting.open}
-      userName={welcomeGreeting.name}
-      language={language}
-      onClose={() => setWelcomeGreeting((prev) => ({ ...prev, open: false }))}
-    />
-  );
-
   if (!inPrototyping && !inEditor) {
     return (
       <>
-        {greetingBanner}
         {toastBanner}
         <StorePortal
           key={portalSessionKey}
@@ -228,7 +208,6 @@ function EditorLayout() {
   if (!inEditor) {
     return (
       <>
-        {greetingBanner}
         {toastBanner}
         <Dashboard
           onLaunchEditor={() => setInEditor(true)}
@@ -243,7 +222,6 @@ function EditorLayout() {
 
   return (
     <div className="flex flex-col h-[100dvh] bg-[#0f0f13] text-white font-sans overflow-hidden relative">
-      {greetingBanner}
       {toastBanner}
       <Toolbar
         toggleLeft={() => setShowProperties(!showProperties)}

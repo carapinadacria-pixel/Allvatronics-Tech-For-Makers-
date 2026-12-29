@@ -1019,6 +1019,7 @@ export function PropertiesPanel() {
                       <option value="DCA">{isEn ? "DC Current (DCA)" : "Corrente Contínua (DCA)"}</option>
                       <option value="ACA">{isEn ? "AC Current (ACA ~ RMS)" : "Corrente Alternada (ACA ~ RMS)"}</option>
                       <option value="RES">{isEn ? "Resistance (Ω)" : "Resistência (Ω)"}</option>
+                      <option value="CONT">{isEn ? "Continuity (Beep < 50Ω)" : "Continuidade (Bip < 50Ω)"}</option>
                     </select>
                   </PropertyRow>
                   <PropertyRow label={isEn ? "Range" : "Escala"}>
@@ -1073,6 +1074,11 @@ export function PropertiesPanel() {
                           <option value="200k">200 kΩ</option>
                           <option value="2M">2 MΩ</option>
                           <option value="20M">20 MΩ</option>
+                        </>
+                      )}
+                      {((comp as ComponentEntity).customProps?.dmmMode) === "CONT" && (
+                        <>
+                          <option value="200">{isEn ? "Continuity (< 50 Ω)" : "Continuidade (< 50 Ω)"}</option>
                         </>
                       )}
                     </select>

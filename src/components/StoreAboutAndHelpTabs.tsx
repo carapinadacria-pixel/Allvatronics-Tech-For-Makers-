@@ -459,8 +459,25 @@ export function StoreHelpPartnersTab({
         }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || 'Erro ao contactar o assistente da loja.');
+      if (!response.ok || !data.reply) {
+        const lower = question.toLowerCase();
+        let fallbackReply = isEn
+          ? 'AllvaTronics delivers to all 21 provinces of Angola (free pickup in Lubango HQ). We accept Multicaixa Express (975 341 864) and Banco Atlântico / BAI IBAN. Use the Partnerships or Affiliates tab next to this chat for instant registration!'
+          : 'A AllvaTronics entrega nas 21 províncias de Angola (levantamento gratuito em Lubango). Aceitamos Multicaixa Express (975 341 864) e IBAN Banco Atlântico / BAI. Use as abas Parcerias ou Afiliados aqui ao lado para registar-se!';
+        if (/(parcer|escol|forneced|partner|school|formador|trainer)/.test(lower)) {
+          fallbackReply = isEn
+            ? 'We partner with schools, universities, component suppliers, provincial hubs, and course trainers. Submit your details in the Partnerships tab right beside this chat!'
+            : 'Fazemos parcerias com escolas, universidades, fornecedores, pontos provinciais e formadores. Envie os seus dados na aba Parcerias ao lado!';
+        } else if (/(afiliad|comiss|affiliate|commission)/.test(lower)) {
+          fallbackReply = isEn
+            ? 'Our Affiliate Program gives you a unique code (ALLVA-XXXX) and automatic commissions based on the current category/product rates set by the Super Admin.'
+            : 'O Programa de Afiliados atribui um código único (ALLVA-XXXX) e comissões automáticas conforme as taxas atuais por categoria/produto definidas pelo Super Admin.';
+        }
+        setChatMessages((prev) => [
+          ...prev,
+          { id: `${Date.now()}-a`, sender: 'ai', text: fallbackReply },
+        ]);
+        return;
       }
 
       setChatMessages((prev) => [
@@ -468,11 +485,7 @@ export function StoreHelpPartnersTab({
         {
           id: `${Date.now()}-a`,
           sender: 'ai',
-          text:
-            data.reply ||
-            (isEn
-              ? 'I could not generate a response right now. Please try again.'
-              : 'Não foi possível gerar uma resposta neste momento. Tente novamente.'),
+          text: String(data.reply),
         },
       ]);
     } catch (err: any) {
@@ -803,7 +816,7 @@ export function StoreHelpPartnersTab({
                   className="w-full bg-[#0f0f13] border border-[#2d2d33] focus:border-emerald-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none"
                 >
                   <option value="school">{isEn ? 'School / University Lab' : 'Escola / Universidade'}</option>
-                  <option value="trainer">{isEn ? 'Course Trainer (Formador)' : 'Formador (Cursos Pagos & Aulas)'}</option>
+                  <option value="trainer">{isEn ? 'Course Trainer (Paid Courses & Classes)' : 'Formador (Cursos Pagos & Aulas)'}</option>
                   <option value="supplier">{isEn ? 'Component Supplier' : 'Fornecedor de Componentes'}</option>
                   <option value="logistics">{isEn ? 'Provincial Delivery Hub' : 'Ponto de Entrega Provincial'}</option>
                   <option value="maker_event">{isEn ? 'Robotics / Maker Event' : 'Evento / Clube de Robótica'}</option>

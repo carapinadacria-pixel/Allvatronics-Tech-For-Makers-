@@ -640,13 +640,13 @@ export function FeedsAndChatTab({
                       }
                     >
                       <img
-                        src={post.authorPhoto || '/assets/aistudio/IMG_8017_c360fe63.jpeg'}
-                        alt={post.authorName}
+                        src="/assets/aistudio/IMG_8017_c360fe63.jpeg"
+                        alt="AllvaTronics"
                         className="w-9 h-9 rounded-full object-cover shrink-0 bg-[#0a2f35]"
                       />
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-bold text-white group-hover/author:text-emerald-300 transition-colors truncate">
-                          {post.authorName}
+                          {SYSTEM_WELCOME_AUTHOR}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
                           {post.category} · {new Date(post.createdAt).toLocaleDateString(isEn ? 'en-US' : 'pt-PT')}
@@ -1282,9 +1282,7 @@ export function FeedsAndChatTab({
             <div className="p-2.5 space-y-1.5">
               {groupMembers.length === 0 ? (
                 <p className="text-[11px] text-slate-500 p-2">
-                  {isEn
-                    ? 'You are connected via live channel.'
-                    : 'A aguardar presença em tempo real...'}
+                  {isEn ? 'Waiting for members...' : 'A aguardar membros...'}
                 </p>
               ) : (
                 groupMembers.map((member) => (

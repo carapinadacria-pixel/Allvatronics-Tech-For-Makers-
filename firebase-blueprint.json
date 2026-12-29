@@ -332,6 +332,88 @@
         "status": { "type": "string", "enum": ["requested", "confirmed", "declined"] }
       },
       "required": ["id", "studentUserId", "status"]
+    },
+    "OnlinePresence": {
+      "title": "OnlinePresence",
+      "description": "Public-safe lightweight online presence for live chat member lists (no email or phone)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoDataUrl": { "type": "string", "maxLength": 150000 },
+        "activeGroupId": { "type": "string", "maxLength": 80 },
+        "lastSeenAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["userId"]
+    },
+    "UserSecurity": {
+      "title": "UserSecurity",
+      "description": "Strictly owner-only 2FA TOTP configuration and hashed recovery codes",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "twoFactorEnabled": { "type": "boolean" },
+        "totpSecret": { "type": "string", "maxLength": 128 },
+        "recoveryHashes": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["userId", "twoFactorEnabled"]
+    },
+    "CallRoom": {
+      "title": "CallRoom",
+      "description": "Course live call room container for voice, video, and conference sessions",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["courseId"]
+    },
+    "CallRoomAccess": {
+      "title": "CallRoomAccess",
+      "description": "Deterministic room access grant verified against approved course enrollment or trainer/admin role",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["approved", "revoked"] },
+        "role": { "type": "string", "enum": ["student", "trainer", "admin"] },
+        "enrollmentId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["courseId", "userId", "status", "role", "updatedAt"]
+    },
+    "CallParticipant": {
+      "title": "CallParticipant",
+      "description": "Active non-PII participant state in a voice/video/conference room",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["student", "trainer", "admin"] },
+        "mode": { "type": "string", "enum": ["voz", "video", "conferencia"] },
+        "micEnabled": { "type": "boolean" },
+        "camEnabled": { "type": "boolean" },
+        "sharingScreen": { "type": "boolean" },
+        "joinedAt": { "type": "string", "maxLength": 40 },
+        "lastSeenAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["userId", "displayName", "role", "mode", "micEnabled", "camEnabled", "sharingScreen", "joinedAt", "lastSeenAt"]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "Point-to-point WebRTC signaling document (offer, answer, ICE candidate)",
+      "type": "object",
+      "properties": {
+        "fromUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "maxLength": 80 },
+        "toUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["offer", "answer", "ice"] },
+        "sdp": { "type": "object" },
+        "candidate": { "type": "object" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["fromUserId", "fromName", "toUserId", "type", "createdAt"]
     }
   },
   "firestore": {
@@ -418,6 +500,30 @@
     "/trainer_appointments/{appointmentId}": {
       "schema": "TrainerAppointment",
       "description": "Trainer and student scheduled sessions"
+    },
+    "/online_presence/{userId}": {
+      "schema": "OnlinePresence",
+      "description": "Public-safe online presence documents without email or phone"
+    },
+    "/user_security/{userId}": {
+      "schema": "UserSecurity",
+      "description": "Strictly private per-user 2FA TOTP secrets and recovery hashes"
+    },
+    "/call_rooms/{courseId}": {
+      "schema": "CallRoom",
+      "description": "Course live call rooms for voice, video, and conference sessions"
+    },
+    "/call_rooms/{courseId}/access/{userId}": {
+      "schema": "CallRoomAccess",
+      "description": "Verified access control entries for approved students, trainers, and admins"
+    },
+    "/call_rooms/{courseId}/participants/{userId}": {
+      "schema": "CallParticipant",
+      "description": "Live non-PII participants inside a course call room"
+    },
+    "/call_rooms/{courseId}/signals/{signalId}": {
+      "schema": "CallSignal",
+      "description": "Scoped WebRTC offer/answer/ICE signals between room participants"
     }
   }
 }

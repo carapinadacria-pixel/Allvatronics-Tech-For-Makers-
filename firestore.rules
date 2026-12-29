@@ -418,5 +418,169 @@ service cloud.firestore {
         );
       allow delete: if isStoreAdmin();
     }
+
+    // Lightweight public-safe online presence (NO email, NO phone) for fast live chat member lists
+    match /online_presence/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(userId)
+        && isSignedIn()
+        && request.auth.uid == userId
+        && incoming().keys().hasOnly(['userId', 'displayName', 'photoDataUrl', 'activeGroupId', 'lastSeenAt'])
+        && incoming().userId == request.auth.uid
+        && (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() <= 100))
+        && (!('photoDataUrl' in incoming()) || (incoming().photoDataUrl is string && incoming().photoDataUrl.size() <= 150000))
+        && (!('activeGroupId' in incoming()) || (incoming().activeGroupId is string && incoming().activeGroupId.size() <= 80))
+        && (!('lastSeenAt' in incoming()) || (incoming().lastSeenAt is string && incoming().lastSeenAt.size() <= 40));
+      allow delete: if isStoreAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    // Strictly private per-user 2FA security settings (owner only; never readable or listable by others or admins)
+    match /user_security/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isValidId(userId)
+        && isSignedIn()
+        && request.auth.uid == userId
+        && incoming().keys().hasOnly(['userId', 'twoFactorEnabled', 'totpSecret', 'recoveryHashes', 'updatedAt'])
+        && incoming().userId == request.auth.uid
+        && (!('twoFactorEnabled' in incoming()) || incoming().twoFactorEnabled is bool)
+        && (!('totpSecret' in incoming()) || (incoming().totpSecret is string && incoming().totpSecret.size() <= 128))
+        && (!('recoveryHashes' in incoming()) || (incoming().recoveryHashes is list && incoming().recoveryHashes.size() <= 16))
+        && (!('updatedAt' in incoming()) || (incoming().updatedAt is string && incoming().updatedAt.size() <= 40));
+      allow delete: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+    }
+
+    // WebRTC Call Rooms helpers & rules (Voice / Video / Conference — Vercel + AI Studio)
+    function canAccessCallRoom(courseId) {
+      return isSignedIn() && (
+        isTrainerOrAdmin() ||
+        (
+          exists(/databases/$(database)/documents/call_rooms/$(courseId)/access/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/call_rooms/$(courseId)/access/$(request.auth.uid)).data.status == 'approved'
+        )
+      );
+    }
+
+    function isValidCallAccess(data, courseId, userId) {
+      return data.keys().hasAll(['courseId', 'userId', 'status', 'role', 'updatedAt'])
+        && data.keys().hasOnly(['courseId', 'userId', 'status', 'role', 'enrollmentId', 'updatedAt'])
+        && data.courseId is string && data.courseId == courseId
+        && data.userId is string && data.userId == userId
+        && data.status is string && data.status in ['approved', 'revoked']
+        && data.role is string && data.role in ['student', 'trainer', 'admin']
+        && (!('enrollmentId' in data) || (data.enrollmentId is string && isValidId(data.enrollmentId)))
+        && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidCallParticipant(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'role', 'mode', 'micEnabled', 'camEnabled', 'sharingScreen', 'joinedAt', 'lastSeenAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'role', 'mode', 'micEnabled', 'camEnabled', 'sharingScreen', 'joinedAt', 'lastSeenAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 80
+        && data.role is string && data.role in ['student', 'trainer', 'admin']
+        && data.mode is string && data.mode in ['voz', 'video', 'conferencia']
+        && data.micEnabled is bool
+        && data.camEnabled is bool
+        && data.sharingScreen is bool
+        && data.joinedAt is string && data.joinedAt.size() <= 40
+        && data.lastSeenAt is string && data.lastSeenAt.size() <= 40;
+    }
+
+    function isValidCallSignal(data) {
+      return data.keys().hasAll(['fromUserId', 'fromName', 'toUserId', 'type', 'createdAt'])
+        && data.keys().hasOnly(['fromUserId', 'fromName', 'toUserId', 'type', 'sdp', 'candidate', 'createdAt'])
+        && data.fromUserId is string && data.fromUserId == request.auth.uid
+        && data.fromName is string && data.fromName.size() <= 80
+        && data.toUserId is string && isValidId(data.toUserId) && data.toUserId != request.auth.uid
+        && data.type is string && data.type in ['offer', 'answer', 'ice']
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && (!('sdp' in data) || (
+          data.sdp is map
+          && data.sdp.keys().hasAll(['type', 'sdp'])
+          && data.sdp.keys().hasOnly(['type', 'sdp'])
+          && data.sdp.type is string && data.sdp.type.size() <= 20
+          && data.sdp.sdp is string && data.sdp.sdp.size() <= 60000
+        ))
+        && (!('candidate' in data) || (
+          data.candidate is map
+          && data.candidate.keys().hasAll(['candidate', 'sdpMid', 'sdpMLineIndex'])
+          && data.candidate.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex'])
+          && data.candidate.candidate is string && data.candidate.candidate.size() <= 1024
+          && data.candidate.sdpMid is string && data.candidate.sdpMid.size() <= 64
+          && data.candidate.sdpMLineIndex is number
+        ));
+    }
+
+    // Call rooms for approved students, trainers, and admins only
+    match /call_rooms/{courseId} {
+      allow get: if isValidId(courseId) && canAccessCallRoom(courseId);
+      allow list: if isTrainerOrAdmin();
+      allow create, update, delete: if isValidId(courseId) && isTrainerOrAdmin();
+
+      // Deterministic access index synced from course_enrollments (revocation is instant)
+      match /access/{userId} {
+        allow get: if isValidId(courseId) && isValidId(userId) && isSignedIn() && (
+          request.auth.uid == userId || isTrainerOrAdmin()
+        );
+        allow list: if isValidId(courseId) && isTrainerOrAdmin();
+        allow create: if isValidId(courseId) && isValidId(userId) && isSignedIn()
+          && isValidCallAccess(incoming(), courseId, userId)
+          && (
+            isTrainerOrAdmin() ||
+            (
+              request.auth.uid == userId
+              && incoming().status == 'approved'
+              && incoming().role == 'student'
+              && ('enrollmentId' in incoming())
+              && exists(/databases/$(database)/documents/course_enrollments/$(incoming().enrollmentId))
+              && get(/databases/$(database)/documents/course_enrollments/$(incoming().enrollmentId)).data.userId == request.auth.uid
+              && get(/databases/$(database)/documents/course_enrollments/$(incoming().enrollmentId)).data.courseId == courseId
+              && get(/databases/$(database)/documents/course_enrollments/$(incoming().enrollmentId)).data.status == 'approved'
+            )
+          );
+        allow update: if isValidId(courseId) && isValidId(userId) && isTrainerOrAdmin()
+          && isValidCallAccess(incoming(), courseId, userId);
+        allow delete: if isValidId(courseId) && isValidId(userId) && isTrainerOrAdmin();
+      }
+
+      // Live participants in the room (NO email, NO phone)
+      match /participants/{userId} {
+        allow get, list: if isValidId(courseId) && canAccessCallRoom(courseId);
+        allow create, update: if isValidId(courseId) && isValidId(userId)
+          && canAccessCallRoom(courseId)
+          && isValidCallParticipant(incoming(), userId)
+          && (incoming().role == 'student' || isTrainerOrAdmin());
+        allow delete: if isValidId(courseId) && isValidId(userId) && (
+          isTrainerOrAdmin() || (isSignedIn() && request.auth.uid == userId)
+        );
+      }
+
+      // Scoped WebRTC signaling (strictly visible only to sender, recipient, or store admin)
+      match /signals/{signalId} {
+        allow get: if isValidId(courseId) && isValidId(signalId) && canAccessCallRoom(courseId) && (
+          existing().toUserId == request.auth.uid ||
+          existing().fromUserId == request.auth.uid ||
+          isStoreAdmin()
+        );
+        allow list: if isValidId(courseId) && canAccessCallRoom(courseId) && (
+          existing().toUserId == request.auth.uid ||
+          existing().fromUserId == request.auth.uid ||
+          isStoreAdmin()
+        );
+        allow create: if isValidId(courseId) && isValidId(signalId)
+          && canAccessCallRoom(courseId)
+          && isValidCallSignal(incoming());
+        allow update: if false;
+        allow delete: if isValidId(courseId) && isValidId(signalId) && (
+          isStoreAdmin() ||
+          (
+            canAccessCallRoom(courseId) && (
+              existing().toUserId == request.auth.uid ||
+              existing().fromUserId == request.auth.uid
+            )
+          )
+        );
+      }
+    }
   }
 }

@@ -4,6 +4,7 @@ import React, { useRef, useState, useEffect, useMemo } from "react";
 import { Stage, Layer, Circle, Line, Text, Group, Rect, Ellipse, Path, Arc } from "react-konva";
 import { useEditor } from "../store";
 import { BuzzerAudio } from "../lib/BuzzerAudio";
+import { PcbExportModal } from "./PcbExportModal";
 import {
   ResistorSymbol,
   CapacitorSymbol,
@@ -371,14 +372,13 @@ const doAutoRoute = (
 
 
   nets.forEach((net, i) => {
-    const pcbPoints: { x: number; y: number }[] = [];
+    const pcbPoints: { x: number; y: number; compId: string }[] = [];
     components.forEach((pcbComp) => {
       if (!pcbComp.name) return;
       const schPins = compPins.get(pcbComp.name);
       if (schPins) {
         schPins.forEach((pinId, idx) => {
           if (net.has(pinId)) {
-            const pcbType = pcbComp.componentType;
             const localPins = getPcbComponentPins(pcbComp);
             if (localPins && localPins[idx]) {
               const rad = (pcbComp.rotation * Math.PI) / 180;
@@ -386,9 +386,10 @@ const doAutoRoute = (
               pcbPoints.push({
                 x: pcbComp.x + pbp.x * Math.cos(rad) - pbp.y * Math.sin(rad),
                 y: pcbComp.y + pbp.x * Math.sin(rad) + pbp.y * Math.cos(rad),
+                compId: pcbComp.id,
               });
             } else {
-              pcbPoints.push({ x: pcbComp.x, y: pcbComp.y });
+              pcbPoints.push({ x: pcbComp.x, y: pcbComp.y, compId: pcbComp.id });
             }
           }
         });
@@ -396,24 +397,56 @@ const doAutoRoute = (
     });
 
     if (pcbPoints.length > 1) {
-      for (let j = 0; j < pcbPoints.length - 1; j++) {
-        const p1 = pcbPoints[j];
-        const p2 = pcbPoints[j + 1];
-        const obstacles = components.map((c) => ({
-          x: c.x,
-          y: c.y,
-          width: 20,
-          height: 20,
-        }));
-        const pts = astarRoute(p1, p2, obstacles, 5, "pcb");
+      // Nearest-neighbor Minimum Spanning Tree ordering to eliminate spaghetti traces
+      const connected = [pcbPoints[0]];
+      const remaining = pcbPoints.slice(1);
+      const edges: Array<[typeof pcbPoints[0], typeof pcbPoints[0]]> = [];
+      while (remaining.length > 0) {
+        let bestI = 0;
+        let bestC = 0;
+        let bestD = Infinity;
+        for (let r = 0; r < remaining.length; r++) {
+          for (let c = 0; c < connected.length; c++) {
+            const d = Math.hypot(remaining[r].x - connected[c].x, remaining[r].y - connected[c].y);
+            if (d < bestD) {
+              bestD = d;
+              bestI = r;
+              bestC = c;
+            }
+          }
+        }
+        const nextPt = remaining.splice(bestI, 1)[0];
+        edges.push([connected[bestC], nextPt]);
+        connected.push(nextPt);
+      }
+
+      edges.forEach(([p1, p2], eIdx) => {
+        const obstacles = components
+          .filter((c) => c.id !== p1.compId && c.id !== p2.compId)
+          .map((c) => {
+            const ct = String(c.componentType || '').toLowerCase();
+            const isMcu = ct.includes('arduino') || ct.includes('esp32') || ct.includes('raspberry');
+            const isDip = ct.includes('dip') || ct.includes('qfp') || ct.includes('sop') || ct.includes('ic');
+            return {
+              x: c.x,
+              y: c.y,
+              width: isMcu ? 90 : isDip ? 42 : 24,
+              height: isMcu ? 70 : isDip ? 32 : 24,
+            };
+          });
+        const dx = Math.abs(p2.x - p1.x);
+        const dy = Math.abs(p2.y - p1.y);
+        // Prefer Top copper for horizontal runs & Bottom copper for vertical runs (classic 2-layer PCB discipline)
+        const layer = dx >= dy ? "top" : eIdx % 2 === 0 && i % 2 === 0 ? "bottom" : "bottom";
+        const pts = astarRoute(p1, p2, obstacles, 10, "pcb");
         newPcbElements.push({
           id: uuidv4(),
           type: "trace",
-          points: pts,
-          layer: i % 2 === 0 ? "bottom" : "top",
+          points: pts && pts.length >= 2 ? pts : [{ x: p1.x, y: p1.y }, { x: p2.x, y: p1.y }, { x: p2.x, y: p2.y }],
+          layer,
           width: 4,
         } as any);
-      }
+      });
     }
   });
 
@@ -427,6 +460,7 @@ export function CanvasEditor() {
     mode,
     setMode,
     elements,
+    setElements,
     pcbElements,
     setPcbElements,
     tool,
@@ -450,9 +484,22 @@ export function CanvasEditor() {
     smartWiring,
     wireDirection,
     diffPairActive,
+    undo,
+    takeSnapshot,
+    currentProjectName,
+    language,
   } = useEditor();
+  const isEnEditor = language === "en";
 
   const [probePos, setProbePos] = useState<Point | null>(null);
+  const [pcbExportOpen, setPcbExportOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    targetId: string | null;
+  } | null>(null);
+  const clipboardRef = useRef<{ mode: "schematic" | "pcb"; items: any[] } | null>(null);
+  const redoStackRef = useRef<Array<{ elements: any[]; pcbElements: any[] }>>([]);
 
   const [wiring, setWiring] = useState<{
     active: boolean;
@@ -494,63 +541,216 @@ export function CanvasEditor() {
     return () => window.removeEventListener("resize", updateSize);
   }, []);
 
+  const rotateSelectedBy = (deltaDeg: number) => {
+    if (selectedIds.length === 0) return;
+    takeSnapshot();
+    selectedIds.forEach((id) => {
+      const el =
+        mode === "schematic"
+          ? elements.find((item) => item.id === id)
+          : pcbElements.find((item) => item.id === id);
+
+      if (el && "rotation" in el) {
+        const prevRot = (el as any).rotation || 0;
+        const nextRot = (prevRot + deltaDeg + 360) % 360;
+        if (mode === "pcb") {
+          const cx = (el as any).x;
+          const cy = (el as any).y;
+          const rad = ((nextRot - prevRot) * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const updates: any[] = [{ id, updates: { rotation: nextRot } }];
+          pcbElements.forEach((p) => {
+            if (p.type === "pcb_component" && (p as any).customProps?.parentId === id) {
+              const px = (p as any).x - cx;
+              const py = (p as any).y - cy;
+              updates.push({
+                id: p.id,
+                updates: { x: cx + px * cos - py * sin, y: cy + px * sin + py * cos },
+              });
+            }
+          });
+          updateElements(updates);
+        } else {
+          updateElement(id, { rotation: nextRot });
+        }
+      }
+    });
+  };
+
+  const copySelected = () => {
+    if (selectedIds.length === 0) return;
+    const pool = mode === "schematic" ? elements : pcbElements;
+    const items = pool
+      .filter((el) => selectedIds.includes(el.id))
+      .map((el) => JSON.parse(JSON.stringify(el)));
+    if (items.length > 0) {
+      clipboardRef.current = { mode, items };
+    }
+  };
+
+  const deleteSelected = () => {
+    if (selectedIds.length === 0) return;
+    takeSnapshot();
+    selectedIds.forEach((id) => removeElement(id));
+    setSelectedIds([]);
+  };
+
+  const cutSelected = () => {
+    if (selectedIds.length === 0) return;
+    copySelected();
+    deleteSelected();
+  };
+
+  const pasteItems = (sourceItems?: any[]) => {
+    const src = sourceItems || clipboardRef.current?.items;
+    if (!src || src.length === 0) return;
+    takeSnapshot();
+    const cloned = src.map((el) => {
+      const next = JSON.parse(JSON.stringify(el));
+      next.id = uuidv4();
+      if (typeof next.x === "number") next.x += 24;
+      if (typeof next.y === "number") next.y += 24;
+      if (Array.isArray(next.points)) {
+        next.points = next.points.map((p: any) => ({ x: p.x + 24, y: p.y + 24 }));
+      }
+      return next;
+    });
+    if (mode === "schematic") {
+      setElements((prev) => [...prev, ...cloned]);
+    } else {
+      setPcbElements((prev) => [...prev, ...cloned]);
+    }
+    setSelectedIds(cloned.map((c) => c.id));
+    clipboardRef.current = { mode, items: cloned.map((c) => JSON.parse(JSON.stringify(c))) };
+  };
+
+  const duplicateSelected = () => {
+    if (selectedIds.length === 0) return;
+    const pool = mode === "schematic" ? elements : pcbElements;
+    const items = pool.filter((el) => selectedIds.includes(el.id));
+    pasteItems(items);
+  };
+
+  const mirrorSelected = () => {
+    if (selectedIds.length === 0) return;
+    takeSnapshot();
+    selectedIds.forEach((id) => {
+      const pool = mode === "schematic" ? elements : pcbElements;
+      const el: any = pool.find((item) => item.id === id);
+      if (!el) return;
+      if (mode === "pcb" && el.type === "pcb_component") {
+        updateElement(id, { layer: el.layer === "bottom" ? "top" : "bottom" } as any);
+      } else {
+        const nextScaleX = el.customProps?.flipX ? false : true;
+        updateElement(id, {
+          customProps: { ...(el.customProps || {}), flipX: nextScaleX },
+          rotation: ((el.rotation || 0) + 180) % 360,
+        } as any);
+      }
+    });
+  };
+
+  const reorderSelected = (dir: "front" | "back") => {
+    if (selectedIds.length === 0) return;
+    takeSnapshot();
+    const apply = (list: any[]) => {
+      const picked = list.filter((el) => selectedIds.includes(el.id));
+      const rest = list.filter((el) => !selectedIds.includes(el.id));
+      return dir === "front" ? [...rest, ...picked] : [...picked, ...rest];
+    };
+    if (mode === "schematic") setElements(apply);
+    else setPcbElements(apply);
+  };
+
+  const performUndo = () => {
+    redoStackRef.current.push({
+      elements: JSON.parse(JSON.stringify(elements)),
+      pcbElements: JSON.parse(JSON.stringify(pcbElements)),
+    });
+    if (redoStackRef.current.length > 40) redoStackRef.current.shift();
+    undo();
+  };
+
+  const performRedo = () => {
+    const next = redoStackRef.current.pop();
+    if (!next) return;
+    setElements(next.elements);
+    setPcbElements(next.pcbElements);
+    setSelectedIds([]);
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isInput = ["INPUT", "TEXTAREA"].includes(
-        document.activeElement?.tagName || "",
-      );
+      const tag = document.activeElement?.tagName || "";
+      const isInput =
+        ["INPUT", "TEXTAREA", "SELECT"].includes(tag) ||
+        (document.activeElement as HTMLElement | null)?.isContentEditable;
       if (isInput) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
 
       if (e.key === "Escape") {
         setWiring({ active: false, start: null, current: null });
         setSnappedPin(null);
         setDraggingWire(null);
+        setContextMenu(null);
         segDragStartRef.current = null;
         return;
       }
 
-      if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedIds.length > 0) {
-          selectedIds.forEach((id) => removeElement(id));
-          setSelectedIds([]);
-        }
-      } else if (e.key.toLowerCase() === "r") {
-        selectedIds.forEach((id) => {
-          const el =
-            mode === "schematic"
-              ? elements.find((el) => el.id === id)
-              : pcbElements.find((el) => el.id === id);
+      if (mod && key === "c") {
+        e.preventDefault();
+        copySelected();
+        return;
+      }
+      if (mod && key === "x") {
+        e.preventDefault();
+        cutSelected();
+        return;
+      }
+      if (mod && key === "v") {
+        e.preventDefault();
+        pasteItems();
+        return;
+      }
+      if (mod && key === "d") {
+        e.preventDefault();
+        duplicateSelected();
+        return;
+      }
+      if (mod && key === "a") {
+        e.preventDefault();
+        const pool = mode === "schematic" ? elements : pcbElements;
+        setSelectedIds(pool.map((el) => el.id));
+        return;
+      }
+      if (mod && key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        performUndo();
+        return;
+      }
+      if ((mod && key === "y") || (mod && key === "z" && e.shiftKey)) {
+        e.preventDefault();
+        performRedo();
+        return;
+      }
+      if (mod && key === "r") {
+        e.preventDefault();
+        rotateSelectedBy(90);
+        return;
+      }
 
-          if (el && "rotation" in el) {
-            let rot = ((el as any).rotation || 0) + 90;
-            if (mode === "pcb") {
-               const cx = (el as any).x;
-               const cy = (el as any).y;
-               const deltaRot = rot - ((el as any).rotation || 0);
-               const rad = deltaRot * (Math.PI / 180);
-               const cos = Math.cos(rad);
-               const sin = Math.sin(rad);
-               
-               const updates: any[] = [{ id, updates: { rotation: rot } }];
-               pcbElements.forEach((p) => {
-                   if (p.type === "pcb_component" && (p as any).customProps?.parentId === id) {
-                       const px = (p as any).x - cx;
-                       const py = (p as any).y - cy;
-                       const newX = cx + px * cos - py * sin;
-                       const newY = cy + px * sin + py * cos;
-                       updates.push({ id: p.id, updates: { x: newX, y: newY } });
-                   }
-               });
-               updateElements(updates);
-            } else {
-               updateElement(id, { rotation: rot });
-            }
-          }
-        });
-      } else if (e.key.toLowerCase() === "m") {
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        deleteSelected();
+      } else if (key === "r" && !mod) {
+        rotateSelectedBy(90);
+      } else if (key === "m" && !mod) {
         if (mode === "schematic") setTool("select");
         else setPcbTool("select");
-      } else if (e.key.toLowerCase() === "w") {
+      } else if (key === "w" && !mod) {
         if (mode === "schematic") setTool("wire");
         else setPcbTool("trace");
       }
@@ -565,8 +765,11 @@ export function CanvasEditor() {
     elements,
     pcbElements,
     updateElement,
+    updateElements,
     setTool,
     setPcbTool,
+    undo,
+    takeSnapshot,
   ]);
 
   useEffect(() => {
@@ -910,12 +1113,16 @@ export function CanvasEditor() {
       }
     };
 
+    const handleOpenPcbExport = () => {
+      setPcbExportOpen(true);
+    };
+
     window.addEventListener("export-canvas", handleExport);
     window.addEventListener("export-to-pcb", handleExportToPcb);
     window.addEventListener("auto-route-pcb", handleAutoRoute);
     window.addEventListener("run-drc", handleRunDRC);
     window.addEventListener("ai-circuit-review", handleAIReview);
-    
+    window.addEventListener("open-pcb-export", handleOpenPcbExport);
 
     return () => {
       window.removeEventListener("export-canvas", handleExport);
@@ -923,7 +1130,7 @@ export function CanvasEditor() {
       window.removeEventListener("auto-route-pcb", handleAutoRoute);
       window.removeEventListener("run-drc", handleRunDRC);
       window.removeEventListener("ai-circuit-review", handleAIReview);
-      
+      window.removeEventListener("open-pcb-export", handleOpenPcbExport);
     };
   }, [mode, size, elements]);
 
@@ -1657,10 +1864,40 @@ export function CanvasEditor() {
           scaleX={zoom}
           scaleY={zoom}
           onClick={(e) => {
+            setContextMenu(null);
             if (e.target === stageRef.current) setSelectedIds([]);
           }}
           onTap={(e) => {
+            setContextMenu(null);
             if (e.target === stageRef.current) setSelectedIds([]);
+          }}
+          onContextMenu={(e) => {
+            e.evt.preventDefault();
+            const stage = stageRef.current;
+            if (!stage) return;
+            const rect = containerRef.current?.getBoundingClientRect();
+            const mx = rect ? e.evt.clientX - rect.left : e.evt.clientX;
+            const my = rect ? e.evt.clientY - rect.top : e.evt.clientY;
+            const pos = stage.getPointerPosition();
+            let hitId: string | null = null;
+            if (pos) {
+              const cx = (pos.x - stage.x()) / stage.scaleX();
+              const cy = (pos.y - stage.y()) / stage.scaleY();
+              const pool = mode === "schematic" ? elements : pcbElements;
+              for (let i = pool.length - 1; i >= 0; i--) {
+                const item: any = pool[i];
+                if (item.type === "component" || item.type === "pcb_component") {
+                  if (Math.hypot(cx - (item.x || 0), cy - (item.y || 0)) <= 45) {
+                    hitId = item.id;
+                    break;
+                  }
+                }
+              }
+            }
+            if (hitId && !selectedIds.includes(hitId)) {
+              setSelectedIds([hitId]);
+            }
+            setContextMenu({ x: mx, y: my, targetId: hitId });
           }}
         >
           <Layer listening={false}>{drawGrid}</Layer>
@@ -3197,12 +3434,225 @@ export function CanvasEditor() {
         </Stage>
       )}
 
+      {/* Right-Click Context Menu */}
+      {contextMenu && (
+        <div
+          className="fixed inset-0 z-[95]"
+          onClick={() => setContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu(null);
+          }}
+        >
+          <div
+            className="absolute min-w-[205px] rounded-xl bg-[#161722]/98 backdrop-blur-md border border-[#2f3244] shadow-2xl py-1.5 text-xs text-slate-200 overflow-hidden"
+            style={{
+              left: Math.min(
+                (containerRef.current?.getBoundingClientRect().left || 0) + contextMenu.x,
+                window.innerWidth - 220
+              ),
+              top: Math.min(
+                (containerRef.current?.getBoundingClientRect().top || 0) + contextMenu.y,
+                window.innerHeight - 360
+              ),
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {selectedIds.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    rotateSelectedBy(90);
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Rotate +90°" : "Rodar +90°"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+R</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    rotateSelectedBy(-90);
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Rotate -90°" : "Rodar -90°"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">↺</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    mirrorSelected();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>
+                    {mode === "pcb"
+                      ? isEnEditor
+                        ? "Flip Layer (Top/Bottom)"
+                        : "Mudar Face (Topo/Fundo)"
+                      : isEnEditor
+                        ? "Mirror / Flip"
+                        : "Espelhar Componente"}
+                  </span>
+                </button>
+                <div className="my-1 border-t border-[#262837]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    copySelected();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Copy" : "Copiar"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+C</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cutSelected();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Cut" : "Cortar"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+X</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    duplicateSelected();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Duplicate" : "Duplicar"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+D</span>
+                </button>
+                <div className="my-1 border-t border-[#262837]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    reorderSelected("front");
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Bring Forward" : "Trazer para a Frente"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    reorderSelected("back");
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Send Backward" : "Enviar para Trás"}</span>
+                </button>
+                <div className="my-1 border-t border-[#262837]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteSelected();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-rose-500/20 text-rose-400 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Delete" : "Apagar"}</span>
+                  <span className="text-[10px] font-mono text-rose-400/70">Del</span>
+                </button>
+              </>
+            )}
+            {selectedIds.length === 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pasteItems();
+                    setContextMenu(null);
+                  }}
+                  disabled={!clipboardRef.current?.items?.length}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 disabled:opacity-40 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Paste" : "Colar"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+V</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    performUndo();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Undo" : "Retroceder"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+Z</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    performRedo();
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Redo" : "Refazer"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+Y</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pool = mode === "schematic" ? elements : pcbElements;
+                    setSelectedIds(pool.map((el) => el.id));
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span>{isEnEditor ? "Select All" : "Selecionar Tudo"}</span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+A</span>
+                </button>
+                {mode === "pcb" && (
+                  <>
+                    <div className="my-1 border-t border-[#262837]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPcbExportOpen(true);
+                        setContextMenu(null);
+                      }}
+                      className="w-full px-3 py-1.5 hover:bg-emerald-600/20 text-emerald-300 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{isEnEditor ? "Export PCB..." : "Exportar PCB..."}</span>
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PCB Export Modal (Gerber ZIP, SVG, PNG HD, PDF, BOM CSV) */}
+      <PcbExportModal
+        isOpen={pcbExportOpen}
+        onClose={() => setPcbExportOpen(false)}
+        pcbElements={pcbElements}
+        defaultProjectName={currentProjectName || "AllvaTronics_PCB"}
+        isEn={isEnEditor}
+      />
+
       {/* Zoom Controls Overlay */}
       <div className="absolute bottom-4 right-4 flex items-center bg-[#1a1a1f] border border-[#2d2d33] rounded-md shadow-lg overflow-hidden pointer-events-auto">
         <button
           onClick={() => setZoom(Math.max(0.1, zoom - 0.1))}
           className="p-2 text-gray-400 hover:text-white hover:bg-[#2d2d33] transition"
-          title="Reduzir (Zoom Out)"
+          title={isEnEditor ? "Zoom Out" : "Reduzir (Zoom Out)"}
         >
           <ZoomOut className="w-4 h-4" />
         </button>
@@ -3212,7 +3662,7 @@ export function CanvasEditor() {
         <button
           onClick={() => setZoom(Math.min(10, zoom + 0.1))}
           className="p-2 text-gray-400 hover:text-white hover:bg-[#2d2d33] transition"
-          title="Ampliar (Zoom In)"
+          title={isEnEditor ? "Zoom In" : "Ampliar (Zoom In)"}
         >
           <ZoomIn className="w-4 h-4" />
         </button>

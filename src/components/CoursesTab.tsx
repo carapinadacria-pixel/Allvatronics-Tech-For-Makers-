@@ -42,6 +42,11 @@ import { FREE_COURSES_CATALOG, FreeCourseDef, FreeCourseLevel } from '../data/fr
 import { COURSE_COVER_BY_AREA } from '../data/courseCovers';
 import { ANGOLA_PROVINCES, formatKZ } from '../data/storeCatalog';
 import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
+import {
+  isApiUnavailableResponse,
+  loadCoursesFromFirestoreFallback,
+  syncCallRoomAccessForEnrollmentInFirestore,
+} from '../lib/firestoreStore';
 import { generateInvoicePdf } from '../lib/invoicePdf';
 import { CourseLiveCallRoom, RtcSignalEvent } from './CourseLiveCallRoom';
 
@@ -155,9 +160,11 @@ export function CoursesTab({
   const [activeFreeCourse, setActiveFreeCourse] = useState<FreeCourseDef | null>(null);
   const [activeFreeLevel, setActiveFreeLevel] = useState<FreeCourseLevel | null>(null);
 
-  // Free stage navigation (Videos vs Exercises + Outras sugestões)
+  // Free stage navigation (Videos vs Exercises + Outras sugestões always visible)
   const [freeStageTab, setFreeStageTab] = useState<'videos' | 'exercises'>('videos');
-  const [showSuggestedVideos, setShowSuggestedVideos] = useState(false);
+  const [suggestedLangFilter, setSuggestedLangFilter] = useState<'pt' | 'en'>(
+    language === 'en' ? 'en' : 'pt'
+  );
   const [selectedFreeVideo, setSelectedFreeVideo] = useState<{ id: string; title: string } | null>(
     null
   );
@@ -239,8 +246,18 @@ export function CoursesTab({
     try {
       const headers = await getAuthHeaders();
       const qs = new URLSearchParams({ userId: me.userId });
-      const res = await fetch(`/api/courses/state?${qs.toString()}`, { headers });
-      if (!res.ok) return;
+      const res = await fetch(`/api/courses/state?${qs.toString()}`, { headers }).catch(
+        () => null
+      );
+      if (isApiUnavailableResponse(res) || !res?.ok) {
+        const fb = await loadCoursesFromFirestoreFallback();
+        if (fb) {
+          setPaidCourses(fb.paidCourses);
+          setEnrollments(fb.enrollments);
+          setAppointments(fb.appointments);
+        }
+        return;
+      }
       const data = await res.json();
       setPaidCourses(Array.isArray(data.paidCourses) ? data.paidCourses : []);
       setEnrollments(Array.isArray(data.enrollments) ? data.enrollments : []);
@@ -252,7 +269,12 @@ export function CoursesTab({
       );
       setFreeProgress(data.freeProgress && typeof data.freeProgress === 'object' ? data.freeProgress : {});
     } catch {
-      // Quiet fallback on offline
+      const fb = await loadCoursesFromFirestoreFallback();
+      if (fb) {
+        setPaidCourses(fb.paidCourses);
+        setEnrollments(fb.enrollments);
+        setAppointments(fb.appointments);
+      }
     } finally {
       setLoading(false);
     }
@@ -288,9 +310,9 @@ export function CoursesTab({
 
   useEffect(() => {
     setSelectedFreeVideo(null);
-    setShowSuggestedVideos(false);
+    setSuggestedLangFilter(language === 'en' ? 'en' : 'pt');
     setOpenBlocks({ 'block-0': true });
-  }, [activeFreeLevel?.id]);
+  }, [activeFreeLevel?.id, language]);
 
   useEffect(() => {
     if (activeFreeCourse && !filteredFreeCourses.some((c) => c.id === activeFreeCourse.id)) {
@@ -299,7 +321,6 @@ export function CoursesTab({
       setQuizAnswers({});
       setQuizSubmitted(false);
       setSelectedFreeVideo(null);
-      setShowSuggestedVideos(false);
     }
   }, [filteredFreeCourses, activeFreeCourse]);
 
@@ -603,6 +624,15 @@ export function CoursesTab({
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || (isEn ? 'Failed to update enrollment.' : 'Erro ao atualizar inscrição.'));
       }
+      const matched = enrollments.find((e) => e.id === enrollmentId);
+      if (matched?.courseId && matched?.userId) {
+        await syncCallRoomAccessForEnrollmentInFirestore({
+          courseId: matched.courseId,
+          studentUserId: matched.userId,
+          status,
+          enrollmentId,
+        });
+      }
       onNotify(
         status === 'approved'
           ? isEn ? 'Enrollment approved!' : 'Inscrição aprovada!'
@@ -797,7 +827,6 @@ export function CoursesTab({
                           setQuizAnswers({});
                           setQuizSubmitted(false);
                           setSelectedFreeVideo(null);
-                          setShowSuggestedVideos(false);
                           setOpenBlocks({ 'block-0': true });
                         }}
                         className="w-full text-left cursor-pointer group"
@@ -838,7 +867,6 @@ export function CoursesTab({
                                 setQuizAnswers({});
                                 setQuizSubmitted(false);
                                 setSelectedFreeVideo(null);
-                                setShowSuggestedVideos(false);
                                 setOpenBlocks({ 'block-0': true });
                               }}
                               className="w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors bg-[#0f1016] text-slate-300 hover:bg-[#1e202b] hover:text-white"
@@ -866,7 +894,9 @@ export function CoursesTab({
 
               {filteredFreeCourses.length === 0 && (
                 <div className="p-8 rounded-2xl bg-[#16161a] border border-[#2d2d33] text-sm text-slate-400 text-center">
-                  Ainda não existem módulos grátis para esta área. Selecione outra área acima.
+                  {isEn
+                    ? 'There are no free modules for this area yet. Select another area above.'
+                    : 'Ainda não existem módulos grátis para esta área. Selecione outra área acima.'}
                 </div>
               )}
             </>
@@ -880,7 +910,6 @@ export function CoursesTab({
                     setActiveFreeCourse(null);
                     setActiveFreeLevel(null);
                     setSelectedFreeVideo(null);
-                    setShowSuggestedVideos(false);
                     setQuizAnswers({});
                     setQuizSubmitted(false);
                   }}
@@ -904,7 +933,6 @@ export function CoursesTab({
                             setQuizAnswers({});
                             setQuizSubmitted(false);
                             setSelectedFreeVideo(null);
-                            setShowSuggestedVideos(false);
                             setOpenBlocks({ 'block-0': true });
                           }}
                           className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
@@ -984,34 +1012,19 @@ export function CoursesTab({
                     )}
                   </div>
 
-                  {freeStageTab === 'videos' && !isGuest && (
-                    <button
-                      type="button"
-                      onClick={() => setShowSuggestedVideos((v) => !v)}
-                      className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        showSuggestedVideos
-                          ? 'bg-indigo-600 border-indigo-500 text-white'
-                          : 'bg-[#0f1016] border-[#2d2d33] text-indigo-300 hover:border-indigo-500/60'
-                      }`}
-                    >
-                      <ListVideo className="w-3.5 h-3.5" />
-                      <span>{isEn ? 'More Suggestions' : 'Outras sugestões'}</span>
-                    </button>
-                  )}
-
                   {isGuest && (
                     <button
                       type="button"
                       onClick={() => onRequireAuth?.()}
                       className="px-3.5 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-semibold cursor-pointer transition-colors"
                     >
-                      {isEn ? 'Sign in for exercises & suggestions' : 'Cadastre-se para exercícios e sugestões'}
+                      {isEn ? 'Sign in for exercises & progress' : 'Inicie sessão para exercícios e progresso'}
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* TAB 1: VIDEOS + OUTRAS SUGESTÕES */}
+              {/* TAB 1: VIDEOS + SUGGESTIONS (ALWAYS VISIBLE FOR EVERYONE IN PT & EN) */}
               {(freeStageTab === 'videos' || isGuest) && (() => {
                 const defaultId = isEn
                   ? activeFreeLevel.youtubeIdEn || activeFreeLevel.youtubeId
@@ -1019,61 +1032,20 @@ export function CoursesTab({
                 const defaultTitle = isEn
                   ? activeFreeLevel.youtubeTitleEn || activeFreeLevel.youtubeTitle
                   : activeFreeLevel.youtubeTitlePt || activeFreeLevel.youtubeTitle;
-                const activeVideo = (!isGuest && selectedFreeVideo) || { id: defaultId, title: defaultTitle };
-                const suggestedList = isEn
-                  ? activeFreeLevel.suggestedVideosEn
-                  : activeFreeLevel.suggestedVideosPt;
+                const activeVideo = selectedFreeVideo || { id: defaultId, title: defaultTitle };
+                const activeSuggestions =
+                  suggestedLangFilter === 'en'
+                    ? activeFreeLevel.suggestedVideosEn || []
+                    : activeFreeLevel.suggestedVideosPt || [];
+                const activeWatchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(activeVideo.id)}`;
 
                 return (
                   <div className="space-y-4">
-                    {!isGuest && showSuggestedVideos && (
-                      <div className="rounded-2xl bg-[#16161a] border border-indigo-500/35 p-4 space-y-2.5">
-                        <h3 className="text-sm font-bold text-white">
-                          {isEn
-                            ? 'More suggestions in English'
-                            : 'Outras sugestões em português'}
-                        </h3>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFreeVideo(null)}
-                            className={`px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer ${
-                              !selectedFreeVideo
-                                ? 'bg-emerald-600/15 border-emerald-500/50 text-white'
-                                : 'bg-[#0f1016] border-[#262630] text-slate-300 hover:border-slate-500'
-                            }`}
-                          >
-                            <span className="line-clamp-2">{defaultTitle}</span>
-                          </button>
-
-                          {suggestedList.map((sv) => {
-                            const isActiveVid = selectedFreeVideo?.id === sv.id;
-                            return (
-                              <button
-                                key={sv.id}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedFreeVideo({ id: sv.id, title: sv.title })
-                                }
-                                className={`px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer ${
-                                  isActiveVid
-                                    ? 'bg-indigo-600/20 border-indigo-500 text-white'
-                                    : 'bg-[#0f1016] border-[#262630] text-slate-300 hover:border-indigo-400/50'
-                                }`}
-                              >
-                                <span className="line-clamp-2">{sv.title}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
                     <div className="rounded-2xl bg-[#16161a] border border-[#2d2d33] overflow-hidden">
                       <div className="aspect-video w-full bg-black">
                         <iframe
                           key={`${activeFreeLevel.id}-${activeVideo.id}-${language}`}
-                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeVideo.id)}`}
+                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeVideo.id)}?rel=0&modestbranding=1`}
                           title={activeVideo.title}
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                           allowFullScreen
@@ -1085,19 +1057,103 @@ export function CoursesTab({
                           <span className="text-xs font-semibold text-emerald-400">
                             {activeVideo.title}
                           </span>
-                          {selectedFreeVideo && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedFreeVideo(null)}
-                              className="text-xs font-semibold text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                          <div className="flex items-center gap-3">
+                            {selectedFreeVideo && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFreeVideo(null)}
+                                className="text-xs font-semibold text-indigo-300 hover:text-indigo-200 cursor-pointer"
+                              >
+                                {isEn ? 'Back to main lesson' : 'Voltar à aula principal'}
+                              </button>
+                            )}
+                            <a
+                              href={activeWatchUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-rose-300 hover:text-rose-200 underline underline-offset-2"
                             >
-                              {isEn ? 'Back to main lesson' : 'Voltar à aula principal'}
-                            </button>
-                          )}
+                              {isEn ? 'Open on YouTube' : 'Abrir no YouTube'}
+                            </a>
+                          </div>
                         </div>
                         <p className="text-sm text-slate-300 leading-relaxed">
                           {isEn ? activeFreeLevel.summaryEn : activeFreeLevel.summaryPt}
                         </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-[#16161a] border border-indigo-500/35 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <ListVideo className="w-4 h-4 text-indigo-400" />
+                          <span>
+                            {suggestedLangFilter === 'en'
+                              ? isEn
+                                ? 'More video suggestions (English)'
+                                : 'Outras sugestões de vídeo (Inglês)'
+                              : isEn
+                                ? 'More video suggestions (Portuguese)'
+                                : 'Outras sugestões de vídeo (Português)'}
+                          </span>
+                        </h3>
+                        <div className="inline-flex items-center bg-[#0f1016] border border-[#2d2d33] rounded-lg p-0.5 gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setSuggestedLangFilter('pt')}
+                            className={`px-2.5 py-1 text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                              suggestedLangFilter === 'pt'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            PT ({(activeFreeLevel.suggestedVideosPt || []).length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSuggestedLangFilter('en')}
+                            className={`px-2.5 py-1 text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                              suggestedLangFilter === 'en'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            EN ({(activeFreeLevel.suggestedVideosEn || []).length})
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFreeVideo(null)}
+                          className={`px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer ${
+                            !selectedFreeVideo
+                              ? 'bg-emerald-600/15 border-emerald-500/50 text-white'
+                              : 'bg-[#0f1016] border-[#262630] text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <span className="line-clamp-2">{defaultTitle}</span>
+                        </button>
+
+                        {activeSuggestions.map((sv) => {
+                          const isActiveVid = selectedFreeVideo?.id === sv.id;
+                          return (
+                            <button
+                              key={`${suggestedLangFilter}-${sv.id}`}
+                              type="button"
+                              onClick={() =>
+                                setSelectedFreeVideo({ id: sv.id, title: sv.title })
+                              }
+                              className={`px-3.5 py-2.5 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer ${
+                                isActiveVid
+                                  ? 'bg-indigo-600/20 border-indigo-500 text-white'
+                                  : 'bg-[#0f1016] border-[#262630] text-slate-300 hover:border-indigo-400/50'
+                              }`}
+                            >
+                              <span className="line-clamp-2">{sv.title}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -1533,11 +1589,17 @@ export function CoursesTab({
                   <div className="rounded-2xl bg-[#16161a] border border-[#2d2d33] p-5 space-y-4">
                     <h3 className="text-sm font-bold text-white flex items-center gap-2">
                       <PlayCircle className="w-4 h-4 text-emerald-400" />
-                      <span>Vídeos do Formador ({activePaidCourse.videos.length})</span>
+                      <span>
+                        {isEn
+                          ? `Trainer Videos (${activePaidCourse.videos.length})`
+                          : `Vídeos do Formador (${activePaidCourse.videos.length})`}
+                      </span>
                     </h3>
                     {activePaidCourse.videos.length === 0 ? (
                       <p className="text-xs text-slate-400">
-                        O formador ainda não publicou vídeos neste curso.
+                        {isEn
+                          ? 'The trainer has not published any videos for this course yet.'
+                          : 'O formador ainda não publicou vídeos neste curso.'}
                       </p>
                     ) : (
                       <div className="space-y-4">
@@ -1572,14 +1634,14 @@ export function CoursesTab({
                                     <p className="text-xs text-slate-400 mt-0.5">{v.description}</p>
                                   )}
                                   <div className="text-[11px] text-slate-500 mt-1">
-                                    Por {v.addedByName} {v.durationLabel ? `· ${v.durationLabel}` : ''}
+                                    {isEn ? 'By' : 'Por'} {v.addedByName} {v.durationLabel ? `· ${v.durationLabel}` : ''}
                                   </div>
                                 </div>
                                 {isSuperAdmin && (
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteVideo(activePaidCourse.id, v.id)}
-                                    title="Apagar vídeo (Super Admin)"
+                                    title={isEn ? 'Delete video (Super Admin)' : 'Apagar vídeo (Super Admin)'}
                                     className="p-2 rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer shrink-0"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -1598,13 +1660,15 @@ export function CoursesTab({
                         className="pt-4 border-t border-[#262630] space-y-2.5"
                       >
                         <div className="text-xs font-semibold text-emerald-400">
-                          Adicionar Vídeo ao Curso (URL ou Armazenamento do Telemóvel/PC)
+                          {isEn
+                            ? 'Add Video to Course (URL or Device Storage)'
+                            : 'Adicionar Vídeo ao Curso (URL ou Armazenamento do Telemóvel/PC)'}
                         </div>
                         <input
                           type="text"
                           value={vidTitle}
                           onChange={(e) => setVidTitle(e.target.value)}
-                          placeholder="Título da aula em vídeo *"
+                          placeholder={isEn ? 'Video lesson title *' : 'Título da aula em vídeo *'}
                           required
                           className="w-full bg-[#0f1016] border border-[#2d2d33] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
                         />
@@ -1613,7 +1677,11 @@ export function CoursesTab({
                             type="text"
                             value={vidUrl}
                             onChange={(e) => setVidUrl(e.target.value)}
-                            placeholder="URL YouTube, MP4 ou carregue vídeo do dispositivo *"
+                            placeholder={
+                              isEn
+                                ? 'YouTube URL, MP4, or upload from device *'
+                                : 'URL YouTube, MP4 ou carregue vídeo do dispositivo *'
+                            }
                             required
                             className="flex-1 min-w-[200px] bg-[#0f1016] border border-[#2d2d33] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
                           />
@@ -1636,7 +1704,13 @@ export function CoursesTab({
                               <Upload className="w-3.5 h-3.5" />
                             )}
                             <span>
-                              {uploadingVideoFile ? 'A enviar…' : 'Carregar do Telemóvel'}
+                              {uploadingVideoFile
+                                ? isEn
+                                  ? 'Uploading…'
+                                  : 'A enviar…'
+                                : isEn
+                                  ? 'Upload from Device'
+                                  : 'Carregar do Telemóvel'}
                             </span>
                           </button>
                         </div>
@@ -1645,14 +1719,14 @@ export function CoursesTab({
                             type="text"
                             value={vidDesc}
                             onChange={(e) => setVidDesc(e.target.value)}
-                            placeholder="Resumo opcional"
+                            placeholder={isEn ? 'Optional summary' : 'Resumo opcional'}
                             className="bg-[#0f1016] border border-[#2d2d33] rounded-xl px-3 py-2 text-xs text-white outline-none"
                           />
                           <input
                             type="text"
                             value={vidDuration}
                             onChange={(e) => setVidDuration(e.target.value)}
-                            placeholder="Duração (ex: 22 min)"
+                            placeholder={isEn ? 'Duration (e.g. 22 min)' : 'Duração (ex: 22 min)'}
                             className="bg-[#0f1016] border border-[#2d2d33] rounded-xl px-3 py-2 text-xs text-white outline-none"
                           />
                         </div>
@@ -1661,7 +1735,13 @@ export function CoursesTab({
                           disabled={addingVideo || uploadingVideoFile}
                           className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                         >
-                          {addingVideo ? 'A guardar…' : 'Publicar Vídeo'}
+                          {addingVideo
+                            ? isEn
+                              ? 'Saving…'
+                              : 'A guardar…'
+                            : isEn
+                              ? 'Publish Video'
+                              : 'Publicar Vídeo'}
                         </button>
                       </form>
                     )}
@@ -1670,11 +1750,17 @@ export function CoursesTab({
                   <div className="rounded-2xl bg-[#16161a] border border-[#2d2d33] p-5 space-y-4">
                     <h3 className="text-sm font-bold text-white flex items-center gap-2">
                       <BookOpen className="w-4 h-4 text-indigo-400" />
-                      <span>Exercícios do Formador ({activePaidCourse.exercises.length})</span>
+                      <span>
+                        {isEn
+                          ? `Trainer Exercises (${activePaidCourse.exercises.length})`
+                          : `Exercícios do Formador (${activePaidCourse.exercises.length})`}
+                      </span>
                     </h3>
                     {activePaidCourse.exercises.length === 0 ? (
                       <p className="text-xs text-slate-400">
-                        Ainda não há exercícios publicados neste curso.
+                        {isEn
+                          ? 'No exercises have been published for this course yet.'
+                          : 'Ainda não há exercícios publicados neste curso.'}
                       </p>
                     ) : (
                       <div className="space-y-3">
@@ -1689,7 +1775,7 @@ export function CoursesTab({
                                 {ex.prompt}
                               </p>
                               <div className="text-[11px] text-slate-500 mt-1.5">
-                                Deixado por {ex.addedByName}
+                                {isEn ? 'Posted by' : 'Deixado por'} {ex.addedByName}
                               </div>
                             </div>
                             {isSuperAdmin && (
@@ -2035,10 +2121,16 @@ export function CoursesTab({
                                             }`}
                                           >
                                             {st.status === 'approved'
-                                              ? 'Ativo'
+                                              ? isEn
+                                                ? 'Active'
+                                                : 'Ativo'
                                               : st.status === 'rejected'
-                                                ? 'Recusado'
-                                                : 'Pendente'}
+                                                ? isEn
+                                                  ? 'Rejected'
+                                                  : 'Recusado'
+                                                : isEn
+                                                  ? 'Pending'
+                                                  : 'Pendente'}
                                           </span>
                                         </div>
                                         <div className="text-[11px] text-slate-400 truncate">
@@ -2484,19 +2576,33 @@ export function CoursesTab({
       </AnimatePresence>
 
       {/* Native In-App Voice / Video / Video Conference Room */}
-      {activeCall && (
-        <CourseLiveCallRoom
-          courseId={activeCall.courseId}
-          courseTitle={activeCall.courseTitle}
-          mode={activeCall.mode}
-          myUserId={me.userId}
-          myDisplayName={displayName || me.displayName}
-          sendWs={sendWs}
-          subscribeRtc={subscribeRtc}
-          onClose={() => setActiveCall(null)}
-          onNotify={onNotify}
-        />
-      )}
+      {activeCall && (() => {
+        const targetCourse = paidCourses.find((c) => c.id === activeCall.courseId);
+        const isMgr = Boolean(
+          isSuperAdmin ||
+            (isFormador &&
+              targetCourse &&
+              me.email &&
+              targetCourse.trainerEmail.toLowerCase() === me.email.toLowerCase())
+        );
+        const enr = getEnrollmentForCourse(activeCall.courseId);
+        return (
+          <CourseLiveCallRoom
+            courseId={activeCall.courseId}
+            courseTitle={activeCall.courseTitle}
+            mode={activeCall.mode}
+            myUserId={me.userId}
+            myDisplayName={displayName || me.displayName}
+            myRole={isSuperAdmin ? 'admin' : isMgr ? 'trainer' : 'student'}
+            isTrainerOrAdmin={isMgr}
+            enrollmentId={enr?.status === 'approved' ? enr.id : undefined}
+            sendWs={sendWs}
+            subscribeRtc={subscribeRtc}
+            onClose={() => setActiveCall(null)}
+            onNotify={onNotify}
+          />
+        );
+      })()}
     </div>
   );
 }

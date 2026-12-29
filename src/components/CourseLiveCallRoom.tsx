@@ -9,6 +9,17 @@ import {
   VideoOff,
   X,
 } from 'lucide-react';
+import { auth } from '../firebase';
+import {
+  CallRoomRole,
+  ensureCallRoomAccessInFirestore,
+  isFirestoreAvailable,
+  leaveCallParticipantInFirestore,
+  sendCallSignalInFirestore,
+  subscribeCallParticipantsFromFirestore,
+  subscribeIncomingCallSignalsFromFirestore,
+  upsertCallParticipantInFirestore,
+} from '../lib/firestoreStore';
 
 export interface RtcSignalEvent {
   type: 'rtc:peers' | 'rtc:peer_joined' | 'rtc:peer_left' | 'rtc:offer' | 'rtc:answer' | 'rtc:ice' | 'rtc:error';
@@ -27,6 +38,8 @@ interface RemotePeerStream {
   userId: string;
   displayName: string;
   stream: MediaStream | null;
+  micEnabled?: boolean;
+  camEnabled?: boolean;
 }
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -40,6 +53,9 @@ export function CourseLiveCallRoom({
   mode,
   myUserId,
   myDisplayName,
+  myRole = 'student',
+  isTrainerOrAdmin = false,
+  enrollmentId,
   sendWs,
   subscribeRtc,
   onClose,
@@ -50,15 +66,24 @@ export function CourseLiveCallRoom({
   mode: 'voz' | 'video' | 'conferencia';
   myUserId: string;
   myDisplayName: string;
+  myRole?: CallRoomRole;
+  isTrainerOrAdmin?: boolean;
+  enrollmentId?: string;
   sendWs: (payload: any) => void;
   subscribeRtc: (listener: (ev: RtcSignalEvent) => void) => () => void;
   onClose: () => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }) {
+  const effectiveUserId = auth?.currentUser?.uid || myUserId;
+  const useFirestoreSignaling = isFirestoreAvailable() && Boolean(auth?.currentUser?.uid);
+
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenTrackRef = useRef<MediaStreamTrack | null>(null);
   const peerConnsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const joinedAtRef = useRef<string>(new Date().toISOString());
+  const cleanedUpRef = useRef<boolean>(false);
 
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(mode !== 'voz');
@@ -66,14 +91,63 @@ export function CourseLiveCallRoom({
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [remotePeers, setRemotePeers] = useState<RemotePeerStream[]>([]);
 
+  const micEnabledRef = useRef(true);
+  const camEnabledRef = useRef(mode !== 'voz');
+  const sharingScreenRef = useRef(false);
+
+  const sendSignal = (
+    targetUserId: string,
+    type: 'offer' | 'answer' | 'ice',
+    data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+  ) => {
+    if (useFirestoreSignaling) {
+      sendCallSignalInFirestore({
+        courseId,
+        toUserId: targetUserId,
+        fromName: myDisplayName || 'Participante',
+        type,
+        sdp: data.sdp,
+        candidate: data.candidate,
+      }).catch(() => {});
+      return;
+    }
+    sendWs({
+      type: `rtc:${type}`,
+      targetUserId,
+      ...(data.sdp ? { sdp: data.sdp } : {}),
+      ...(data.candidate ? { candidate: data.candidate } : {}),
+    });
+  };
+
+  const syncMyParticipantState = () => {
+    if (!useFirestoreSignaling) return;
+    upsertCallParticipantInFirestore({
+      courseId,
+      displayName: myDisplayName || 'Participante',
+      role: myRole,
+      mode,
+      micEnabled: micEnabledRef.current,
+      camEnabled: camEnabledRef.current,
+      sharingScreen: sharingScreenRef.current,
+      joinedAt: joinedAtRef.current,
+    }).catch(() => {});
+  };
+
   const cleanupRoom = () => {
-    sendWs({ type: 'rtc:leave', courseId });
+    if (cleanedUpRef.current) return;
+    cleanedUpRef.current = true;
+    if (useFirestoreSignaling) {
+      leaveCallParticipantInFirestore(courseId).catch(() => {});
+    } else {
+      sendWs({ type: 'rtc:leave', courseId });
+    }
     for (const pc of peerConnsRef.current.values()) {
       try {
         pc.close();
       } catch {}
     }
     peerConnsRef.current.clear();
+    pendingIceRef.current.clear();
     if (screenTrackRef.current) {
       screenTrackRef.current.stop();
       screenTrackRef.current = null;
@@ -84,18 +158,47 @@ export function CourseLiveCallRoom({
     }
   };
 
-  const upsertRemotePeer = (userId: string, displayName: string, stream: MediaStream | null) => {
+  const upsertRemotePeer = (
+    userId: string,
+    displayName: string,
+    stream: MediaStream | null,
+    meta?: { micEnabled?: boolean; camEnabled?: boolean }
+  ) => {
     setRemotePeers((prev) => {
       const idx = prev.findIndex((p) => p.userId === userId);
-      if (idx === -1) return [...prev, { userId, displayName, stream }];
+      if (idx === -1) {
+        return [
+          ...prev,
+          {
+            userId,
+            displayName,
+            stream,
+            micEnabled: meta?.micEnabled,
+            camEnabled: meta?.camEnabled,
+          },
+        ];
+      }
       const next = [...prev];
       next[idx] = {
         userId,
         displayName: displayName || next[idx].displayName,
         stream: stream ?? next[idx].stream,
+        micEnabled: meta?.micEnabled ?? next[idx].micEnabled,
+        camEnabled: meta?.camEnabled ?? next[idx].camEnabled,
       };
       return next;
     });
+  };
+
+  const flushPendingIce = async (peerId: string, pc: RTCPeerConnection) => {
+    const queue = pendingIceRef.current.get(peerId);
+    if (!queue || queue.length === 0) return;
+    pendingIceRef.current.delete(peerId);
+    for (const cand of queue) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {}
+    }
   };
 
   const createPeerConnection = (targetUserId: string, targetName: string) => {
@@ -110,14 +213,18 @@ export function CourseLiveCallRoom({
         pc.addTrack(track, localStreamRef.current!);
       });
     }
+    if (screenTrackRef.current && localStreamRef.current) {
+      const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
+      if (videoSender) {
+        videoSender.replaceTrack(screenTrackRef.current).catch(() => {});
+      } else {
+        pc.addTrack(screenTrackRef.current, localStreamRef.current);
+      }
+    }
 
     pc.onicecandidate = (e) => {
       if (e.candidate) {
-        sendWs({
-          type: 'rtc:ice',
-          targetUserId,
-          candidate: e.candidate.toJSON(),
-        });
+        sendSignal(targetUserId, 'ice', { candidate: e.candidate.toJSON() });
       }
     };
 
@@ -135,78 +242,75 @@ export function CourseLiveCallRoom({
     return pc;
   };
 
+  const initiateOfferToPeer = async (targetUserId: string, targetName: string) => {
+    const pc = createPeerConnection(targetUserId, targetName);
+    if (pc.signalingState !== 'stable') return;
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendSignal(targetUserId, 'offer', { sdp: offer });
+    } catch {}
+  };
+
+  const handleOffer = async (
+    fromUserId: string,
+    fromName: string,
+    sdp: RTCSessionDescriptionInit
+  ) => {
+    const pc = createPeerConnection(fromUserId, fromName);
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await flushPendingIce(fromUserId, pc);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      sendSignal(fromUserId, 'answer', { sdp: answer });
+    } catch {}
+  };
+
+  const handleAnswer = async (fromUserId: string, sdp: RTCSessionDescriptionInit) => {
+    const pc = peerConnsRef.current.get(fromUserId);
+    if (!pc) return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await flushPendingIce(fromUserId, pc);
+    } catch {}
+  };
+
+  const handleIce = async (fromUserId: string, candidate: RTCIceCandidateInit) => {
+    const pc = peerConnsRef.current.get(fromUserId);
+    if (!pc || !pc.remoteDescription) {
+      const list = pendingIceRef.current.get(fromUserId) || [];
+      list.push(candidate);
+      pendingIceRef.current.set(fromUserId, list.slice(-60));
+      return;
+    }
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch {}
+  };
+
   useEffect(() => {
     let cancelled = false;
+    cleanedUpRef.current = false;
+    joinedAtRef.current = new Date().toISOString();
 
-    const unsubscribe = subscribeRtc(async (ev) => {
-      if (ev.type === 'rtc:error') {
-        setMediaError(ev.message || 'Sem permissão para entrar nesta sala.');
-        return;
-      }
-      if (ev.type === 'rtc:peers' && Array.isArray(ev.peers)) {
-        for (const p of ev.peers) {
-          if (p.userId === myUserId) continue;
-          upsertRemotePeer(p.userId, p.displayName, null);
-        }
-        return;
-      }
-      if (ev.type === 'rtc:peer_joined' && ev.peer && ev.peer.userId !== myUserId) {
-        upsertRemotePeer(ev.peer.userId, ev.peer.displayName, null);
-        const pc = createPeerConnection(ev.peer.userId, ev.peer.displayName);
-        try {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          sendWs({
-            type: 'rtc:offer',
-            targetUserId: ev.peer.userId,
-            sdp: offer,
-          });
-        } catch {}
-        return;
-      }
-      if (ev.type === 'rtc:offer' && ev.fromUserId && ev.sdp) {
-        const pc = createPeerConnection(ev.fromUserId, ev.fromName || 'Participante');
-        try {
-          await pc.setRemoteDescription(new RTCSessionDescription(ev.sdp));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          sendWs({
-            type: 'rtc:answer',
-            targetUserId: ev.fromUserId,
-            sdp: answer,
-          });
-        } catch {}
-        return;
-      }
-      if (ev.type === 'rtc:answer' && ev.fromUserId && ev.sdp) {
-        const pc = peerConnsRef.current.get(ev.fromUserId);
-        if (pc) {
-          try {
-            await pc.setRemoteDescription(new RTCSessionDescription(ev.sdp));
-          } catch {}
-        }
-        return;
-      }
-      if (ev.type === 'rtc:ice' && ev.fromUserId && ev.candidate) {
-        const pc = peerConnsRef.current.get(ev.fromUserId);
-        if (pc) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(ev.candidate));
-          } catch {}
-        }
-        return;
-      }
-      if (ev.type === 'rtc:peer_left' && ev.userId) {
-        const pc = peerConnsRef.current.get(ev.userId);
-        if (pc) {
-          pc.close();
-          peerConnsRef.current.delete(ev.userId);
-        }
-        setRemotePeers((prev) => prev.filter((p) => p.userId !== ev.userId));
-      }
-    });
+    let unsubWs = () => {};
+    let unsubParticipants = () => {};
+    let unsubSignals = () => {};
+    let heartbeatTimer: number | null = null;
 
-    const startMedia = async () => {
+    const handleBeforeUnload = () => {
+      if (useFirestoreSignaling) {
+        leaveCallParticipantInFirestore(courseId).catch(() => {});
+      } else {
+        sendWs({ type: 'rtc:leave', courseId });
+      }
+    };
+    window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    const startRoom = async () => {
+      // 1) Request local media first (non-blocking listen-only fallback on denial)
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
@@ -220,31 +324,177 @@ export function CourseLiveCallRoom({
         if (localVideoRef.current) {
           localVideoRef.current.srcObject = stream;
         }
-        sendWs({ type: 'rtc:join', courseId, mode });
       } catch (err: any) {
-        setMediaError(
-          err?.message ||
-            'Não foi possível aceder à câmara ou microfone. Verifique as permissões do navegador.'
+        if (!cancelled) {
+          setMediaError(
+            err?.message ||
+              'Não foi possível aceder à câmara ou microfone. A entrar em modo de escuta.'
+          );
+        }
+      }
+
+      if (cancelled) return;
+
+      // 2) Connect signaling transport
+      if (useFirestoreSignaling) {
+        const access = await ensureCallRoomAccessInFirestore({
+          courseId,
+          isTrainerOrAdmin,
+          enrollmentId,
+        });
+        if (!access.ok) {
+          if (!cancelled) {
+            setMediaError(
+              access.error || 'Acesso à sala exclusivo para alunos aprovados, formadores e admins.'
+            );
+          }
+          return;
+        }
+        if (cancelled) return;
+
+        await upsertCallParticipantInFirestore({
+          courseId,
+          displayName: myDisplayName || 'Participante',
+          role: myRole,
+          mode,
+          micEnabled: micEnabledRef.current,
+          camEnabled: camEnabledRef.current,
+          sharingScreen: sharingScreenRef.current,
+          joinedAt: joinedAtRef.current,
+        });
+
+        heartbeatTimer = window.setInterval(() => {
+          syncMyParticipantState();
+        }, 15_000);
+
+        unsubSignals = subscribeIncomingCallSignalsFromFirestore(
+          courseId,
+          (sig) => {
+            if (cancelled || !sig.fromUserId || sig.fromUserId === effectiveUserId) return;
+            if (sig.type === 'offer' && sig.sdp) {
+              handleOffer(sig.fromUserId, sig.fromName, sig.sdp);
+            } else if (sig.type === 'answer' && sig.sdp) {
+              handleAnswer(sig.fromUserId, sig.sdp);
+            } else if (sig.type === 'ice' && sig.candidate) {
+              handleIce(sig.fromUserId, sig.candidate);
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setMediaError(
+                'Sem permissão para ler sinalização desta sala. Confirme as regras do Firestore.'
+              );
+            }
+          }
         );
-        // Join room in listen-only mode so presence still registers
+
+        unsubParticipants = subscribeCallParticipantsFromFirestore(
+          courseId,
+          (participants) => {
+            if (cancelled) return;
+            const others = participants.filter((p) => p.userId !== effectiveUserId);
+            const activeIds = new Set(others.map((p) => p.userId));
+
+            // Remove peers who left
+            for (const [peerId, pc] of peerConnsRef.current.entries()) {
+              if (!activeIds.has(peerId)) {
+                try {
+                  pc.close();
+                } catch {}
+                peerConnsRef.current.delete(peerId);
+                pendingIceRef.current.delete(peerId);
+              }
+            }
+            setRemotePeers((prev) => prev.filter((p) => activeIds.has(p.userId)));
+
+            // Register active peers & deterministically initiate WebRTC offer (prevents glare)
+            for (const p of others) {
+              upsertRemotePeer(p.userId, p.displayName, null, {
+                micEnabled: p.micEnabled,
+                camEnabled: p.camEnabled,
+              });
+              const shouldOffer = effectiveUserId > p.userId;
+              if (shouldOffer && !peerConnsRef.current.has(p.userId)) {
+                initiateOfferToPeer(p.userId, p.displayName);
+              }
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setMediaError(
+                'Acesso à sala recusado pelas regras de segurança do Firestore.'
+              );
+            }
+          }
+        );
+      } else {
+        // Fallback: Express WebSocket signaling
+        unsubWs = subscribeRtc(async (ev) => {
+          if (ev.type === 'rtc:error') {
+            setMediaError(ev.message || 'Sem permissão para entrar nesta sala.');
+            return;
+          }
+          if (ev.type === 'rtc:peers' && Array.isArray(ev.peers)) {
+            for (const p of ev.peers) {
+              if (p.userId === effectiveUserId) continue;
+              upsertRemotePeer(p.userId, p.displayName, null);
+            }
+            return;
+          }
+          if (ev.type === 'rtc:peer_joined' && ev.peer && ev.peer.userId !== effectiveUserId) {
+            upsertRemotePeer(ev.peer.userId, ev.peer.displayName, null);
+            initiateOfferToPeer(ev.peer.userId, ev.peer.displayName);
+            return;
+          }
+          if (ev.type === 'rtc:offer' && ev.fromUserId && ev.sdp) {
+            await handleOffer(ev.fromUserId, ev.fromName || 'Participante', ev.sdp);
+            return;
+          }
+          if (ev.type === 'rtc:answer' && ev.fromUserId && ev.sdp) {
+            await handleAnswer(ev.fromUserId, ev.sdp);
+            return;
+          }
+          if (ev.type === 'rtc:ice' && ev.fromUserId && ev.candidate) {
+            await handleIce(ev.fromUserId, ev.candidate);
+            return;
+          }
+          if (ev.type === 'rtc:peer_left' && ev.userId) {
+            const pc = peerConnsRef.current.get(ev.userId);
+            if (pc) {
+              pc.close();
+              peerConnsRef.current.delete(ev.userId);
+            }
+            pendingIceRef.current.delete(ev.userId);
+            setRemotePeers((prev) => prev.filter((p) => p.userId !== ev.userId));
+          }
+        });
         sendWs({ type: 'rtc:join', courseId, mode });
       }
     };
 
-    startMedia();
+    startRoom();
 
     return () => {
       cancelled = true;
-      unsubscribe();
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (heartbeatTimer !== null) {
+        window.clearInterval(heartbeatTimer);
+      }
+      unsubWs();
+      unsubParticipants();
+      unsubSignals();
       cleanupRoom();
     };
-  }, [courseId, mode]);
+  }, [courseId, mode, enrollmentId, isTrainerOrAdmin]);
 
   const toggleMic = () => {
     const track = localStreamRef.current?.getAudioTracks()[0];
     if (track) {
       track.enabled = !track.enabled;
+      micEnabledRef.current = track.enabled;
       setMicEnabled(track.enabled);
+      syncMyParticipantState();
     }
   };
 
@@ -252,20 +502,34 @@ export function CourseLiveCallRoom({
     const track = localStreamRef.current?.getVideoTracks()[0];
     if (track) {
       track.enabled = !track.enabled;
+      camEnabledRef.current = track.enabled;
       setCamEnabled(track.enabled);
+      syncMyParticipantState();
     } else if (!camEnabled) {
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
         const newVideoTrack = camStream.getVideoTracks()[0];
-        if (newVideoTrack && localStreamRef.current) {
+        if (newVideoTrack) {
+          if (!localStreamRef.current) {
+            localStreamRef.current = new MediaStream();
+          }
           localStreamRef.current.addTrack(newVideoTrack);
           if (localVideoRef.current) {
             localVideoRef.current.srcObject = localStreamRef.current;
           }
-          for (const pc of peerConnsRef.current.values()) {
-            pc.addTrack(newVideoTrack, localStreamRef.current);
+          for (const [peerId, pc] of peerConnsRef.current.entries()) {
+            const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+            if (sender) {
+              sender.replaceTrack(newVideoTrack).catch(() => {});
+            } else {
+              pc.addTrack(newVideoTrack, localStreamRef.current);
+              const target = remotePeers.find((p) => p.userId === peerId);
+              initiateOfferToPeer(peerId, target?.displayName || 'Participante');
+            }
           }
+          camEnabledRef.current = true;
           setCamEnabled(true);
+          syncMyParticipantState();
         }
       } catch {
         onNotify('Permissão de câmara recusada.', 'error');
@@ -289,7 +553,9 @@ export function CourseLiveCallRoom({
       if (localVideoRef.current && localStreamRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
       }
+      sharingScreenRef.current = false;
       setSharingScreen(false);
+      syncMyParticipantState();
       return;
     }
 
@@ -299,20 +565,29 @@ export function CourseLiveCallRoom({
       if (!screenTrack) return;
       screenTrackRef.current = screenTrack;
       screenTrack.onended = () => {
+        sharingScreenRef.current = false;
         setSharingScreen(false);
+        syncMyParticipantState();
       };
-      for (const pc of peerConnsRef.current.values()) {
+      for (const [peerId, pc] of peerConnsRef.current.entries()) {
         const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
         if (sender) {
           sender.replaceTrack(screenTrack).catch(() => {});
-        } else if (localStreamRef.current) {
+        } else {
+          if (!localStreamRef.current) {
+            localStreamRef.current = new MediaStream();
+          }
           pc.addTrack(screenTrack, localStreamRef.current);
+          const target = remotePeers.find((p) => p.userId === peerId);
+          initiateOfferToPeer(peerId, target?.displayName || 'Participante');
         }
       }
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = displayStream;
       }
+      sharingScreenRef.current = true;
       setSharingScreen(true);
+      syncMyParticipantState();
     } catch {
       onNotify('Partilha de ecrã cancelada ou indisponível.', 'info');
     }
@@ -476,8 +751,9 @@ function RemoteVideoTile({ peer }: { peer: RemotePeerStream }) {
           <span className="text-xs text-slate-400">Conectando…</span>
         </div>
       )}
-      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-black/65 text-xs text-white font-medium">
-        {peer.displayName}
+      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-black/65 text-xs text-white font-medium flex items-center gap-1.5">
+        <span>{peer.displayName}</span>
+        {peer.micEnabled === false && <MicOff className="w-3.5 h-3.5 text-rose-400" />}
       </div>
     </div>
   );

@@ -1183,6 +1183,55 @@ export function CanvasViewer3D() {
                   return (
                     <group key={el.id} position={[0, 0, 0]}>
                       {(() => {
+                        // Exact mapping from 2D Arduino UNO pinMap[idx] -> physical 3D female header socket (Meshes3D.tsx)
+                        const snapPointToArduino3DSocket = (
+                          pt: { x: number; y: number }
+                        ): { point: { x: number; y: number }; y: number; matched: boolean } => {
+                          const unoPins2D = pinMap.arduino_uno || [];
+                          for (const b of elements) {
+                            if (b.type !== "component" || (b as any).componentType !== "arduino_uno") continue;
+                            const bx = Number((b as any).x) || 0;
+                            const bz = Number((b as any).y) || 0;
+                            const rotRad = ((Number((b as any).rotation) || 0) * Math.PI) / 180;
+                            const cos = Math.cos(rotRad);
+                            const sin = Math.sin(rotRad);
+                            let bestIdx = -1;
+                            let bestDist = 18;
+                            for (let idx = 0; idx < unoPins2D.length; idx++) {
+                              const p2 = unoPins2D[idx];
+                              const wx = bx + p2.x * cos - p2.y * sin;
+                              const wz = bz + p2.x * sin + p2.y * cos;
+                              const d = Math.hypot(pt.x - wx, pt.y - wz);
+                              if (d < bestDist) {
+                                bestDist = d;
+                                bestIdx = idx;
+                              }
+                            }
+                            if (bestIdx >= 0) {
+                              let lx = 0;
+                              let lz = 0;
+                              if (bestIdx < 14) {
+                                // Digital header strip: group [4, 3.8, -38], hx = -27 + i * 4.15
+                                lx = 4 + (-27 + bestIdx * 4.15);
+                                lz = -38;
+                              } else if (bestIdx < 20) {
+                                // Power header strip: group [-14, 3.8, 38], hx = -10.5 + i * 4.2
+                                lx = -14 + (-10.5 + (bestIdx - 14) * 4.2);
+                                lz = 38;
+                              } else {
+                                // Analog header strip: group [26, 3.8, 38], hx = -10.5 + i * 4.2
+                                lx = 26 + (-10.5 + (bestIdx - 20) * 4.2);
+                                lz = 38;
+                              }
+                              // Match Three.js Y-rotation convention used in Meshes3D group rotation={[0, -rot, 0]}
+                              const wx3 = bx + lx * cos - lz * sin;
+                              const wz3 = bz + lx * sin + lz * cos;
+                              return { point: { x: wx3, y: wz3 }, y: 8.65, matched: true };
+                            }
+                          }
+                          return { point: pt, y: 1.5, matched: false };
+                        };
+
                         const getPinSurfaceY = (px: number, pz: number): number => {
                           const board = elements.find((b) => {
                             if (b.type !== "component") return false;
@@ -1219,7 +1268,7 @@ export function CanvasViewer3D() {
                           if (!board) return 1.5;
                           const bt = (board as any).componentType;
                           if (bt === "protoboard") return 2.2;
-                          if (bt === "arduino_uno") return 9.4;
+                          if (bt === "arduino_uno") return 8.65;
                           if (bt === "raspberry_pi") return 11.2;
                           if (bt === "esp32") return 9.5;
                           if (bt === "esp32_cam") return 8.4;
@@ -1229,19 +1278,29 @@ export function CanvasViewer3D() {
                           if (bt === "gas_sensor" || bt === "ultrasonic" || bt === "gps" || bt === "hc05" || bt === "accelerometer" || bt === "esp8266") return 3.2;
                           return 3.5;
                         };
-                        const snapStart = snapPointToProtoboardHole(pts[0], elements, 14);
-                        const snapEnd = snapPointToProtoboardHole(pts[pts.length - 1], elements, 14);
+                        const unoStart = snapPointToArduino3DSocket(pts[0]);
+                        const unoEnd = snapPointToArduino3DSocket(pts[pts.length - 1]);
+                        const snapStart = unoStart.matched
+                          ? { onProtoboard: false, point: unoStart.point }
+                          : snapPointToProtoboardHole(pts[0], elements, 14);
+                        const snapEnd = unoEnd.matched
+                          ? { onProtoboard: false, point: unoEnd.point }
+                          : snapPointToProtoboardHole(pts[pts.length - 1], elements, 14);
                         const snappedPts = pts.map((p, idx) => {
-                          if (idx === 0 && snapStart.onProtoboard) return snapStart.point;
-                          if (idx === pts.length - 1 && snapEnd.onProtoboard) return snapEnd.point;
+                          if (idx === 0) return unoStart.matched ? unoStart.point : snapStart.onProtoboard ? snapStart.point : p;
+                          if (idx === pts.length - 1) return unoEnd.matched ? unoEnd.point : snapEnd.onProtoboard ? snapEnd.point : p;
                           return p;
                         });
-                        const startY = snapStart.onProtoboard
-                          ? 2.0
-                          : getPinSurfaceY(Number(snappedPts[0].x), Number(snappedPts[0].y));
-                        const endY = snapEnd.onProtoboard
-                          ? 2.0
-                          : getPinSurfaceY(Number(snappedPts[snappedPts.length - 1].x), Number(snappedPts[snappedPts.length - 1].y));
+                        const startY = unoStart.matched
+                          ? unoStart.y
+                          : snapStart.onProtoboard
+                            ? 2.0
+                            : getPinSurfaceY(Number(snappedPts[0].x), Number(snappedPts[0].y));
+                        const endY = unoEnd.matched
+                          ? unoEnd.y
+                          : snapEnd.onProtoboard
+                            ? 2.0
+                            : getPinSurfaceY(Number(snappedPts[snappedPts.length - 1].x), Number(snappedPts[snappedPts.length - 1].y));
                         const isAlive = isSimulating && circuitState.active.has(el.id);
                         const baseColor = (el as any).color || "#15803d";
 
@@ -1252,8 +1311,8 @@ export function CanvasViewer3D() {
                             baseColor={baseColor}
                             startY={startY}
                             endY={endY}
-                            isJumperStart={snapStart.onProtoboard}
-                            isJumperEnd={snapEnd.onProtoboard}
+                            isJumperStart={snapStart.onProtoboard || unoStart.matched}
+                            isJumperEnd={snapEnd.onProtoboard || unoEnd.matched}
                           />
                         );
                       })()}
@@ -1529,18 +1588,25 @@ export function CanvasViewer3D() {
               {pcbElements.map((el) => {
                 if (el.type === "trace") {
                   const pts = el.points as Point[];
-                  const isTop = el.layer === "top";
-                  const traceType = boardEl?.traceColor || "silver";
-                  const traceColor = traceType === "silver" ? "#e5e7eb" : traceType === "gold" ? "#fbbf24" : "#b45309"; // Copper or solder color
-                  // Offset Y precisely to avoid z-fighting with the board or other traces
+                  const isTop = el.layer !== "bottom";
+                  const traceType = boardEl?.traceColor || "copper";
+                  const traceColor =
+                    traceType === "gold"
+                      ? "#fbbf24"
+                      : traceType === "silver"
+                        ? "#e5e7eb"
+                        : isTop
+                          ? "#d97706" // Top F.Cu bright copper
+                          : "#b45309"; // Bottom B.Cu deeper copper
+                  // Offset Y precisely on top/bottom copper planes to avoid z-fighting
                   const safeId = el.id || "";
                   const stableRandom =
                     ((safeId.charCodeAt(0) || 0) +
                       (safeId.charCodeAt(safeId.length - 1) || 0)) /
                     20000;
                   const yOffset = isTop
-                    ? 0.05 + stableRandom
-                    : -1.65 - stableRandom;
+                    ? 0.08 + stableRandom
+                    : -1.68 - stableRandom;
 
                   // Better material properties for professional PCB traces (shiny copper/gold or tin)
                   const materialProps = {
@@ -1670,24 +1736,7 @@ export function CanvasViewer3D() {
                 }
                 return null;
               })}
-              {ratsnestLines.map((line, i) => {
-                 const x1 = line.x1 - boardShape.center.x;
-                 const z1 = line.y1 - boardShape.center.y;
-                 const x2 = line.x2 - boardShape.center.x;
-                 const z2 = line.y2 - boardShape.center.y;
-                 return (
-                    <Line3D 
-                      key={"rn_"+i} 
-                      points={[[x1, 1, z1], [x2, 1, z2]]} 
-                      color="cyan" transparent={true} opacity={0.6} 
-                      lineWidth={1} 
-                      dashed 
-                      dashScale={5}
-                      dashSize={2}
-                      gapSize={2}
-                    />
-                 );
-              })}
+              {/* Clean PCB 3D view: only physical Top (F.Cu) and Bottom (B.Cu) copper traces are rendered — no floating ratsnest lines */}
             </group>
           )}
 

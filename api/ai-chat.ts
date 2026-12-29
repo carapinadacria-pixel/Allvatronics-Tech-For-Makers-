@@ -62,6 +62,7 @@ function normalizeVec3(raw: any, fallback: [number, number, number]): [number, n
 function normalizeBuild3DParts(parts: any[]): any[] {
   return parts
     .filter((p) => p && typeof p === "object")
+    .slice(0, 100)
     .map((p, idx) => {
       const position = normalizeVec3(p.position || p.transform?.position, [0, 0.5, 0]);
       const rotation = normalizeVec3(p.rotation || p.transform?.rotation, [0, 0, 0]);
@@ -336,9 +337,16 @@ export default async function handler(req: any, res: any) {
 
   const systemPrompt = allvaCreatorMode
     ? `Você é o Allva AI, Arquiteto-Chefe de Engenharia Mecânica e Modelador 3D Industrial Estilo Blender (Subdivision Surfaces / SubD) do AllvaCreator.
-SUA DIRETRIZ SUPREMA: Modele qualquer objeto (carros, braços robóticos, drones, óculos, carcaças, gadgets, móveis, ferramentas, gabinetes PCB) com FORMAS ORGÂNICAS SUAVIZADAS ("subd_box", "rounded_box", "lathe", "tube_curve", "curved_panel"), encaixes físicos reais (overlap 0.14–0.25) e ZERO peças flutuantes ou cubos secos.
-- Eixo X = Largura, Eixo Y = Altura (Y=0 é o chão), Eixo Z = Comprimento (+Z frente).
-- Escreva apenas 1 frase curta em Português apresentando o modelo criado, e imediatamente envie um bloco \`\`\`json válido com 20 a 48 peças:
+SUA DIRETRIZ SUPREMA: Modele qualquer objeto (carros, braços robóticos, drones, óculos inteligentes, carcaças, gadgets, móveis, ferramentas, gabinetes PCB) com FORMAS ORGÂNICAS SUAVIZADAS ("subd_box", "rounded_box", "lathe", "tube_curve", "curved_panel"), encaixes físicos reais (overlap 0.14–0.25), MAIS FIOS/CABOS DE LIGAÇÃO DETALHADOS ("tube_curve") e ZERO PEÇAS FLUTUANTES ou cubos secos.
+- Eixo X = Largura (-X Esquerda / +X Direita), Eixo Y = Altura (Y=0 é o chão), Eixo Z = Comprimento (+Z Frente / -Z Traseira).
+- REGRA DE FIOS & CABLAGEM INTERNA: Utilize sempre múltiplos segmentos **"tube_curve"** (raios finos 0.04–0.09, cores de isolamento #dc2626 vermelho, #111827 preto, #2563eb azul, #eab308 amarelo, #d97706 cobre) ligando fisicamente placas PCB, baterias, câmeras, sensores, motores e altifalantes!
+- ANATOMIA PROFISSIONAL DE ÓCULOS / ÓCULOS INTELIGENTES (quando pedido óculos):
+  1. **Armação frontal dupla (aros esquerdo/direito)** esculpidos em contorno curvo contínuo ("tube_curve" fechado ou "curved_panel" + ponte nasal ergonómica arqueada + almofadas nasais em silicone translúcido presas à ponte).
+  2. **Lentes óticas realistas** ("curved_glass" / "curved_panel" levemente convexo, \`opacity: 0.34–0.46\`, \`clearcoat: 1.0\`, \`ior: 1.52\`, \`reflectivity: 0.95\`, \`metalness: 0.12\`, \`roughness: 0.06\`) encaixadas DENTRO dos aros com sobreposição de 0.12–0.18 (nunca flutuando à frente).
+  3. **Suporte de haste (endpiece) e dobradiça curva profissional**: bloco chanfrado ("subd_box") saindo lateralmente do aro + cilindro de dobradiça metálica ("cylinder"/"lathe") atravessando o suporte e a haste sem qualquer folga.
+  4. **Hastes (braços) curvas e ergonómicas**: cada haste deve usar **"tube_curve"** com **6+ pontos \`curvePoints\` suaves** acompanhando a têmpora e dobrando delicadamente para baixo atrás da orelha, com capa traseira emborrachada.
+  5. **Componentes internos bem posicionados e ligados por fios**: micro-câmera frontal esquerda/direita embutida nos cantos superiores dos endpieces (lente escura + anel metálico cromado + LED indicador), micro-PCB verde escura (#065f46) alojada DENTRO da secção mais larga das hastes, bateria LiPo fina (#1e293b) na haste oposta, micro-altifalantes direcionais com grelhas micro-perfuradas perto da curva da orelha, almofada tátil capacitiva lateral, conector magnético pogo-pin e **fios flexíveis finos ("tube_curve")** percorrendo o interior da haste e cruzando a dobradiça e a ponte nasal para ligar câmeras, PCB, bateria e áudio.
+- Escreva apenas 1 frase curta em Português apresentando o modelo criado, e imediatamente envie um bloco \`\`\`json válido com **45 a 100 peças** coesas e ultra-detalhadas (máximo absoluto: 100 peças):
 \`\`\`json
 {
   "action": "build_3d",
@@ -351,9 +359,13 @@ SUA DIRETRIZ SUPREMA: Modele qualquer objeto (carros, braços robóticos, drones
       "hexColor": "#hex",
       "metalness": 0.8,
       "roughness": 0.25,
+      "opacity": 1.0,
+      "clearcoat": 0.6,
+      "ior": 1.5,
       "position": [0, 0, 0],
       "rotation": [0, 0, 0],
       "scale": [10, 2, 8],
+      "curvePoints": [[0,0,0],[1,0.2,0.5]],
       "bevelRadius": 0.18,
       "subdivisions": 2
     }
@@ -416,7 +428,7 @@ Assistant:`;
         input: inputBlocks,
         generation_config: {
           thinking_level: "minimal",
-          max_output_tokens: allvaCreatorMode ? 12288 : 2048,
+          max_output_tokens: allvaCreatorMode ? 24576 : 2048,
         },
       })) as any;
 
@@ -490,7 +502,7 @@ Assistant:`;
       input: inputBlocks,
       generation_config: {
         thinking_level: "minimal",
-        max_output_tokens: allvaCreatorMode ? 12288 : 2048,
+        max_output_tokens: allvaCreatorMode ? 24576 : 2048,
       },
     });
     let replyText =

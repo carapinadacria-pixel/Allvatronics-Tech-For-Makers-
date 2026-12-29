@@ -2184,7 +2184,11 @@ MODO ENGENHARIA MECÂNICA COM PCB IMPORTADA (OBRIGATÓRIO QUANDO HOUVER ENVELOPE
   4. **Recortes / molduras de acesso** nas paredes laterais alinhados às posições de \`connectors\` (USB, botões, displays, interruptores, LEDs) — construa paredes em segmentos em volta das aberturas para deixar passagens reais!
   5. **Tampa superior** levemente translúcida (\`opacity: 0.42–0.58\`, \`transparent: true\`) ou removível com encaixe e aberturas de ventilação/display, para que o utilizador consiga ver a placa ajustada lá dentro.
 
-FORMATO DE SAÍDA OBRIGATÓRIO (24 a 54 peças coesas e bem encaixadas):
+CABLAGEM INTERNA & ÓCULOS INTELIGENTES PROFISSIONAIS:
+- Utilize múltiplos fios/cabos curvos **"tube_curve"** (raios finos 0.04–0.09 em vermelho #dc2626, preto #111827, azul #2563eb, amarelo #eab308, cobre #d97706) conectando fisicamente PCB, bateria, câmeras, sensores, botões e altifalantes!
+- Para **óculos / óculos inteligentes**: modele aros curvos bilaterais + ponte nasal arqueada + almofadas nasais em silicone; **lentes óticas convexas translúcidas** (\`curved_glass\`, \`opacity: 0.34–0.46\`, \`clearcoat: 1.0\`, \`ior: 1.52\`, \`roughness: 0.06\`) perfeitamente embutidas nos aros; **suporte de haste (endpiece) e dobradiça curva** com pino cilíndrico metálico sem folga; **hastes ergonómicas ("tube_curve" com 6+ pontos suaves)** curvando suavemente atrás da orelha; micro-câmeras e LED embutidos nos cantos superiores frontais; **PCB interna, bateria LiPo, micro-altifalantes, superfície tátil e fios flexíveis internos** conectados dentro das hastes e pela ponte nasal sem nenhuma peça flutuante.
+
+FORMATO DE SAÍDA OBRIGATÓRIO (**45 a 100 peças** coesas e bem encaixadas; máximo absoluto 100 peças):
 Escreva apenas 1 frase curta em Português apresentando o modelo/ajuste criado, e imediatamente envie o bloco JSON válido (SEM comentários e SEM vírgulas extras):
 \`\`\`json
 {
@@ -2345,7 +2349,7 @@ Assistant:`;
             input: buildInputBlocks(buildSystemPrompt(researchNotes)),
             generation_config: {
               thinking_level: "minimal",
-              max_output_tokens: allvaCreatorMode ? 14336 : 1536,
+              max_output_tokens: allvaCreatorMode ? 24576 : 1536,
             },
           });
 
@@ -2415,7 +2419,7 @@ Assistant:`;
         input: buildInputBlocks(buildSystemPrompt(nonStreamResearch)),
         generation_config: {
           thinking_level: "minimal",
-          max_output_tokens: allvaCreatorMode ? 14336 : 4096,
+          max_output_tokens: allvaCreatorMode ? 24576 : 4096,
         },
       });
 

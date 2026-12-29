@@ -79,6 +79,7 @@ import {
   saveSettingsInFirestore,
   setSupportAiAutoReplyInFirestore,
   subscribeAdminProfilesFromFirestore,
+  syncCallRoomAccessForEnrollmentInFirestore,
   toggleBanUserInFirestore,
   updateReportStatusInFirestore,
   updateSupportThreadStatusInFirestore,
@@ -523,7 +524,7 @@ export function AdminPanelTab({
     const ms = Date.parse(iso);
     if (!Number.isFinite(ms)) return isEn ? 'No activity yet' : 'Sem atividade';
     const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (diffSec < 150) return isEn ? 'Active now' : 'Ativo agora';
+    if (diffSec < 80) return isEn ? 'Active now' : 'Ativo agora';
     const diffMin = Math.floor(diffSec / 60);
     if (diffMin < 60) return isEn ? `${diffMin}m ago` : `há ${diffMin} min`;
     const diffHr = Math.floor(diffMin / 60);
@@ -805,21 +806,40 @@ export function AdminPanelTab({
     if (!isSuperAdmin || savingCatCommissions) return;
     setSavingCatCommissions(true);
     try {
-      const headers = await getAuthHeaders();
       const parsed: Record<string, number> = {};
       for (const [k, v] of Object.entries(catCommissions)) {
         const n = Number(v);
-        if (Number.isFinite(n)) parsed[k] = n;
+        if (Number.isFinite(n) && n >= 0 && n <= 80) parsed[k] = n;
       }
-      const res = await fetch('/api/admin/affiliate-commissions', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ commissions: parsed }),
+      const ok = await saveSettingsInFirestore({
+        affiliateCategoryCommissions: parsed,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to save commissions.' : 'Falha ao guardar comissões.'));
+      if (!ok) {
+        throw new Error(
+          isEn
+            ? 'Failed to save commissions to database.'
+            : 'Falha ao guardar comissões na base de dados.'
+        );
+      }
+      // Best-effort sync to Express backend if running locally
+      try {
+        const headers = await getAuthHeaders();
+        await fetch('/api/admin/affiliate-commissions', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ commissions: parsed }),
+        });
+      } catch {}
+      setOverview((prev) =>
+        prev ? { ...prev, affiliateCategoryCommissions: parsed } : prev
+      );
       await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
-      onNotify(isEn ? 'Affiliate commission percentages updated!' : 'Percentagens de comissão de afiliado atualizadas!', 'success');
+      onNotify(
+        isEn
+          ? 'Affiliate commissions updated! Applies automatically to new invoices.'
+          : 'Comissões de afiliados atualizadas! Aplicadas automaticamente às novas faturas.',
+        'success'
+      );
     } catch (err: any) {
       onNotify(err?.message || (isEn ? 'Failed to save commissions.' : 'Erro ao guardar comissões.'), 'error');
     } finally {
@@ -898,11 +918,10 @@ export function AdminPanelTab({
     setPublishingFeed(true);
     try {
       const userEmail = auth?.currentUser?.email || SUPER_ADMIN_EMAIL;
-      const userName = auth?.currentUser?.displayName || userEmail.split('@')[0] || 'Admin';
       const created = await createFeedInFirestore({
         id: `feed-${Date.now()}`,
         authorEmail: userEmail,
-        authorName: userName,
+        authorName: 'AllvaTronics',
         title: feedTitle.trim(),
         category: feedCategory.trim() || (isEn ? 'Update' : 'Novidade'),
         caption: feedCaption.trim(),
@@ -1171,6 +1190,15 @@ export function AdminPanelTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || (isEn ? 'Failed to update enrollment.' : 'Falha ao atualizar inscrição.'));
+      const reviewed = data?.enrollment || overview?.courseEnrollments?.find((e) => e.id === enrollmentId);
+      if (reviewed?.courseId && reviewed?.userId) {
+        await syncCallRoomAccessForEnrollmentInFirestore({
+          courseId: reviewed.courseId,
+          studentUserId: reviewed.userId,
+          status,
+          enrollmentId,
+        });
+      }
       await fetchOverview(true);
       onNotify(
         status === 'approved'
@@ -1393,14 +1421,24 @@ export function AdminPanelTab({
                     }`}
                   >
                     {tb === 'users'
-                      ? 'Utilizadores'
+                      ? isEn
+                        ? 'Users'
+                        : 'Utilizadores'
                       : tb === 'orders'
-                        ? 'Encomendas'
+                        ? isEn
+                          ? 'Orders'
+                          : 'Encomendas'
                         : tb === 'invoices'
-                          ? 'Faturas'
+                          ? isEn
+                            ? 'Invoices'
+                            : 'Faturas'
                           : tb === 'partnerships'
-                            ? 'Parcerias'
-                            : 'Afiliados'}
+                            ? isEn
+                              ? 'Partnerships'
+                              : 'Parcerias'
+                            : isEn
+                              ? 'Affiliates'
+                              : 'Afiliados'}
                   </button>
                 ))}
               </div>
@@ -1412,7 +1450,7 @@ export function AdminPanelTab({
                   {recentLoginsList.length > 0 && (
                     <div className="px-4 py-3 border-b border-[#22222e] bg-[#101017] flex flex-wrap items-center gap-2">
                       <span className="text-[11px] font-semibold text-slate-400 mr-1">
-                        {isEn ? 'Recent logins:' : 'Logins recentes:'}
+                        {isEn ? 'Admin Logins:' : "Logins Admin's:"}
                       </span>
                       {recentLoginsList.map((ru) => {
                         const ruOnline = isUserLiveOnline(ru);
@@ -1441,12 +1479,12 @@ export function AdminPanelTab({
                   <table className="w-full text-left text-xs min-w-[680px]">
                     <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
                       <tr>
-                        <th className="px-4 py-2.5">Utilizador</th>
-                        <th className="px-4 py-2.5">E-mail</th>
-                        <th className="px-4 py-2.5">Cargo</th>
-                        <th className="px-4 py-2.5">Presença / Último login</th>
-                        <th className="px-4 py-2.5">Conta</th>
-                        <th className="px-4 py-2.5 text-right">Ação</th>
+                        <th className="px-4 py-2.5">{isEn ? 'User' : 'Utilizador'}</th>
+                        <th className="px-4 py-2.5">{isEn ? 'Email' : 'E-mail'}</th>
+                        <th className="px-4 py-2.5">{isEn ? 'Role' : 'Cargo'}</th>
+                        <th className="px-4 py-2.5">{isEn ? 'Presence / Last login' : 'Presença / Último login'}</th>
+                        <th className="px-4 py-2.5">{isEn ? 'Account' : 'Conta'}</th>
+                        <th className="px-4 py-2.5 text-right">{isEn ? 'Action' : 'Ação'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#20202b]">
@@ -1473,8 +1511,12 @@ export function AdminPanelTab({
                                   : u.role === 'admin'
                                     ? 'Admin'
                                     : u.role === 'formador'
-                                      ? 'Formador'
-                                      : 'user'}
+                                      ? isEn
+                                        ? 'Trainer'
+                                        : 'Formador'
+                                      : isEn
+                                        ? 'User'
+                                        : 'user'}
                               </span>
                             </td>
                             <td className="px-4 py-2.5">
@@ -1500,7 +1542,13 @@ export function AdminPanelTab({
                             </td>
                             <td className="px-4 py-2.5">
                               <span className={u.banned ? 'text-rose-400 font-semibold' : 'text-emerald-400'}>
-                                {u.banned ? 'Suspenso' : 'Ativo'}
+                                {u.banned
+                                  ? isEn
+                                    ? 'Suspended'
+                                    : 'Suspenso'
+                                  : isEn
+                                    ? 'Active'
+                                    : 'Ativo'}
                               </span>
                             </td>
                             <td className="px-4 py-2.5 text-right">
@@ -1514,7 +1562,13 @@ export function AdminPanelTab({
                                       : 'bg-rose-600/15 text-rose-300 hover:bg-rose-600/25'
                                   }`}
                                 >
-                                  {u.banned ? 'Reativar' : 'Remover / Banir'}
+                                  {u.banned
+                                    ? isEn
+                                      ? 'Reactivate'
+                                      : 'Reativar'
+                                    : isEn
+                                      ? 'Remove / Ban'
+                                      : 'Remover / Banir'}
                                 </button>
                               )}
                             </td>
@@ -1530,10 +1584,10 @@ export function AdminPanelTab({
                 <table className="w-full text-left text-xs min-w-[640px]">
                   <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f]">
                     <tr>
-                      <th className="px-4 py-2.5">Nº Encomenda (PDF)</th>
-                      <th className="px-4 py-2.5">Cliente (Detalhes)</th>
-                      <th className="px-4 py-2.5">Província</th>
-                      <th className="px-4 py-2.5">Pagamento</th>
+                      <th className="px-4 py-2.5">{isEn ? 'Order # (PDF)' : 'Nº Encomenda (PDF)'}</th>
+                      <th className="px-4 py-2.5">{isEn ? 'Customer (Details)' : 'Cliente (Detalhes)'}</th>
+                      <th className="px-4 py-2.5">{isEn ? 'Province' : 'Província'}</th>
+                      <th className="px-4 py-2.5">{isEn ? 'Payment' : 'Pagamento'}</th>
                       <th className="px-4 py-2.5 text-right">Total</th>
                     </tr>
                   </thead>
@@ -1774,7 +1828,13 @@ export function AdminPanelTab({
                         rep.type === 'anti_obscenity' ? 'text-rose-400' : 'text-amber-400'
                       }`}
                     >
-                      {rep.type === 'anti_obscenity' ? 'Alerta Anti-Obsceno' : 'Denúncia de Utilizador'}
+                      {rep.type === 'anti_obscenity'
+                        ? isEn
+                          ? 'Anti-Obscenity Alert'
+                          : 'Alerta Anti-Obsceno'
+                        : isEn
+                          ? 'User Report'
+                          : 'Denúncia de Utilizador'}
                     </span>
                     <span className="text-slate-500">·</span>
                     <span className="text-slate-300 font-medium">{rep.reportedName}</span>
@@ -1805,7 +1865,7 @@ export function AdminPanelTab({
                       className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Apagar Msg</span>
+                      <span>{isEn ? 'Delete Msg' : 'Apagar Msg'}</span>
                     </button>
                   )}
                   {!isSuperAdminEmail(rep.reportedEmail) && rep.reportedUserId !== 'guest' && (
@@ -1825,7 +1885,7 @@ export function AdminPanelTab({
                       className="px-3 py-1.5 rounded-lg bg-[#1e1e28] hover:bg-rose-600/25 text-slate-200 hover:text-rose-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                     >
                       <Ban className="w-3.5 h-3.5" />
-                      <span>Banir</span>
+                      <span>{isEn ? 'Ban' : 'Banir'}</span>
                     </button>
                   )}
                   {rep.status === 'open' && (
@@ -1836,14 +1896,14 @@ export function AdminPanelTab({
                         className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Resolver</span>
+                        <span>{isEn ? 'Resolve' : 'Resolver'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleResolveReport(rep.id, 'dismissed')}
                         className="px-3 py-1.5 rounded-lg bg-[#1d1d27] hover:bg-[#272734] text-slate-300 text-xs font-semibold cursor-pointer"
                       >
-                        Dispensar
+                        {isEn ? 'Dismiss' : 'Dispensar'}
                       </button>
                     </>
                   )}
@@ -1866,10 +1926,16 @@ export function AdminPanelTab({
                 <div>
                   <h2 className="text-base font-bold text-white flex items-center gap-2">
                     <Percent className="w-4 h-4 text-emerald-400" />
-                    <span>Comissões de Afiliados por Categoria</span>
+                    <span>
+                      {isEn
+                        ? 'Affiliate Commissions by Category'
+                        : 'Comissões de Afiliados por Categoria'}
+                    </span>
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Defina a percentagem padrão (%) por categoria ou personalize diretamente num produto abaixo.
+                    {isEn
+                      ? 'Changes apply immediately to new invoices (existing invoices remain unchanged).'
+                      : 'As alterações aplicam-se de imediato às novas faturas (o histórico anterior é preservado).'}
                   </p>
                 </div>
                 <button
@@ -1878,7 +1944,7 @@ export function AdminPanelTab({
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingCatCommissions && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Guardar Comissões</span>
+                  <span>{isEn ? 'Save Commissions' : 'Guardar Comissões'}</span>
                 </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -2340,7 +2406,7 @@ export function AdminPanelTab({
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 {creatingGroup && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Adicionar Área</span>
+                <span>{isEn ? 'Add Area' : 'Adicionar Área'}</span>
               </button>
             </form>
 
@@ -2422,7 +2488,7 @@ export function AdminPanelTab({
                         {p.trainerApproved ? (
                           <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>Autorizado</span>
+                            <span>{isEn ? 'Authorized' : 'Autorizado'}</span>
                           </span>
                         ) : isSuperAdmin ? (
                           <button
@@ -2431,10 +2497,12 @@ export function AdminPanelTab({
                             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                           >
                             <UserCheck className="w-3.5 h-3.5" />
-                            <span>Autorizar como Formador</span>
+                            <span>{isEn ? 'Authorize as Trainer' : 'Autorizar como Formador'}</span>
                           </button>
                         ) : (
-                          <span className="text-xs text-amber-300">Pendente (Super Admin)</span>
+                          <span className="text-xs text-amber-300">
+                            {isEn ? 'Pending (Super Admin)' : 'Pendente (Super Admin)'}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -2473,7 +2541,7 @@ export function AdminPanelTab({
                         {enr.userName} ({enr.userEmail}) · {enr.province}
                       </div>
                       <div className="text-[11px] font-mono text-slate-400">
-                        Fatura {enr.invoiceNumber} · {formatKZ(enr.amountKz)} ·{' '}
+                        {isEn ? 'Invoice' : 'Fatura'} {enr.invoiceNumber} · {formatKZ(enr.amountKz)} ·{' '}
                         {enr.paymentMethod === 'express'
                           ? 'Express'
                           : enr.paymentMethod === 'iban_atlantico'
@@ -2483,9 +2551,13 @@ export function AdminPanelTab({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {enr.status === 'approved' ? (
-                        <span className="text-xs font-semibold text-emerald-400">Aprovado</span>
+                        <span className="text-xs font-semibold text-emerald-400">
+                          {isEn ? 'Approved' : 'Aprovado'}
+                        </span>
                       ) : enr.status === 'rejected' ? (
-                        <span className="text-xs font-semibold text-rose-400">Recusado</span>
+                        <span className="text-xs font-semibold text-rose-400">
+                          {isEn ? 'Rejected' : 'Recusado'}
+                        </span>
                       ) : isSuperAdmin ? (
                         <>
                           <button
@@ -2493,18 +2565,18 @@ export function AdminPanelTab({
                             onClick={() => handleReviewEnrollment(enr.id, 'approved')}
                             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
                           >
-                            Aprovar
+                            {isEn ? 'Approve' : 'Aprovar'}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleReviewEnrollment(enr.id, 'rejected')}
                             className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-xs font-semibold cursor-pointer"
                           >
-                            Recusar
+                            {isEn ? 'Reject' : 'Recusar'}
                           </button>
                         </>
                       ) : (
-                        <span className="text-xs text-amber-300">Pendente</span>
+                        <span className="text-xs text-amber-300">{isEn ? 'Pending' : 'Pendente'}</span>
                       )}
                     </div>
                   </div>

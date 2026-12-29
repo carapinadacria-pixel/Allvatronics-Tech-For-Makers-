@@ -33,6 +33,7 @@ import {
   CommunityFeedPost,
   DEFAULT_BANK_SETTINGS,
   DEFAULT_CATEGORY_COMMISSIONS,
+  DEFAULT_CHAT_GROUPS,
   DEFAULT_PROVINCE_DELIVERY_SETTINGS,
   EditableProductOverride,
   GroupMemberPresence,
@@ -47,17 +48,21 @@ import { getAuthHeaders, getCurrentUserIdentity } from '../lib/authClient';
 import {
   apiUrl,
   autoInitializeFirestoreOnceForSuperAdmin,
+  ensureDefaultChatGroupsInFirestore,
   getCachedCommunitySnapshot,
   heartbeatPresenceInFirestore,
   isApiUnavailableResponse,
   loadCommunityFromFirestore,
   loadStoreProfileFromFirestore,
+  markPresenceOfflineInFirestore,
   saveAffiliateToFirestore,
   saveOrderToFirestore,
   savePartnershipToFirestore,
   saveStoreProfileToFirestore,
   subscribeChatGroupsFromFirestore,
   subscribeFeedsFromFirestore,
+  subscribeOnlinePresenceFromFirestore,
+  subscribeSettingsFromFirestore,
   toggleSavedProductInFirestore,
 } from '../lib/firestoreStore';
 import { generateInvoicePdf } from '../lib/invoicePdf';
@@ -161,10 +166,25 @@ export function StorePortal({
   const [feeds, setFeeds] = useState<CommunityFeedPost[]>(
     () => bootCachedCommunity?.feeds || []
   );
-  const [chatGroups, setChatGroups] = useState<ChatGroup[]>(
-    () => bootCachedCommunity?.chatGroups || []
+  const [chatGroups, setChatGroups] = useState<ChatGroup[]>(() =>
+    bootCachedCommunity?.chatGroups?.length
+      ? bootCachedCommunity.chatGroups
+      : DEFAULT_CHAT_GROUPS
   );
-  const [onlineMembers, setOnlineMembers] = useState<GroupMemberPresence[]>([]);
+  const [wsOnlineMembers, setWsOnlineMembers] = useState<GroupMemberPresence[]>([]);
+  const [firestoreOnlineMembers, setFirestoreOnlineMembers] = useState<GroupMemberPresence[]>([]);
+  const onlineMembers = useMemo(() => {
+    const byId = new Map<string, GroupMemberPresence>();
+    for (const m of firestoreOnlineMembers) {
+      if (m.userId) byId.set(m.userId, m);
+    }
+    for (const m of wsOnlineMembers) {
+      if (!m.userId) continue;
+      const existing = byId.get(m.userId);
+      byId.set(m.userId, existing ? { ...existing, ...m, online: true } : m);
+    }
+    return Array.from(byId.values());
+  }, [wsOnlineMembers, firestoreOnlineMembers]);
   const [activeGroupId, setActiveGroupId] = useState('geral');
   const [messagesByGroup, setMessagesByGroup] = useState<Record<string, ChatMessage[]>>({});
   const [affiliateCategoryCommissions, setAffiliateCategoryCommissions] = useState<
@@ -273,21 +293,44 @@ export function StorePortal({
     const unsubGroups = subscribeChatGroupsFromFirestore((liveGroups) => {
       setChatGroups(liveGroups);
     });
+    const unsubPresence = subscribeOnlinePresenceFromFirestore((liveMembers) => {
+      setFirestoreOnlineMembers(liveMembers);
+    });
+    const unsubSettings = subscribeSettingsFromFirestore((live) => {
+      if (live.maintenance) {
+        setMaintenance(live.maintenance);
+      }
+      if (live.affiliateCategoryCommissions) {
+        setAffiliateCategoryCommissions((prev) => ({
+          ...prev,
+          ...live.affiliateCategoryCommissions,
+        }));
+      }
+      if (live.bankSettings) {
+        setBankSettings(live.bankSettings);
+      }
+      if (live.provinceDeliverySettings) {
+        setProvinceDeliverySettings(live.provinceDeliverySettings);
+      }
+    });
     return () => {
       unsubFeeds();
       unsubGroups();
+      unsubPresence();
+      unsubSettings();
     };
   }, [loadCommunityInit]);
 
-  // Silent one-time Firestore base collection initialization for Super Admins
+  // Silent one-time Firestore base collection & 8 default chat areas init for Super Admins
   useEffect(() => {
     if (isGuest || !auth?.currentUser) return;
     if (isSuperAdminEmail(auth.currentUser.email)) {
       autoInitializeFirestoreOnceForSuperAdmin().catch(() => {});
+      ensureDefaultChatGroupsInFirestore().catch(() => {});
     }
   }, [isGuest, userKey]);
 
-  // Lightweight 60s Firestore presence heartbeat (works across Vercel & AI Studio)
+  // Precise 30s Firestore presence heartbeat + unload offline signal
   useEffect(() => {
     if (isGuest || !auth?.currentUser || !userKey || userKey === 'guest') return;
     const sendHeartbeat = (isLogin = false) => {
@@ -303,18 +346,25 @@ export function StorePortal({
     sendHeartbeat(true);
     const timer = window.setInterval(() => {
       sendHeartbeat(false);
-    }, 60_000);
+    }, 30_000);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         sendHeartbeat(false);
       }
     };
+    const handleOfflineExit = () => {
+      markPresenceOfflineInFirestore(userKey).catch(() => {});
+    };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleOfflineExit);
+    window.addEventListener('beforeunload', handleOfflineExit);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleOfflineExit);
+      window.removeEventListener('beforeunload', handleOfflineExit);
     };
-  }, [isGuest, userKey, me.email]);
+  }, [isGuest, userKey, me.email, activeGroupId]);
 
   // WebSocket real-time connection for Feeds, Chat, Presence, Catalog & Maintenance
   useEffect(() => {
@@ -364,7 +414,7 @@ export function StorePortal({
             if (msg.role) setUserRole(msg.role);
             if (msg.maintenance) setMaintenance(msg.maintenance);
           } else if (msg.type === 'presence:update' && Array.isArray(msg.members)) {
-            setOnlineMembers(msg.members);
+            setWsOnlineMembers(msg.members);
           } else if (msg.type === 'chat:new' && msg.message) {
             const m = msg.message as ChatMessage;
             setMessagesByGroup((prev) => {
@@ -691,7 +741,9 @@ export function StorePortal({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.receipt) {
-        throw new Error(data.error || 'Erro ao finalizar pedido.');
+        throw new Error(
+          data.error || (isEn ? 'Failed to finalize order.' : 'Erro ao finalizar pedido.')
+        );
       }
 
       setOrderReceipt(data.receipt);
@@ -708,7 +760,10 @@ export function StorePortal({
         'success'
       );
     } catch (err: any) {
-      showToast(err?.message || 'Erro ao confirmar pedido.', 'error');
+      showToast(
+        err?.message || (isEn ? 'Failed to confirm order.' : 'Erro ao confirmar pedido.'),
+        'error'
+      );
     } finally {
       setOrderSubmitting(false);
     }
@@ -730,14 +785,18 @@ export function StorePortal({
       });
       if (isApiUnavailableResponse(res)) {
         const ok = await savePartnershipToFirestore(fallbackRecord);
-        if (!ok) throw new Error('Falha ao enviar proposta.');
+        if (!ok) {
+          throw new Error(isEn ? 'Failed to submit inquiry.' : 'Falha ao enviar proposta.');
+        }
         setPartnerships((prev) => [fallbackRecord, ...prev]);
         showToast(isEn ? 'Partnership inquiry submitted!' : 'Proposta de parceria enviada!', 'success');
         return;
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.record) {
-        throw new Error(data.error || 'Falha ao enviar proposta.');
+        throw new Error(
+          data.error || (isEn ? 'Failed to submit inquiry.' : 'Falha ao enviar proposta.')
+        );
       }
       savePartnershipToFirestore(data.record).catch(() => {});
       setPartnerships((prev) => [data.record, ...prev]);
@@ -773,14 +832,18 @@ export function StorePortal({
       });
       if (isApiUnavailableResponse(res)) {
         const ok = await saveAffiliateToFirestore(fallbackRecord);
-        if (!ok) throw new Error('Falha ao registar afiliado.');
+        if (!ok) {
+          throw new Error(isEn ? 'Failed to register affiliate.' : 'Falha ao registar afiliado.');
+        }
         setAffiliates((prev) => [fallbackRecord, ...prev]);
         showToast(isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!', 'success');
         return;
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.record) {
-        throw new Error(data.error || 'Falha ao registar afiliado.');
+        throw new Error(
+          data.error || (isEn ? 'Failed to register affiliate.' : 'Falha ao registar afiliado.')
+        );
       }
       saveAffiliateToFirestore(data.record).catch(() => {});
       setAffiliates((prev) => [data.record, ...prev]);
@@ -820,7 +883,9 @@ export function StorePortal({
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.profile) {
-        throw new Error(data.error || 'Falha ao guardar perfil.');
+        throw new Error(
+          data.error || (isEn ? 'Failed to save profile.' : 'Falha ao guardar perfil.')
+        );
       }
       setProfile(data.profile);
     } catch {

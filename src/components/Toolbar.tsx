@@ -401,6 +401,17 @@ export function Toolbar({
             </button>
           </>
         )}
+
+        {mode === "pcb" && (
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent("open-pcb-export"))}
+            className="flex items-center text-[11px] md:text-xs text-emerald-300 hover:text-emerald-200 px-2 md:px-3 py-1.5 rounded hover:bg-[#2d2d33] transition gap-1.5 border border-emerald-500/40 bg-emerald-500/10 mr-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            title={isEn ? "Export PCB (Gerber, SVG, PNG, PDF, BOM)" : "Exportar PCB (Gerber, SVG, PNG, PDF, BOM)"}
+          >
+            <Download className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" />
+            <span>{isEn ? "Export PCB" : "Exportar PCB"}</span>
+          </button>
+        )}
         
         {mode === "schematic" && !is3DView && (
           <>

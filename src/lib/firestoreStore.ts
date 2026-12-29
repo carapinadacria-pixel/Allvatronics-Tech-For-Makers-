@@ -13,6 +13,7 @@ import {
   arrayUnion,
   arrayRemove,
   onSnapshot,
+  where,
 } from 'firebase/firestore';
 import { activeFirebaseConfig, auth, db, isRemixed } from '../firebase';
 import {
@@ -22,7 +23,9 @@ import {
   CommunityFeedPost,
   DEFAULT_BANK_SETTINGS,
   DEFAULT_CATEGORY_COMMISSIONS,
+  DEFAULT_CHAT_GROUPS,
   DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+  GroupMemberPresence,
   MaintenanceState,
   ModerationReport,
   PaymentBankSettings,
@@ -71,15 +74,22 @@ function normalizeText(s: string): string {
     .toLowerCase();
 }
 
-export function generateSupportAutoReplyClient(rawText: string): string {
+export function generateSupportAutoReplyClient(
+  rawText: string,
+  language?: 'pt' | 'en'
+): string {
   const text = normalizeText(rawText || '');
   const isEnglish =
-    /\b(hello|hi|help|issue|problem|error|bug|login|password|payment|invoice|order|course|store|account|report|thanks|thank you|cant|cannot|not working|reset)\b/.test(
-      text
-    ) &&
-    !/\b(ola|bom dia|boa tarde|boa noite|erro|problema|ajuda|conta|senha|palavra|passe|curso|loja|pagamento|fatura|pedido|encomenda|denuncia|obrigado|nao)\b/.test(
-      text
-    );
+    language === 'en'
+      ? true
+      : language === 'pt'
+        ? false
+        : /\b(hello|hi|help|issue|problem|error|bug|login|password|payment|invoice|order|course|store|account|report|thanks|thank you|cant|cannot|not working|reset)\b/.test(
+            text
+          ) &&
+          !/\b(ola|bom dia|boa tarde|boa noite|erro|problema|ajuda|conta|senha|palavra|passe|curso|loja|pagamento|fatura|pedido|encomenda|denuncia|obrigado|nao)\b/.test(
+            text
+          );
 
   if (/(senha|palavra|passe|login|entrar|password|reset|signin|sign in|2fa|codigo|autentica)/.test(text)) {
     return isEnglish
@@ -158,7 +168,7 @@ let cachedCommunitySnapshot: { data: FirestoreCommunitySnapshot; ts: number } | 
 let cachedAdminOverview: { data: any; ts: number } | null = null;
 const COMMUNITY_CACHE_TTL_MS = 20_000;
 const ADMIN_CACHE_TTL_MS = 15_000;
-export const ONLINE_HEARTBEAT_TTL_MS = 150_000; // 2.5 minutes
+export const ONLINE_HEARTBEAT_TTL_MS = 75_000; // 75s window paired with 30s heartbeat for crisp online state
 
 export function getCachedCommunitySnapshot(): FirestoreCommunitySnapshot | null {
   return cachedCommunitySnapshot?.data || null;
@@ -224,25 +234,19 @@ export async function loadCommunityFromFirestore(
     const settingsData = settingsSnap?.exists() ? settingsSnap.data() : {};
 
     const feeds: CommunityFeedPost[] = feedsSnap
-      ? feedsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+      ? feedsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as any),
+          authorName: SYSTEM_WELCOME_AUTHOR,
+          authorPhoto: (d.data() as any)?.authorPhoto || SYSTEM_WELCOME_LOGO,
+        }))
       : [];
 
-    const chatGroups: ChatGroup[] =
+    const rawGroups: ChatGroup[] =
       groupsSnap && groupsSnap.size > 0
         ? groupsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
-        : [
-            {
-              id: 'geral',
-              namePt: 'Comunidade Geral',
-              nameEn: 'General Community',
-              descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
-              descriptionEn: 'Open space for makers, questions, and builds.',
-              category: 'general',
-              createdBy: SUPER_ADMIN_EMAIL,
-              createdAt: '2026-01-01T00:00:00.000Z',
-              isSystem: true,
-            },
-          ];
+        : [];
+    const chatGroups: ChatGroup[] = mergeWithDefaultChatGroups(rawGroups);
 
     const snapshot: FirestoreCommunitySnapshot = {
       role,
@@ -367,6 +371,18 @@ export async function heartbeatPresenceInFirestore(
       patch.activeGroupId = safeDocId(meta.activeGroupId);
     }
     await setDoc(doc(db, 'store_profiles', safeDocId(userId)), patch, { merge: true });
+
+    // Public-safe presence doc (NO email, NO phone) for instant online lists on Vercel & AI Studio
+    const presencePayload: Record<string, any> = {
+      userId: auth.currentUser.uid,
+      displayName: displayNameClean,
+      photoDataUrl: meta.photoDataUrl ? String(meta.photoDataUrl).slice(0, 120000) : '',
+      activeGroupId: safeDocId(meta.activeGroupId || 'geral'),
+      lastSeenAt: nowIso,
+    };
+    await setDoc(doc(db, 'online_presence', auth.currentUser.uid), presencePayload, {
+      merge: true,
+    }).catch(() => {});
   } catch {
     // Presence heartbeat stays silent when rules/network briefly block it.
   }
@@ -437,7 +453,10 @@ export async function loadMySupportThreadFromFirestore(): Promise<{
   }
 }
 
-export async function sendSupportMessageToFirestore(text: string): Promise<{
+export async function sendSupportMessageToFirestore(
+  text: string,
+  language?: 'pt' | 'en'
+): Promise<{
   thread: SupportThread;
   aiAutoReplyEnabled: boolean;
 } | null> {
@@ -487,8 +506,8 @@ export async function sendSupportMessageToFirestore(text: string): Promise<{
       messages.push({
         id: `sm-ai-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
         senderRole: 'ai',
-        senderName: 'Allva AI (Suporte)',
-        text: generateSupportAutoReplyClient(cleanText),
+        senderName: language === 'en' ? 'Allva AI (Support)' : 'Allva AI (Suporte)',
+        text: generateSupportAutoReplyClient(cleanText, language),
         createdAt: new Date(Date.now() + 50).toISOString(),
       });
     }
@@ -1054,60 +1073,35 @@ export async function initializeFirestoreCollections(): Promise<{
         addedAt: nowIso,
       },
     })),
-    {
-      collection: 'chat_groups',
-      docId: 'geral',
-      path: ['chat_groups', 'geral'],
-      data: {
-        id: 'geral',
-        namePt: 'Comunidade Geral',
-        nameEn: 'General Community',
-        descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
-        descriptionEn: 'Open space for makers, questions, and builds.',
-        category: 'general',
-        createdBy: userEmail,
-        createdAt: nowIso,
-        isSystem: true,
-      },
-      restData: {
-        id: 'geral',
-        namePt: 'Comunidade Geral',
-        nameEn: 'General Community',
-        descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
-        descriptionEn: 'Open space for makers, questions, and builds.',
-        category: 'general',
-        createdBy: userEmail,
-        createdAt: nowIso,
-        isSystem: true,
-      },
-    },
-    {
-      collection: 'chat_groups/geral/messages',
-      docId: 'boas-vindas-msg',
-      path: ['chat_groups', 'geral', 'messages', 'boas-vindas-msg'],
-      data: {
-        id: 'boas-vindas-msg',
-        groupId: 'geral',
-        userId: uid,
-        email: SYSTEM_WELCOME_EMAIL,
-        authorName: SYSTEM_WELCOME_AUTHOR,
-        photoDataUrl: SYSTEM_WELCOME_LOGO,
-        text: 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.',
-        isSystem: true,
-        createdAt: '2026-01-01T00:00:00.000Z',
-      },
-      restData: {
-        id: 'boas-vindas-msg',
-        groupId: 'geral',
-        userId: uid,
-        email: SYSTEM_WELCOME_EMAIL,
-        authorName: SYSTEM_WELCOME_AUTHOR,
-        photoDataUrl: SYSTEM_WELCOME_LOGO,
-        text: 'Bem-vindos à Comunidade Geral AllvaTronics! Partilhem projetos, dúvidas e dicas de eletrónica.',
-        isSystem: true,
-        createdAt: '2026-01-01T00:00:00.000Z',
-      },
-    },
+    ...DEFAULT_CHAT_GROUPS.flatMap((grp) => {
+      const welcome = buildWelcomeMessage(grp.id, grp.namePt, uid);
+      return [
+        {
+          collection: 'chat_groups',
+          docId: grp.id,
+          path: ['chat_groups', grp.id],
+          data: {
+            ...grp,
+            createdBy: SYSTEM_WELCOME_AUTHOR,
+            createdAt: grp.createdAt || nowIso,
+            isSystem: true,
+          },
+          restData: {
+            ...grp,
+            createdBy: SYSTEM_WELCOME_AUTHOR,
+            createdAt: grp.createdAt || nowIso,
+            isSystem: true,
+          },
+        },
+        {
+          collection: `chat_groups/${grp.id}/messages`,
+          docId: 'boas-vindas-msg',
+          path: ['chat_groups', grp.id, 'messages', 'boas-vindas-msg'],
+          data: welcome,
+          restData: welcome,
+        },
+      ];
+    }),
     {
       collection: 'community_feeds',
       docId: 'boas-vindas',
@@ -1330,6 +1324,8 @@ export async function createFeedInFirestore(feed: CommunityFeedPost): Promise<Co
     const payload: CommunityFeedPost = {
       ...feed,
       id,
+      authorName: SYSTEM_WELCOME_AUTHOR,
+      authorPhoto: feed.authorPhoto || SYSTEM_WELCOME_LOGO,
       likes: Array.isArray(feed.likes) ? feed.likes : [],
       comments: Array.isArray(feed.comments) ? feed.comments : [],
       createdAt: feed.createdAt || new Date().toISOString(),
@@ -1622,22 +1618,11 @@ export async function loadAdminOverviewFromFirestore(
     const affiliateSales = affiliateSalesSnap ? affiliateSalesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
     const reports = reportsSnap ? reportsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
     const feeds = feedsSnap ? feedsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
-    const chatGroups =
+    const rawAdminGroups: ChatGroup[] =
       groupsSnap && groupsSnap.size > 0
         ? groupsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
-        : [
-            {
-              id: 'geral',
-              namePt: 'Comunidade Geral',
-              nameEn: 'General Community',
-              descriptionPt: 'Espaço aberto para makers, dúvidas e partilhas.',
-              descriptionEn: 'Open space for makers, questions, and builds.',
-              category: 'general',
-              createdBy: SUPER_ADMIN_EMAIL,
-              createdAt: '2026-01-01T00:00:00.000Z',
-              isSystem: true,
-            },
-          ];
+        : [];
+    const chatGroups = mergeWithDefaultChatGroups(rawAdminGroups);
     const paidCourses = coursesSnap ? coursesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
     const courseEnrollments = enrollmentsSnap ? enrollmentsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
     const trainerAppointments = appointmentsSnap ? appointmentsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [];
@@ -1888,7 +1873,12 @@ export function subscribeFeedsFromFirestore(
     return onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as CommunityFeedPost[];
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as any),
+          authorName: SYSTEM_WELCOME_AUTHOR,
+          authorPhoto: (d.data() as any)?.authorPhoto || SYSTEM_WELCOME_LOGO,
+        })) as CommunityFeedPost[];
         if (cachedCommunitySnapshot) {
           cachedCommunitySnapshot = {
             data: { ...cachedCommunitySnapshot.data, feeds: list },
@@ -1909,12 +1899,12 @@ export function subscribeChatGroupsFromFirestore(
 ): () => void {
   if (!isFirestoreAvailable()) return () => {};
   try {
-    const q = query(collection(db, 'chat_groups'), limit(25));
+    const q = query(collection(db, 'chat_groups'), limit(30));
     return onSnapshot(
       q,
       (snap) => {
-        if (snap.empty) return;
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatGroup[];
+        const rawList = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ChatGroup[];
+        const list = mergeWithDefaultChatGroups(rawList);
         if (cachedCommunitySnapshot) {
           cachedCommunitySnapshot = {
             data: { ...cachedCommunitySnapshot.data, chatGroups: list },
@@ -2014,6 +2004,586 @@ export function subscribeAdminProfilesFromFirestore(
       () => {}
     );
   } catch {
+    return () => {};
+  }
+}
+
+/* ========================================================================== */
+/* Default 8 chat areas sync, public-safe online presence & courses fallback  */
+/* ========================================================================== */
+
+export function mergeWithDefaultChatGroups(groups: ChatGroup[]): ChatGroup[] {
+  const byId = new Map<string, ChatGroup>();
+  for (const def of DEFAULT_CHAT_GROUPS) {
+    byId.set(def.id, { ...def });
+  }
+  for (const g of groups || []) {
+    if (!g?.id) continue;
+    const id = safeDocId(g.id);
+    const existing = byId.get(id);
+    const cleanDescPt =
+      g.descriptionPt && !/weya\s*alberto/i.test(g.descriptionPt)
+        ? g.descriptionPt
+        : existing?.descriptionPt || `Espaço oficial AllvaTronics para ${g.namePt || id}.`;
+    const cleanDescEn =
+      g.descriptionEn && !/weya\s*alberto/i.test(g.descriptionEn)
+        ? g.descriptionEn
+        : existing?.descriptionEn || `Official AllvaTronics space for ${g.nameEn || g.namePt || id}.`;
+    byId.set(id, {
+      ...(existing || {}),
+      ...g,
+      id,
+      descriptionPt: cleanDescPt,
+      descriptionEn: cleanDescEn,
+      createdBy: existing?.isSystem || g.isSystem ? SYSTEM_WELCOME_AUTHOR : g.createdBy || SYSTEM_WELCOME_AUTHOR,
+    });
+  }
+  const ordered: ChatGroup[] = [];
+  for (const def of DEFAULT_CHAT_GROUPS) {
+    const merged = byId.get(def.id);
+    if (merged) {
+      ordered.push(merged);
+      byId.delete(def.id);
+    }
+  }
+  for (const custom of byId.values()) {
+    ordered.push(custom);
+  }
+  return ordered;
+}
+
+let chatGroupsEnsureInFlight = false;
+
+export async function ensureDefaultChatGroupsInFirestore(): Promise<void> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || chatGroupsEnsureInFlight) return;
+  const email = String(auth.currentUser.email || '').trim().toLowerCase();
+  if (!isSuperAdminEmail(email)) return;
+  const key = `allva_chat_groups_v2_${activeFirebaseConfig.projectId}_${activeFirebaseConfig.firestoreDatabaseId}`;
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(key) === 'done') {
+      return;
+    }
+  } catch {}
+  chatGroupsEnsureInFlight = true;
+  try {
+    const existingSnap = await getDocs(query(collection(db, 'chat_groups'), limit(50))).catch(() => null);
+    const existingIds = new Set<string>(existingSnap ? existingSnap.docs.map((d) => d.id) : []);
+    let wroteAll = true;
+    for (const grp of DEFAULT_CHAT_GROUPS) {
+      if (!existingIds.has(grp.id)) {
+        try {
+          await setDoc(doc(db, 'chat_groups', grp.id), {
+            ...grp,
+            createdBy: SYSTEM_WELCOME_AUTHOR,
+            isSystem: true,
+          });
+          await ensureGroupWelcomeMessageInFirestore(grp.id, grp.namePt);
+        } catch {
+          wroteAll = false;
+        }
+      }
+    }
+    if (wroteAll) {
+      try {
+        localStorage.setItem(key, 'done');
+      } catch {}
+      invalidateCommunityCache();
+      invalidateAdminCache();
+    }
+  } catch {
+    // Silent background auto-creation for missing standard areas
+  } finally {
+    chatGroupsEnsureInFlight = false;
+  }
+}
+
+export function subscribeOnlinePresenceFromFirestore(
+  onUpdate: (members: GroupMemberPresence[]) => void
+): () => void {
+  if (!isFirestoreAvailable()) return () => {};
+  try {
+    const q = query(collection(db, 'online_presence'), limit(60));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: GroupMemberPresence[] = snap.docs
+          .map((d) => {
+            const data = d.data() as any;
+            const lastSeenAt = toIsoStringSafe(data?.lastSeenAt);
+            return {
+              userId: String(data?.userId || d.id),
+              email: '',
+              displayName: String(data?.displayName || 'Maker').slice(0, 80),
+              photoDataUrl: String(data?.photoDataUrl || ''),
+              role: 'user' as AdminRole,
+              activeGroupId: String(data?.activeGroupId || 'geral'),
+              online: isTimestampOnline(lastSeenAt),
+              lastSeenAt,
+            };
+          })
+          .filter((m) => m.online);
+        list.sort((a, b) => (Date.parse(b.lastSeenAt) || 0) - (Date.parse(a.lastSeenAt) || 0));
+        onUpdate(list);
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function loadCoursesFromFirestoreFallback(): Promise<{
+  paidCourses: any[];
+  enrollments: any[];
+  appointments: any[];
+} | null> {
+  if (!isFirestoreAvailable()) return null;
+  try {
+    const [coursesSnap, enrollSnap, apptSnap] = await Promise.all([
+      getDocs(query(collection(db, 'paid_courses'), limit(50))).catch(() => null),
+      getDocs(query(collection(db, 'course_enrollments'), limit(80))).catch(() => null),
+      getDocs(query(collection(db, 'trainer_appointments'), limit(80))).catch(() => null),
+    ]);
+    return {
+      paidCourses: coursesSnap ? coursesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [],
+      enrollments: enrollSnap ? enrollSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [],
+      appointments: apptSnap ? apptSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/* ========================================================================== */
+/* Offline presence beacon, live settings/commissions & private TOTP 2FA      */
+/* ========================================================================== */
+
+export async function markPresenceOfflineInFirestore(userId: string): Promise<void> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !userId || userId === 'guest') return;
+  const staleIso = new Date(Date.now() - ONLINE_HEARTBEAT_TTL_MS - 10_000).toISOString();
+  try {
+    await Promise.all([
+      setDoc(
+        doc(db, 'store_profiles', safeDocId(userId)),
+        { lastSeenAt: staleIso, updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch(() => {}),
+      deleteDoc(doc(db, 'online_presence', auth.currentUser.uid)).catch(() => {}),
+    ]);
+  } catch {}
+}
+
+export function subscribeSettingsFromFirestore(
+  onUpdate: (settings: {
+    maintenance?: MaintenanceState;
+    affiliateCategoryCommissions?: Record<string, number>;
+    bankSettings?: PaymentBankSettings;
+    provinceDeliverySettings?: ProvinceDeliverySetting[];
+    supportAiAutoReplyEnabled?: boolean;
+  }) => void
+): () => void {
+  if (!isFirestoreAvailable()) return () => {};
+  try {
+    return onSnapshot(
+      doc(db, 'allva_meta', 'settings'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data() || {};
+        const nextCommissions = {
+          ...DEFAULT_CATEGORY_COMMISSIONS,
+          ...(d.affiliateCategoryCommissions || {}),
+        };
+        if (cachedCommunitySnapshot) {
+          cachedCommunitySnapshot = {
+            data: {
+              ...cachedCommunitySnapshot.data,
+              affiliateCategoryCommissions: nextCommissions,
+              ...(d.maintenance ? { maintenance: d.maintenance } : {}),
+              ...(d.bankSettings ? { bankSettings: d.bankSettings } : {}),
+              ...(Array.isArray(d.provinceDeliverySettings) && d.provinceDeliverySettings.length > 0
+                ? { provinceDeliverySettings: d.provinceDeliverySettings }
+                : {}),
+            },
+            ts: Date.now(),
+          };
+        }
+        onUpdate({
+          maintenance: d.maintenance,
+          affiliateCategoryCommissions: nextCommissions,
+          bankSettings: d.bankSettings,
+          provinceDeliverySettings: d.provinceDeliverySettings,
+          supportAiAutoReplyEnabled:
+            typeof d.supportAiAutoReplyEnabled === 'boolean'
+              ? d.supportAiAutoReplyEnabled
+              : undefined,
+        });
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export interface UserSecurity2FA {
+  twoFactorEnabled: boolean;
+  totpSecret: string;
+  recoveryHashes: string[];
+  updatedAt?: string;
+}
+
+export async function loadUserSecurityFromFirestore(
+  uid?: string
+): Promise<UserSecurity2FA | null> {
+  const targetUid = uid || auth?.currentUser?.uid;
+  if (!isFirestoreAvailable() || !targetUid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'user_security', targetUid));
+    if (!snap.exists()) {
+      return { twoFactorEnabled: false, totpSecret: '', recoveryHashes: [] };
+    }
+    const d = snap.data() || {};
+    return {
+      twoFactorEnabled: Boolean(d.twoFactorEnabled),
+      totpSecret: String(d.totpSecret || ''),
+      recoveryHashes: Array.isArray(d.recoveryHashes) ? d.recoveryHashes : [],
+      updatedAt: toIsoStringSafe(d.updatedAt),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveUserSecurityToFirestore(
+  payload: UserSecurity2FA
+): Promise<boolean> {
+  const uid = auth?.currentUser?.uid;
+  if (!isFirestoreAvailable() || !uid) return false;
+  try {
+    await setDoc(doc(db, 'user_security', uid), {
+      userId: uid,
+      twoFactorEnabled: Boolean(payload.twoFactorEnabled),
+      totpSecret: String(payload.totpSecret || '').slice(0, 128),
+      recoveryHashes: Array.isArray(payload.recoveryHashes)
+        ? payload.recoveryHashes.slice(0, 16)
+        : [],
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] saveUserSecurityToFirestore error:', err);
+    return false;
+  }
+}
+
+/* =========================================================================
+ * WebRTC Call Room Signaling & Access Control (Voice / Video / Conference)
+ * Works seamlessly on both Vercel (serverless) and AI Studio.
+ * ========================================================================= */
+
+export type CallRoomMode = 'voz' | 'video' | 'conferencia';
+export type CallRoomRole = 'student' | 'trainer' | 'admin';
+
+export interface FirestoreCallParticipant {
+  userId: string;
+  displayName: string;
+  role: CallRoomRole;
+  mode: CallRoomMode;
+  micEnabled: boolean;
+  camEnabled: boolean;
+  sharingScreen: boolean;
+  joinedAt: string;
+  lastSeenAt: string;
+}
+
+export interface FirestoreCallSignal {
+  id: string;
+  fromUserId: string;
+  fromName: string;
+  toUserId: string;
+  type: 'offer' | 'answer' | 'ice';
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+  createdAt: string;
+}
+
+export const CALL_PARTICIPANT_TTL_MS = 45_000;
+
+export async function syncCallRoomAccessForEnrollmentInFirestore(params: {
+  courseId: string;
+  studentUserId: string;
+  status: 'approved' | 'rejected' | 'revoked';
+  enrollmentId?: string;
+}): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  const cid = safeDocId(params.courseId);
+  const uid = safeDocId(params.studentUserId);
+  if (!cid || !uid || uid === 'guest') return false;
+  try {
+    const accessRef = doc(db, 'call_rooms', cid, 'access', uid);
+    const payload: Record<string, any> = {
+      courseId: cid,
+      userId: uid,
+      status: params.status === 'approved' ? 'approved' : 'revoked',
+      role: 'student',
+      updatedAt: new Date().toISOString(),
+    };
+    if (params.enrollmentId) {
+      payload.enrollmentId = safeDocId(params.enrollmentId);
+    }
+    await setDoc(accessRef, payload, { merge: true });
+    if (params.status !== 'approved') {
+      await deleteDoc(doc(db, 'call_rooms', cid, 'participants', uid)).catch(() => {});
+    }
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] syncCallRoomAccessForEnrollmentInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function ensureCallRoomAccessInFirestore(params: {
+  courseId: string;
+  isTrainerOrAdmin?: boolean;
+  enrollmentId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) {
+    return { ok: false, error: 'Inicie sessão autenticada para entrar na sala.' };
+  }
+  if (params.isTrainerOrAdmin) {
+    return { ok: true };
+  }
+  const cid = safeDocId(params.courseId);
+  const uid = auth.currentUser.uid;
+  try {
+    const accessRef = doc(db, 'call_rooms', cid, 'access', uid);
+    const existing = await getDoc(accessRef).catch(() => null);
+    if (existing?.exists() && existing.data()?.status === 'approved') {
+      return { ok: true };
+    }
+    if (params.enrollmentId) {
+      await setDoc(accessRef, {
+        courseId: cid,
+        userId: uid,
+        status: 'approved',
+        role: 'student',
+        enrollmentId: safeDocId(params.enrollmentId),
+        updatedAt: new Date().toISOString(),
+      });
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      error: 'Acesso à sala exclusivo para alunos aprovados, formadores e admins.',
+    };
+  } catch (err: any) {
+    console.warn('[firestoreStore] ensureCallRoomAccessInFirestore error:', err);
+    return {
+      ok: false,
+      error: 'Sem permissão Firestore para esta sala. Confirme que a inscrição está aprovada.',
+    };
+  }
+}
+
+export async function upsertCallParticipantInFirestore(params: {
+  courseId: string;
+  displayName: string;
+  role: CallRoomRole;
+  mode: CallRoomMode;
+  micEnabled: boolean;
+  camEnabled: boolean;
+  sharingScreen: boolean;
+  joinedAt?: string;
+}): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  const cid = safeDocId(params.courseId);
+  const uid = auth.currentUser.uid;
+  const nowIso = new Date().toISOString();
+  try {
+    await setDoc(
+      doc(db, 'call_rooms', cid, 'participants', uid),
+      {
+        userId: uid,
+        displayName: String(params.displayName || 'Participante').trim().slice(0, 80),
+        role: params.role,
+        mode: params.mode,
+        micEnabled: Boolean(params.micEnabled),
+        camEnabled: Boolean(params.camEnabled),
+        sharingScreen: Boolean(params.sharingScreen),
+        joinedAt: params.joinedAt || nowIso,
+        lastSeenAt: nowIso,
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] upsertCallParticipantInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function leaveCallParticipantInFirestore(courseId: string): Promise<void> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return;
+  const cid = safeDocId(courseId);
+  const uid = auth.currentUser.uid;
+  try {
+    await deleteDoc(doc(db, 'call_rooms', cid, 'participants', uid)).catch(() => {});
+    const sentSnap = await getDocs(
+      query(
+        collection(db, 'call_rooms', cid, 'signals'),
+        where('fromUserId', '==', uid),
+        limit(50)
+      )
+    ).catch(() => null);
+    if (sentSnap) {
+      await Promise.all(sentSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+    }
+  } catch {}
+}
+
+export function subscribeCallParticipantsFromFirestore(
+  courseId: string,
+  onUpdate: (participants: FirestoreCallParticipant[]) => void,
+  onError?: (err: any) => void
+): () => void {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return () => {};
+  const cid = safeDocId(courseId);
+  try {
+    const q = query(collection(db, 'call_rooms', cid, 'participants'), limit(40));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const now = Date.now();
+        const rows: FirestoreCallParticipant[] = [];
+        for (const docSnap of snap.docs) {
+          const d = docSnap.data() || {};
+          const lastMs = Date.parse(String(d.lastSeenAt || ''));
+          if (Number.isFinite(lastMs) && now - lastMs > CALL_PARTICIPANT_TTL_MS) continue;
+          rows.push({
+            userId: String(d.userId || docSnap.id),
+            displayName: String(d.displayName || 'Participante'),
+            role:
+              d.role === 'admin' || d.role === 'trainer' ? d.role : 'student',
+            mode:
+              d.mode === 'voz' || d.mode === 'conferencia' ? d.mode : 'video',
+            micEnabled: d.micEnabled !== false,
+            camEnabled: Boolean(d.camEnabled),
+            sharingScreen: Boolean(d.sharingScreen),
+            joinedAt: String(d.joinedAt || ''),
+            lastSeenAt: String(d.lastSeenAt || ''),
+          });
+        }
+        onUpdate(rows);
+      },
+      (err) => {
+        if (onError) onError(err);
+      }
+    );
+  } catch (err) {
+    if (onError) onError(err);
+    return () => {};
+  }
+}
+
+export async function sendCallSignalInFirestore(params: {
+  courseId: string;
+  toUserId: string;
+  fromName: string;
+  type: 'offer' | 'answer' | 'ice';
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+}): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return false;
+  const cid = safeDocId(params.courseId);
+  const uid = auth.currentUser.uid;
+  const toUid = safeDocId(params.toUserId);
+  if (!cid || !toUid || toUid === uid) return false;
+  const signalId = `sig-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  const payload: Record<string, any> = {
+    fromUserId: uid,
+    fromName: String(params.fromName || 'Participante').trim().slice(0, 80),
+    toUserId: toUid,
+    type: params.type,
+    createdAt: new Date().toISOString(),
+  };
+  if ((params.type === 'offer' || params.type === 'answer') && params.sdp?.type) {
+    payload.sdp = {
+      type: String(params.sdp.type).slice(0, 20),
+      sdp: String(params.sdp.sdp || '').slice(0, 60000),
+    };
+  }
+  if (params.type === 'ice' && params.candidate) {
+    payload.candidate = {
+      candidate: String(params.candidate.candidate || '').slice(0, 1024),
+      sdpMid: params.candidate.sdpMid != null ? String(params.candidate.sdpMid).slice(0, 64) : '',
+      sdpMLineIndex:
+        typeof params.candidate.sdpMLineIndex === 'number'
+          ? params.candidate.sdpMLineIndex
+          : 0,
+    };
+  }
+  try {
+    await setDoc(doc(db, 'call_rooms', cid, 'signals', signalId), payload);
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] sendCallSignalInFirestore error:', err);
+    return false;
+  }
+}
+
+export function subscribeIncomingCallSignalsFromFirestore(
+  courseId: string,
+  onSignal: (signal: FirestoreCallSignal) => void,
+  onError?: (err: any) => void
+): () => void {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return () => {};
+  const cid = safeDocId(courseId);
+  const uid = auth.currentUser.uid;
+  try {
+    const q = query(
+      collection(db, 'call_rooms', cid, 'signals'),
+      where('toUserId', '==', uid),
+      limit(100)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        for (const change of snap.docChanges()) {
+          if (change.type !== 'added') continue;
+          const d = change.doc.data() || {};
+          const sigType = d.type;
+          if (sigType !== 'offer' && sigType !== 'answer' && sigType !== 'ice') continue;
+          onSignal({
+            id: change.doc.id,
+            fromUserId: String(d.fromUserId || ''),
+            fromName: String(d.fromName || 'Participante'),
+            toUserId: String(d.toUserId || uid),
+            type: sigType,
+            sdp: d.sdp
+              ? { type: d.sdp.type as RTCSdpType, sdp: String(d.sdp.sdp || '') }
+              : undefined,
+            candidate: d.candidate
+              ? {
+                  candidate: String(d.candidate.candidate || ''),
+                  sdpMid: d.candidate.sdpMid !== '' ? String(d.candidate.sdpMid) : null,
+                  sdpMLineIndex:
+                    typeof d.candidate.sdpMLineIndex === 'number'
+                      ? d.candidate.sdpMLineIndex
+                      : null,
+                }
+              : undefined,
+            createdAt: String(d.createdAt || ''),
+          });
+          // Clean up consumed signal document to keep the room fast and low-cost
+          deleteDoc(change.doc.ref).catch(() => {});
+        }
+      },
+      (err) => {
+        if (onError) onError(err);
+      }
+    );
+  } catch (err) {
+    if (onError) onError(err);
     return () => {};
   }
 }

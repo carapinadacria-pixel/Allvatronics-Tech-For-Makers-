@@ -12,10 +12,20 @@ import {
   sendPasswordResetEmail,
   updateProfile,
   signInAnonymously,
+  signOut,
+  type User as FirebaseUser,
 } from "firebase/auth";
-import { ArrowRight, Mail, Lock, User, AlertCircle, CheckCircle2, Languages } from "lucide-react";
+import { ArrowRight, Mail, Lock, User, AlertCircle, CheckCircle2, Languages, ShieldCheck } from "lucide-react";
 import { useEditor, AppLanguage } from "../store";
 import { AllvaLogoConstellationBackdrop } from "./AllvaLogoConstellationBackdrop";
+import {
+  saveStoreProfileToFirestore,
+  heartbeatPresenceInFirestore,
+  loadUserSecurityFromFirestore,
+  saveUserSecurityToFirestore,
+  type UserSecurity2FA,
+} from "../lib/firestoreStore";
+import { verifyTotpCode, sha256Hex } from "../lib/totp";
 
 const BRAND_FONTS: Array<{ family: string; tracking: string; italic?: boolean }> = [
   { family: '"Outfit", sans-serif', tracking: "-0.02em" },
@@ -173,6 +183,12 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [fontIdx, setFontIdx] = useState(0);
+  const [pending2FaUser, setPending2FaUser] = useState<{
+    user: FirebaseUser;
+    security: UserSecurity2FA;
+  } | null>(null);
+  const [twoFaInput, setTwoFaInput] = useState("");
+  const [verifying2Fa, setVerifying2Fa] = useState(false);
 
   // Cycle font-family sequentially for the AllvaTronics login heading
   useEffect(() => {
@@ -234,6 +250,94 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
     }
   };
 
+  const syncProfileAndCheck2Fa = async (user: FirebaseUser, preferredName?: string) => {
+    const cleanName =
+      preferredName ||
+      user.displayName ||
+      (user.email ? user.email.split("@")[0] : "") ||
+      t.defaultUser;
+    await Promise.allSettled([
+      ensureUserProfile(user, cleanName),
+      saveStoreProfileToFirestore(user.uid, {
+        displayName: cleanName,
+        bio: "",
+        email: user.email || "",
+        photoDataUrl: user.photoURL || "",
+      }),
+      heartbeatPresenceInFirestore(user.uid, {
+        email: user.email || "",
+        displayName: cleanName,
+        photoDataUrl: user.photoURL || "",
+        isLogin: true,
+      }),
+    ]);
+
+    const security = await loadUserSecurityFromFirestore(user.uid);
+    if (security?.twoFactorEnabled && security.totpSecret) {
+      setPending2FaUser({ user, security });
+      setTwoFaInput("");
+      setError(null);
+      return;
+    }
+    onComplete();
+  };
+
+  const handleVerify2FaLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pending2FaUser || verifying2Fa) return;
+    const raw = twoFaInput.trim();
+    if (!raw) return;
+    setVerifying2Fa(true);
+    setError(null);
+    try {
+      const digitsOnly = raw.replace(/\s+/g, "");
+      let ok = false;
+      if (/^\d{6}$/.test(digitsOnly)) {
+        ok = await verifyTotpCode(pending2FaUser.security.totpSecret, digitsOnly);
+      }
+      if (!ok && pending2FaUser.security.recoveryHashes.length > 0) {
+        const hash = await sha256Hex(raw);
+        const idx = pending2FaUser.security.recoveryHashes.indexOf(hash);
+        if (idx !== -1) {
+          ok = true;
+          const remaining = pending2FaUser.security.recoveryHashes.filter((_, i) => i !== idx);
+          await saveUserSecurityToFirestore({
+            ...pending2FaUser.security,
+            recoveryHashes: remaining,
+          });
+        }
+      }
+      if (!ok) {
+        setError(
+          language === "en"
+            ? "Invalid 2FA or recovery code. Please try again."
+            : "Código 2FA ou de recuperação inválido. Tente novamente."
+        );
+        return;
+      }
+      setPending2FaUser(null);
+      setTwoFaInput("");
+      onComplete();
+    } catch {
+      setError(
+        language === "en"
+          ? "Could not verify the 2FA code."
+          : "Não foi possível validar o código 2FA."
+      );
+    } finally {
+      setVerifying2Fa(false);
+    }
+  };
+
+  const handleCancel2FaLogin = async () => {
+    setPending2FaUser(null);
+    setTwoFaInput("");
+    setError(null);
+    try {
+      await signOut(auth);
+    } catch {}
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isRemixed || auth.isDummy) {
@@ -248,8 +352,7 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
       const trimmedEmail = email.trim();
       if (isLogin) {
         const userCred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
-        await ensureUserProfile(userCred.user, userCred.user.displayName || t.defaultUser);
-        onComplete();
+        await syncProfileAndCheck2Fa(userCred.user, userCred.user.displayName || undefined);
       } else {
         const userCred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
         const trimmedName = name.trim();
@@ -258,8 +361,7 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
             await updateProfile(userCred.user, { displayName: trimmedName });
           } catch {}
         }
-        await ensureUserProfile(userCred.user, trimmedName || t.defaultUser);
-        onComplete();
+        await syncProfileAndCheck2Fa(userCred.user, trimmedName || undefined);
       }
     } catch (err: any) {
       console.warn("Login failed", err);
@@ -277,8 +379,13 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
     setError(null);
     setLoading(true);
     try {
-      await signInWithGoogle();
-      onComplete();
+      const user = await signInWithGoogle();
+      const targetUser = (user as any)?.user || user || auth.currentUser;
+      if (targetUser && targetUser.uid) {
+        await syncProfileAndCheck2Fa(targetUser, targetUser.displayName || undefined);
+      } else {
+        onComplete();
+      }
     } catch (err: any) {
       console.warn("Google login failed", err);
       if (err.code === "auth/popup-closed-by-user") {
@@ -421,6 +528,62 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
           </div>
         )}
 
+        {pending2FaUser ? (
+          <form onSubmit={handleVerify2FaLogin} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35 flex items-start gap-2.5">
+              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-white">
+                  {language === "en"
+                    ? "Two-Factor Verification"
+                    : "Verificação de Dois Fatores (2FA)"}
+                </p>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  {language === "en"
+                    ? "Enter the 6-digit code from your Authenticator app or one recovery code."
+                    : "Introduza o código de 6 dígitos da sua app autenticadora ou um código de recuperação."}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-gray-300 mb-1">
+                {language === "en" ? "Verification Code" : "Código de Verificação"}
+              </label>
+              <input
+                type="text"
+                value={twoFaInput}
+                onChange={(e) => setTwoFaInput(e.target.value)}
+                placeholder="123456 / XXXX-XXXX"
+                autoFocus
+                required
+                className="w-full bg-[#0b0c12]/85 border border-[#2d2d36] rounded-lg px-3 py-2.5 text-sm font-mono tracking-widest text-center text-white placeholder:text-gray-600 focus:border-teal-500 outline-none transition"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifying2Fa || !twoFaInput.trim()}
+              className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold py-2.5 rounded-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 text-sm cursor-pointer"
+            >
+              {verifying2Fa
+                ? t.loading
+                : language === "en"
+                  ? "Verify & Continue"
+                  : "Confirmar e Entrar"}
+              {!verifying2Fa && <ArrowRight className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCancel2FaLogin}
+              className="w-full py-2 text-xs font-medium text-slate-400 hover:text-white transition cursor-pointer"
+            >
+              {language === "en" ? "Cancel and sign out" : "Cancelar e terminar sessão"}
+            </button>
+          </form>
+        ) : (
+        <>
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -581,6 +744,8 @@ export function WelcomeScreen({ onComplete }: { onComplete: () => void }) {
             </button>
           </p>
         </div>
+        </>
+        )}
       </motion.div>
     </div>
   );

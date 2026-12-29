@@ -517,8 +517,8 @@ export function simulateDC(
       } else if (comp.componentType === "digital_multimeter") {
         const mode = comp.customProps?.dmmMode || "DCV";
         if (mode === "DCA" || mode === "ACA") {
-           vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // ideal ammeter shunt
-        } else if (mode === "RES") {
+           vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // ideal low-burden ammeter shunt
+        } else if (mode === "RES" || mode === "CONT") {
            iSources.push({ compId: comp.id, node1: n1, node2: n2, i: 1e-3 });
            resistors.push({ node1: n1, node2: n2, g: 1e-7 }); // 10 MΩ internal shunt (compensated in readout)
         } else {
@@ -527,7 +527,7 @@ export function simulateDC(
       } else if (comp.componentType === "voltmeter" || comp.componentType === "oscilloscope") {
         resistors.push({ node1: n1, node2: n2, g: 1e-9 }); // 1 GΩ high-Z so voltage dividers stay accurate
       } else if (comp.componentType === "ammeter") {
-        vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // fonte 0V para medir corrente
+        vSources.push({ compId: comp.id, node1: n1, node2: n2, v: 0 }); // ideal 0V series shunt to measure current
       } else if (comp.componentType === "switch" || (comp.componentType as string) === "pushbutton") {
         const isClosed = comp.customProps?.closed;
         resistors.push({ node1: n1, node2: n2, g: isClosed ? 1 : 1e-9 }); // 1 ohm or 1000 Mohm
@@ -922,8 +922,16 @@ export function simulateDC(
           const hasAnyACSource = elements.some(
             (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
           );
-          const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
-          const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
+          const rmsBuf: Record<string, number[]> = ((window as any)._instrumentRmsBuf = (window as any)._instrumentRmsBuf || {});
+          const pushTrueRms = (key: string, sample: number): number => {
+            const arr = rmsBuf[key] || [];
+            arr.push(sample);
+            if (arr.length > 48) arr.shift();
+            rmsBuf[key] = arr;
+            const meanSq = arr.reduce((acc, v) => acc + v * v, 0) / Math.max(1, arr.length);
+            return Math.sqrt(meanSq);
+          };
+
           let val = 0;
           if (mode === "DCA") {
             const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
@@ -932,18 +940,11 @@ export function simulateDC(
           } else if (mode === "ACA") {
             const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
             if (vsIdx >= 0) {
-              const rawI = Math.abs(x[numNodes + vsIdx]);
-              if (hasAnyACSource) {
-                if (acSinMag >= 0.25) {
-                  rmsCache[comp.id + "_aca"] = (rawI / acSinMag) / Math.SQRT2;
-                }
-                val = rmsCache[comp.id + "_aca"] ?? rawI / Math.SQRT2;
-              } else {
-                val = rawI;
-              }
+              const rawI = x[numNodes + vsIdx];
+              val = hasAnyACSource ? pushTrueRms(`${comp.id}_aca`, rawI) : Math.abs(rawI);
             }
             readings[comp.id] = val.toString();
-          } else if (mode === "RES") {
+          } else if (mode === "RES" || mode === "CONT") {
             const rEff = Math.abs(vDiff) / 1e-3;
             const rShunt = 1e7; // 10 MΩ parallel shunt compensation
             if (rEff >= rShunt * 0.96 || !isFinite(rEff)) {
@@ -951,17 +952,14 @@ export function simulateDC(
             } else {
               const rTrue = (rEff * rShunt) / Math.max(1e-3, rShunt - rEff);
               val = rTrue < 0.05 ? 0 : rTrue;
-              readings[comp.id] = val.toString();
+              if (mode === "CONT") {
+                readings[comp.id] = val <= 50 ? `BEEP ${val.toFixed(1)}` : "OL";
+              } else {
+                readings[comp.id] = val.toString();
+              }
             }
           } else if (mode === "ACV") {
-            if (hasAnyACSource) {
-              if (acSinMag >= 0.25) {
-                rmsCache[comp.id + "_acv"] = (Math.abs(vDiff) / acSinMag) / Math.SQRT2;
-              }
-              val = rmsCache[comp.id + "_acv"] ?? Math.abs(vDiff) / Math.SQRT2;
-            } else {
-              val = Math.abs(vDiff);
-            }
+            val = hasAnyACSource ? pushTrueRms(`${comp.id}_acv`, vDiff) : Math.abs(vDiff);
             readings[comp.id] = val.toString();
           } else {
             val = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
@@ -972,20 +970,27 @@ export function simulateDC(
           comp.componentType === "voltmeter" ||
           comp.componentType === "oscilloscope"
         ) {
-          const hasAnyACSource = elements.some(
-            (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
-          );
-          if (comp.componentType === "voltmeter" && hasAnyACSource) {
-            const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
-            const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
-            if (acSinMag >= 0.25) {
-              rmsCache[comp.id + "_v"] = (Math.abs(vDiff) / acSinMag) / Math.SQRT2;
-            }
-            const vRms = rmsCache[comp.id + "_v"] ?? Math.abs(vDiff) / Math.SQRT2;
-            readings[comp.id] = `${formatSimValue(vRms, "V")}~`;
-          } else {
-            const cleanV = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
+          const cleanV = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
+          if (comp.componentType === "oscilloscope") {
+            const rawMap: Record<string, number> = ((window as any)._circuitVoltagesRaw = (window as any)._circuitVoltagesRaw || {});
+            rawMap[comp.id] = cleanV;
             readings[comp.id] = formatSimValue(cleanV, "V");
+          } else {
+            const hasAnyACSource = elements.some(
+              (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
+            );
+            if (hasAnyACSource) {
+              const rmsBuf: Record<string, number[]> = ((window as any)._instrumentRmsBuf = (window as any)._instrumentRmsBuf || {});
+              const key = `${comp.id}_vrms`;
+              const arr = rmsBuf[key] || [];
+              arr.push(vDiff);
+              if (arr.length > 48) arr.shift();
+              rmsBuf[key] = arr;
+              const vRms = Math.sqrt(arr.reduce((s, v) => s + v * v, 0) / Math.max(1, arr.length));
+              readings[comp.id] = `${formatSimValue(vRms, "V")}~`;
+            } else {
+              readings[comp.id] = formatSimValue(cleanV, "V");
+            }
           }
           active.add(comp.id);
         } else if (comp.componentType.startsWith("logic_")) {
@@ -998,12 +1003,13 @@ export function simulateDC(
               (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
             );
             if (hasAnyACSource) {
-              const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
-              const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
-              if (acSinMag >= 0.25) {
-                rmsCache[comp.id + "_i"] = (Math.abs(rawCurrent) / acSinMag) / Math.SQRT2;
-              }
-              const iRms = rmsCache[comp.id + "_i"] ?? Math.abs(rawCurrent) / Math.SQRT2;
+              const rmsBuf: Record<string, number[]> = ((window as any)._instrumentRmsBuf = (window as any)._instrumentRmsBuf || {});
+              const key = `${comp.id}_irms`;
+              const arr = rmsBuf[key] || [];
+              arr.push(rawCurrent);
+              if (arr.length > 48) arr.shift();
+              rmsBuf[key] = arr;
+              const iRms = Math.sqrt(arr.reduce((s, v) => s + v * v, 0) / Math.max(1, arr.length));
               readings[comp.id] = `${formatSimValue(iRms, "A")}~`;
             } else {
               const cleanI = Math.abs(rawCurrent) < 1e-9 ? 0 : rawCurrent;

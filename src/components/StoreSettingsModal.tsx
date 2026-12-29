@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { updatePassword } from 'firebase/auth';
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { auth } from '../firebase';
 import { getAuthHeaders } from '../lib/authClient';
 import {
@@ -31,7 +31,17 @@ import {
   isApiUnavailableResponse,
   loadMySupportThreadFromFirestore,
   sendSupportMessageToFirestore,
+  loadUserSecurityFromFirestore,
+  saveUserSecurityToFirestore,
 } from '../lib/firestoreStore';
+import {
+  generateTotpSecret,
+  buildOtpAuthUri,
+  verifyTotpCode,
+  generateRecoveryCodes,
+  hashRecoveryCodes,
+  sha256Hex,
+} from '../lib/totp';
 import { SupportThread } from '../lib/communityTypes';
 import { STORE_PRODUCTS, StoreProduct, formatKZ } from '../data/storeCatalog';
 import { AppLanguage } from '../store';
@@ -99,6 +109,8 @@ export function StoreSettingsModal({
   const [twoFaRecoveryRemaining, setTwoFaRecoveryRemaining] = useState(0);
   const [twoFaLoading, setTwoFaLoading] = useState(false);
   const [twoFaSecret, setTwoFaSecret] = useState('');
+  const [twoFaStoredSecret, setTwoFaStoredSecret] = useState('');
+  const [twoFaRecoveryHashes, setTwoFaRecoveryHashes] = useState<string[]>([]);
   const [twoFaQrDataUrl, setTwoFaQrDataUrl] = useState('');
   const [twoFaCode, setTwoFaCode] = useState('');
   const [twoFaRecoveryCodes, setTwoFaRecoveryCodes] = useState<string[]>([]);
@@ -191,7 +203,7 @@ export function StoreSettingsModal({
         body: JSON.stringify({ text }),
       });
       if (isApiUnavailableResponse(res)) {
-        const fb = await sendSupportMessageToFirestore(text);
+        const fb = await sendSupportMessageToFirestore(text, language);
         if (!fb) {
           throw new Error(isEn ? 'Failed to send message.' : 'Falha ao enviar mensagem.');
         }
@@ -210,9 +222,9 @@ export function StoreSettingsModal({
       }
       setSupportInput('');
       // Keep Firestore mirrored so Vercel stays in sync
-      sendSupportMessageToFirestore(text).catch(() => {});
+      sendSupportMessageToFirestore(text, language).catch(() => {});
     } catch (err: any) {
-      const fb = await sendSupportMessageToFirestore(text);
+      const fb = await sendSupportMessageToFirestore(text, language);
       if (fb) {
         setSupportThread(fb.thread);
         setSupportAiEnabled(fb.aiAutoReplyEnabled);
@@ -228,6 +240,7 @@ export function StoreSettingsModal({
     }
   };
 
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [updatingPass, setUpdatingPass] = useState(false);
@@ -245,6 +258,14 @@ export function StoreSettingsModal({
     if (!isOpen || activeSection !== 'security') return;
     let cancelled = false;
     (async () => {
+      const fbSec = await loadUserSecurityFromFirestore();
+      if (fbSec && !cancelled) {
+        setTwoFaEnabled(Boolean(fbSec.twoFactorEnabled));
+        setTwoFaStoredSecret(fbSec.totpSecret || '');
+        setTwoFaRecoveryHashes(fbSec.recoveryHashes || []);
+        setTwoFaRecoveryRemaining((fbSec.recoveryHashes || []).length);
+        return;
+      }
       try {
         const headers = await getAuthHeaders();
         if (!headers.Authorization) return;
@@ -320,25 +341,30 @@ export function StoreSettingsModal({
   const handleStart2FaSetup = async () => {
     setTwoFaMsg(null);
     setTwoFaRecoveryCodes([]);
+    const user = auth?.currentUser;
+    if (!user || auth?.isDummy) {
+      setTwoFaMsg({
+        type: 'err',
+        text: isEn
+          ? 'Sign in with a valid account to enable 2FA.'
+          : 'Inicie sessão com uma conta válida para activar 2FA.',
+      });
+      return;
+    }
     setTwoFaLoading(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/security/2fa/setup', { method: 'POST', headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.otpauthUri || !data.secret) {
-        throw new Error(
-          data.error ||
-            (isEn
-              ? 'Sign in with a verified account to enable 2FA.'
-              : 'Inicie sessão com uma conta verificada para activar 2FA.')
-        );
-      }
-      const qrDataUrl = await QRCode.toDataURL(data.otpauthUri, {
+      const secret = generateTotpSecret(20);
+      const otpauthUri = buildOtpAuthUri({
+        secret,
+        accountEmail: user.email || user.displayName || user.uid,
+        issuer: 'AllvaTronics',
+      });
+      const qrDataUrl = await QRCode.toDataURL(otpauthUri, {
         width: 192,
         margin: 1,
         color: { dark: '#0f172a', light: '#ffffff' },
       });
-      setTwoFaSecret(data.secret);
+      setTwoFaSecret(secret);
       setTwoFaQrDataUrl(qrDataUrl);
       setTwoFaCode('');
     } catch (err: any) {
@@ -356,22 +382,32 @@ export function StoreSettingsModal({
     setTwoFaMsg(null);
     setTwoFaLoading(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/security/2fa/verify', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ code: twoFaCode.trim() }),
+      const ok = await verifyTotpCode(twoFaSecret, twoFaCode.trim());
+      if (!ok) {
+        throw new Error(isEn ? 'Invalid 6-digit verification code.' : 'Código de 6 dígitos inválido.');
+      }
+      const recoveryCodes = generateRecoveryCodes(8);
+      const recoveryHashes = await hashRecoveryCodes(recoveryCodes);
+      const saved = await saveUserSecurityToFirestore({
+        twoFactorEnabled: true,
+        totpSecret: twoFaSecret,
+        recoveryHashes,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.enabled) {
-        throw new Error(data.error || (isEn ? 'Invalid verification code.' : 'Código inválido.'));
+      if (!saved) {
+        throw new Error(
+          isEn
+            ? 'Could not save 2FA settings to database. Please try again.'
+            : 'Não foi possível guardar o 2FA na base de dados. Tente novamente.'
+        );
       }
       setTwoFaEnabled(true);
+      setTwoFaStoredSecret(twoFaSecret);
+      setTwoFaRecoveryHashes(recoveryHashes);
       setTwoFaSecret('');
       setTwoFaQrDataUrl('');
       setTwoFaCode('');
-      setTwoFaRecoveryCodes(Array.isArray(data.recoveryCodes) ? data.recoveryCodes : []);
-      setTwoFaRecoveryRemaining(Array.isArray(data.recoveryCodes) ? data.recoveryCodes.length : 8);
+      setTwoFaRecoveryCodes(recoveryCodes);
+      setTwoFaRecoveryRemaining(recoveryCodes.length);
       setTwoFaMsg({
         type: 'ok',
         text: isEn
@@ -394,17 +430,31 @@ export function StoreSettingsModal({
     setTwoFaMsg(null);
     setTwoFaLoading(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/security/2fa/disable', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ code: twoFaDisableCode.trim() }),
+      const raw = twoFaDisableCode.trim();
+      let valid = false;
+      if (twoFaStoredSecret && /^\d{6}$/.test(raw.replace(/\s+/g, ''))) {
+        valid = await verifyTotpCode(twoFaStoredSecret, raw);
+      }
+      if (!valid && twoFaRecoveryHashes.length > 0) {
+        const h = await sha256Hex(raw);
+        valid = twoFaRecoveryHashes.includes(h);
+      }
+      if (!valid) {
+        throw new Error(isEn ? 'Invalid code or recovery code.' : 'Código ou código de recuperação inválido.');
+      }
+      const saved = await saveUserSecurityToFirestore({
+        twoFactorEnabled: false,
+        totpSecret: '',
+        recoveryHashes: [],
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || (isEn ? 'Invalid code.' : 'Código inválido.'));
+      if (!saved) {
+        throw new Error(
+          isEn ? 'Could not update 2FA settings.' : 'Não foi possível actualizar o 2FA.'
+        );
       }
       setTwoFaEnabled(false);
+      setTwoFaStoredSecret('');
+      setTwoFaRecoveryHashes([]);
       setTwoFaDisableCode('');
       setTwoFaRecoveryCodes([]);
       setTwoFaRecoveryRemaining(0);
@@ -456,21 +506,32 @@ export function StoreSettingsModal({
 
     setUpdatingPass(true);
     try {
+      if (currentPassword && user.email) {
+        const cred = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, cred);
+      }
       await updatePassword(user, newPassword);
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setPassMsg({
         type: 'ok',
         text: isEn ? 'Password updated successfully!' : 'Palavra-passe alterada com sucesso!',
       });
+      onNotify(isEn ? 'Password updated!' : 'Palavra-passe actualizada!', 'success');
     } catch (err: any) {
       const code = err?.code || '';
-      if (code === 'auth/requires-recent-login') {
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        setPassMsg({
+          type: 'err',
+          text: isEn ? 'Current password is incorrect.' : 'A palavra-passe actual está incorrecta.',
+        });
+      } else if (code === 'auth/requires-recent-login') {
         setPassMsg({
           type: 'err',
           text: isEn
-            ? 'For security, sign out and sign back in before changing your password.'
-            : 'Por segurança, termine a sessão e volte a entrar antes de alterar a palavra-passe.',
+            ? 'Enter your current password above (or sign out and sign back in) to update your password.'
+            : 'Introduza a sua palavra-passe actual acima (ou termine e reabra sessão) para actualizar a senha.',
         });
       } else {
         setPassMsg({
@@ -973,6 +1034,19 @@ export function StoreSettingsModal({
                   <span>{passMsg.text}</span>
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  {isEn ? 'Current Password (recommended)' : 'Palavra-passe Actual (recomendado)'}
+                </label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-[#0f0f13] border border-[#2d2d33] focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">

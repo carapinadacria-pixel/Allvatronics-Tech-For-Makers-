@@ -2071,7 +2071,11 @@ Please directly output the C++ logic code (setup, loop functions) that should ru
   app.post("/api/ai-chat", async (req, res) => {
     try {
       const ai = getGeminiClient();
-      const { messages = [], circuit, mode = "schematic", allvaCreatorMode, creatorParts, stream: wantStreamBody } = req.body;
+      const { messages = [], circuit, mode = "schematic", allvaCreatorMode, creatorParts, language = "pt", stream: wantStreamBody } = req.body;
+      const isEn = language === "en";
+      const langRule = isEn
+        ? "\n\nCRITICAL LANGUAGE RULE: The user's app language is ENGLISH. You MUST respond, explain, name parts, name wires, name the project, and write every single visible word STRICTLY in English (never Portuguese).\n"
+        : "\n\nREGRA DE IDIOMA: O idioma do utilizador é PORTUGUÊS. Responda, explique e nomeie todas as peças, fios e projeto em Português.\n";
       const wantsStream = Boolean(wantStreamBody) || String(req.headers.accept || "").includes("text/event-stream");
 
       const simplifiedCircuit = Array.isArray(circuit)
@@ -2219,6 +2223,7 @@ Escreva apenas 1 frase curta em Português apresentando o modelo/ajuste criado, 
 }
 \`\`\`
 
+${langRule}
 ${pcbEnvelope ? `Envelope da Placa PCB Importada (USE ESTAS MEDIDAS EXACTAS):\n${JSON.stringify(pcbEnvelope)}\n` : ""}
 Peças Atuais na Área 3D (JSON):
 ${simplifiedCreatorParts.length > 0 ? JSON.stringify(simplifiedCreatorParts) : "Área vazia"}
@@ -2226,11 +2231,12 @@ ${simplifiedCreatorParts.length > 0 ? JSON.stringify(simplifiedCreatorParts) : "
 Histórico do Chat:
 ${historyStr}
 
-Assistente:`
+Assistant:`
           : `Você é o Assistente IA da AllvaTronics, especialista em engenharia eletrônica, circuitos esquemáticos, design de PCB e programação embarcada.
 Sua missão é guiar o usuário na criação, análise e correção de circuitos, escolha de componentes, cálculos de resistores/capacitores e boas práticas de layout PCB.
+${langRule}
 REGRAS:
-1. Responda em Português claro, amigável e técnico.
+1. ${isEn ? "Respond in clear, friendly, technical English." : "Responda em Português claro, amigável e técnico."}
 2. Destaque componentes, pinos e conceitos chave em **negrito**.
 3. Se o usuário pedir para criar ou modelar um produto 3D mecânico/industrial, oriente-o a usar o **AllvaCreator** (Allva AI), ou se desejar desenhar um circuito esquemático/PCB aqui, sugira o formato JSON de autocomplete.
 4. Se o usuário pedir para adicionar componentes ou autocompletar o circuito, responda no formato:
@@ -2239,7 +2245,7 @@ REGRAS:
   "action": "autocomplete",
   "components": [
     { "type": "resistor", "x": 300, "y": 200, "value": "220" },
-    { "type": "led", "x": 400, "y": 200, "value": "Vermelho" }
+    { "type": "led", "x": 400, "y": 200, "value": "${isEn ? "Red" : "Vermelho"}" }
   ]
 }
 \`\`\`
@@ -2254,7 +2260,11 @@ ${historyStr}
 Assistant:`;
 
       const postProcessCreatorText = (rawText: string) => {
-        let replyText = rawText || "Desculpe, não consegui formular uma resposta neste momento.";
+        let replyText =
+          rawText ||
+          (isEn
+            ? "Sorry, I could not generate a response right now."
+            : "Desculpe, não consegui formular uma resposta neste momento.");
         let parsedAction: any = null;
         if (allvaCreatorMode) {
           try {

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   FileDown,
   GraduationCap,
   ImagePlus,
@@ -25,6 +26,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { isPreviewIframeHost } from '../lib/videoEmbed';
 import { AnimatePresence, motion } from 'motion/react';
 import { AppLanguage } from '../store';
 import {
@@ -104,24 +106,34 @@ function readCompressedCourseImage(file: File, maxDim: number, squareCrop = fals
   });
 }
 
-function toYoutubeEmbedUrl(rawUrl: string): string | null {
+function extractYoutubeId(rawUrl: string): string | null {
   try {
     const u = new URL(rawUrl);
     if (u.hostname.includes('youtu.be')) {
       const id = u.pathname.replace(/^\//, '').split('/')[0];
-      return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}` : null;
+      return id || null;
     }
-    if (u.hostname.includes('youtube.com')) {
+    if (u.hostname.includes('youtube.com') || u.hostname.includes('youtube-nocookie.com')) {
       const v = u.searchParams.get('v');
-      if (v) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}`;
+      if (v) return v;
       if (u.pathname.startsWith('/embed/')) {
-        return `https://www.youtube-nocookie.com${u.pathname}`;
+        return u.pathname.replace('/embed/', '').split('/')[0] || null;
+      }
+      if (u.pathname.startsWith('/shorts/')) {
+        return u.pathname.replace('/shorts/', '').split('/')[0] || null;
       }
     }
     return null;
   } catch {
     return null;
   }
+}
+
+function toYoutubeEmbedUrl(rawUrl: string): string | null {
+  const id = extractYoutubeId(rawUrl);
+  return id
+    ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0&modestbranding=1&playsinline=1&autoplay=1`
+    : null;
 }
 
 export function CoursesTab({
@@ -160,14 +172,22 @@ export function CoursesTab({
   const [activeFreeCourse, setActiveFreeCourse] = useState<FreeCourseDef | null>(null);
   const [activeFreeLevel, setActiveFreeLevel] = useState<FreeCourseLevel | null>(null);
 
-  // Free stage navigation (Videos vs Exercises + Outras sugestões always visible)
+  // Free stage navigation (Videos vs Exercises + Outras sugestões always synced to app language)
   const [freeStageTab, setFreeStageTab] = useState<'videos' | 'exercises'>('videos');
-  const [suggestedLangFilter, setSuggestedLangFilter] = useState<'pt' | 'en'>(
-    language === 'en' ? 'en' : 'pt'
-  );
   const [selectedFreeVideo, setSelectedFreeVideo] = useState<{ id: string; title: string } | null>(
     null
   );
+  const [isPlayingFreeVideo, setIsPlayingFreeVideo] = useState(false);
+  const [playingPaidVideoId, setPlayingPaidVideoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedFreeVideo(null);
+    setIsPlayingFreeVideo(false);
+  }, [language, activeFreeLevel?.id]);
+
+  useEffect(() => {
+    setIsPlayingFreeVideo(false);
+  }, [selectedFreeVideo?.id]);
 
   // Quiz state for free courses (organized in expandable grouped blocks)
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
@@ -281,7 +301,7 @@ export function CoursesTab({
   }, [me.userId]);
 
   useEffect(() => {
-    loadCoursesState();
+    void loadCoursesState().catch(() => {});
   }, [loadCoursesState, coursesTick]);
 
   const areaOptions = useMemo(() => {
@@ -310,7 +330,6 @@ export function CoursesTab({
 
   useEffect(() => {
     setSelectedFreeVideo(null);
-    setSuggestedLangFilter(language === 'en' ? 'en' : 'pt');
     setOpenBlocks({ 'block-0': true });
   }, [activeFreeLevel?.id, language]);
 
@@ -1024,7 +1043,7 @@ export function CoursesTab({
                 </div>
               </div>
 
-              {/* TAB 1: VIDEOS + SUGGESTIONS (ALWAYS VISIBLE FOR EVERYONE IN PT & EN) */}
+              {/* TAB 1: VIDEOS + SUGGESTIONS (AUTOMATICALLY MATCHING APP LANGUAGE) */}
               {(freeStageTab === 'videos' || isGuest) && (() => {
                 const defaultId = isEn
                   ? activeFreeLevel.youtubeIdEn || activeFreeLevel.youtubeId
@@ -1033,24 +1052,106 @@ export function CoursesTab({
                   ? activeFreeLevel.youtubeTitleEn || activeFreeLevel.youtubeTitle
                   : activeFreeLevel.youtubeTitlePt || activeFreeLevel.youtubeTitle;
                 const activeVideo = selectedFreeVideo || { id: defaultId, title: defaultTitle };
-                const activeSuggestions =
-                  suggestedLangFilter === 'en'
-                    ? activeFreeLevel.suggestedVideosEn || []
-                    : activeFreeLevel.suggestedVideosPt || [];
+                const activeSuggestions = isEn
+                  ? activeFreeLevel.suggestedVideosEn || []
+                  : activeFreeLevel.suggestedVideosPt || [];
                 const activeWatchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(activeVideo.id)}`;
+                const embedSrc = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeVideo.id)}?rel=0&modestbranding=1&playsinline=1&autoplay=1`;
+                const thumbUrl = `https://img.youtube.com/vi/${encodeURIComponent(activeVideo.id)}/hqdefault.jpg`;
+                const useExternalInPreview = isPreviewIframeHost();
 
                 return (
                   <div className="space-y-4">
                     <div className="rounded-2xl bg-[#16161a] border border-[#2d2d33] overflow-hidden">
-                      <div className="aspect-video w-full bg-black">
-                        <iframe
-                          key={`${activeFreeLevel.id}-${activeVideo.id}-${language}`}
-                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeVideo.id)}?rel=0&modestbranding=1`}
-                          title={activeVideo.title}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                          className="w-full h-full border-0"
-                        />
+                      <div className="aspect-video w-full bg-black relative overflow-hidden">
+                        {!useExternalInPreview && isPlayingFreeVideo ? (
+                          <iframe
+                            key={`${activeFreeLevel.id}-${activeVideo.id}-${language}-play`}
+                            src={embedSrc}
+                            title={activeVideo.title}
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                            className="w-full h-full border-0"
+                          />
+                        ) : useExternalInPreview ? (
+                          <a
+                            href={activeWatchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={isEn ? `Watch on YouTube: ${activeVideo.title}` : `Assistir no YouTube: ${activeVideo.title}`}
+                            className="group relative w-full h-full block cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                          >
+                            <img
+                              src={thumbUrl}
+                              alt={activeVideo.title}
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (!img.dataset.fallback) {
+                                  img.dataset.fallback = '1';
+                                  img.src = `https://img.youtube.com/vi/${encodeURIComponent(activeVideo.id)}/mqdefault.jpg`;
+                                } else {
+                                  img.style.display = 'none';
+                                }
+                              }}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/25 flex flex-col items-center justify-center p-4 gap-3">
+                              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-emerald-500/95 group-hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-2xl shadow-emerald-950/60 transition-transform duration-200 group-hover:scale-110">
+                                <PlayCircle className="w-9 h-9 sm:w-11 sm:h-11 fill-slate-950/15" />
+                              </div>
+                              <div className="text-center max-w-md space-y-1.5">
+                                <div className="text-xs sm:text-sm font-bold text-white drop-shadow line-clamp-2">
+                                  {activeVideo.title}
+                                </div>
+                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/65 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300">
+                                  <span>{isEn ? 'Watch on YouTube' : 'Assistir no YouTube'}</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </div>
+                                <div className="text-[10px] text-slate-300/85">
+                                  {isEn
+                                    ? 'Preview opens YouTube directly; published site plays inline.'
+                                    : 'No preview abre direto no YouTube; no site real reproduz aqui.'}
+                                </div>
+                              </div>
+                            </div>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setIsPlayingFreeVideo(true)}
+                            aria-label={isEn ? `Play video: ${activeVideo.title}` : `Reproduzir vídeo: ${activeVideo.title}`}
+                            className="group relative w-full h-full block cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                          >
+                            <img
+                              src={thumbUrl}
+                              alt={activeVideo.title}
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (!img.dataset.fallback) {
+                                  img.dataset.fallback = '1';
+                                  img.src = `https://img.youtube.com/vi/${encodeURIComponent(activeVideo.id)}/mqdefault.jpg`;
+                                } else {
+                                  img.style.display = 'none';
+                                }
+                              }}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/25 flex flex-col items-center justify-center p-4 gap-3">
+                              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-emerald-500/95 group-hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-2xl shadow-emerald-950/60 transition-transform duration-200 group-hover:scale-110">
+                                <PlayCircle className="w-9 h-9 sm:w-11 sm:h-11 fill-slate-950/15" />
+                              </div>
+                              <div className="text-center max-w-md">
+                                <div className="text-xs sm:text-sm font-bold text-white drop-shadow line-clamp-2">
+                                  {activeVideo.title}
+                                </div>
+                                <div className="text-[11px] font-medium text-emerald-300 mt-1">
+                                  {isEn ? 'Tap to play lesson here' : 'Toque para reproduzir a aula aqui'}
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+                        )}
                       </div>
                       <div className="p-5 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1058,10 +1159,22 @@ export function CoursesTab({
                             {activeVideo.title}
                           </span>
                           <div className="flex items-center gap-3">
+                            {!useExternalInPreview && isPlayingFreeVideo && (
+                              <button
+                                type="button"
+                                onClick={() => setIsPlayingFreeVideo(false)}
+                                className="text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                              >
+                                {isEn ? 'Show cover' : 'Mostrar capa'}
+                              </button>
+                            )}
                             {selectedFreeVideo && (
                               <button
                                 type="button"
-                                onClick={() => setSelectedFreeVideo(null)}
+                                onClick={() => {
+                                  setSelectedFreeVideo(null);
+                                  setIsPlayingFreeVideo(false);
+                                }}
                                 className="text-xs font-semibold text-indigo-300 hover:text-indigo-200 cursor-pointer"
                               >
                                 {isEn ? 'Back to main lesson' : 'Voltar à aula principal'}
@@ -1071,7 +1184,7 @@ export function CoursesTab({
                               href={activeWatchUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-xs font-semibold text-rose-300 hover:text-rose-200 underline underline-offset-2"
+                              className="text-xs font-medium text-slate-400 hover:text-slate-200 underline underline-offset-2"
                             >
                               {isEn ? 'Open on YouTube' : 'Abrir no YouTube'}
                             </a>
@@ -1088,39 +1201,11 @@ export function CoursesTab({
                         <h3 className="text-sm font-bold text-white flex items-center gap-2">
                           <ListVideo className="w-4 h-4 text-indigo-400" />
                           <span>
-                            {suggestedLangFilter === 'en'
-                              ? isEn
-                                ? 'More video suggestions (English)'
-                                : 'Outras sugestões de vídeo (Inglês)'
-                              : isEn
-                                ? 'More video suggestions (Portuguese)'
-                                : 'Outras sugestões de vídeo (Português)'}
+                            {isEn
+                              ? 'More video suggestions'
+                              : 'Outras sugestões de vídeo'}
                           </span>
                         </h3>
-                        <div className="inline-flex items-center bg-[#0f1016] border border-[#2d2d33] rounded-lg p-0.5 gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setSuggestedLangFilter('pt')}
-                            className={`px-2.5 py-1 text-[11px] font-bold rounded cursor-pointer transition-colors ${
-                              suggestedLangFilter === 'pt'
-                                ? 'bg-indigo-600 text-white'
-                                : 'text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            PT ({(activeFreeLevel.suggestedVideosPt || []).length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSuggestedLangFilter('en')}
-                            className={`px-2.5 py-1 text-[11px] font-bold rounded cursor-pointer transition-colors ${
-                              suggestedLangFilter === 'en'
-                                ? 'bg-indigo-600 text-white'
-                                : 'text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            EN ({(activeFreeLevel.suggestedVideosEn || []).length})
-                          </button>
-                        </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <button
@@ -1139,7 +1224,7 @@ export function CoursesTab({
                           const isActiveVid = selectedFreeVideo?.id === sv.id;
                           return (
                             <button
-                              key={`${suggestedLangFilter}-${sv.id}`}
+                              key={`${language}-${sv.id}`}
                               type="button"
                               onClick={() =>
                                 setSelectedFreeVideo({ id: sv.id, title: sv.title })
@@ -1604,20 +1689,67 @@ export function CoursesTab({
                     ) : (
                       <div className="space-y-4">
                         {activePaidCourse.videos.map((v) => {
+                          const ytId = extractYoutubeId(v.videoUrl);
                           const ytEmbed = toYoutubeEmbedUrl(v.videoUrl);
+                          const ytWatchUrl = ytId ? `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}` : v.videoUrl;
+                          const isPaidPlaying = playingPaidVideoId === v.id;
+                          const useExternalInPreview = isPreviewIframeHost();
                           return (
                             <div
                               key={v.id}
                               className="rounded-xl bg-[#0f1016] border border-[#262630] overflow-hidden"
                             >
-                              {ytEmbed ? (
-                                <div className="aspect-video w-full bg-black">
-                                  <iframe
-                                    src={ytEmbed}
-                                    title={v.title}
-                                    allowFullScreen
-                                    className="w-full h-full border-0"
-                                  />
+                              {ytEmbed && ytId ? (
+                                <div className="aspect-video w-full bg-black relative overflow-hidden">
+                                  {!useExternalInPreview && isPaidPlaying ? (
+                                    <iframe
+                                      src={ytEmbed}
+                                      title={v.title}
+                                      referrerPolicy="strict-origin-when-cross-origin"
+                                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                      allowFullScreen
+                                      className="w-full h-full border-0"
+                                    />
+                                  ) : useExternalInPreview ? (
+                                    <a
+                                      href={ytWatchUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="group relative w-full h-full block cursor-pointer"
+                                    >
+                                      <img
+                                        src={`https://img.youtube.com/vi/${encodeURIComponent(ytId)}/hqdefault.jpg`}
+                                        alt={v.title}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                      />
+                                      <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center gap-2 p-3">
+                                        <div className="w-14 h-14 rounded-full bg-emerald-500/95 group-hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-xl">
+                                          <PlayCircle className="w-8 h-8" />
+                                        </div>
+                                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/65 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300">
+                                          <span>{isEn ? 'Watch on YouTube' : 'Assistir no YouTube'}</span>
+                                          <ExternalLink className="w-3 h-3" />
+                                        </div>
+                                      </div>
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPlayingPaidVideoId(v.id)}
+                                      className="group relative w-full h-full block cursor-pointer"
+                                    >
+                                      <img
+                                        src={`https://img.youtube.com/vi/${encodeURIComponent(ytId)}/hqdefault.jpg`}
+                                        alt={v.title}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                      />
+                                      <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                                        <div className="w-14 h-14 rounded-full bg-emerald-500/95 group-hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-xl">
+                                          <PlayCircle className="w-8 h-8" />
+                                        </div>
+                                      </div>
+                                    </button>
+                                  )}
                                 </div>
                               ) : v.videoUrl ? (
                                 <video

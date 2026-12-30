@@ -128,7 +128,26 @@ export const pinMap: Record<string, Point[]> = {
   esp32: [...Array.from({length: 15}).map((_, i) => ({x: -19.4, y: -28 + i * 4})), ...Array.from({length: 15}).map((_, i) => ({x: 19.4, y: -28 + i * 4}))],
   esp32_cam: [...Array.from({length: 8}).map((_, i) => ({x: -19.4, y: -14 + i * 4})), ...Array.from({length: 8}).map((_, i) => ({x: 19.4, y: -14 + i * 4}))],
   xiao_esp32_sense: [...Array.from({length: 7}).map((_, i) => ({x: -17.5, y: -15 + i * 5})), ...Array.from({length: 7}).map((_, i) => ({x: 17.5, y: -15 + i * 5}))],
-  raspberry_pi: [...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -40})), ...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -35}))]
+  raspberry_pi: [...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -40})), ...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -35}))],
+  audio_amp: [
+    {x: -25, y: -15}, {x: -25, y: -5}, {x: -25, y: 5}, {x: -25, y: 15},
+    {x: 25, y: 15}, {x: 25, y: 5}, {x: 25, y: -5}, {x: 25, y: -15}
+  ],
+  microphone: [{x: -10, y: 20}, {x: 10, y: 20}],
+  photodiode: [{x: -30, y: 0}, {x: 30, y: 0}],
+  phototransistor: [{x: 10, y: -20}, {x: 10, y: 20}],
+  audio_jack: [{x: -15, y: 20}, {x: 0, y: 20}, {x: 15, y: 20}],
+  dc_jack: [{x: -15, y: 20}, {x: 0, y: 20}, {x: 15, y: 20}],
+  terminal_block: [{x: -10, y: 20}, {x: 10, y: 20}],
+  transformer: [{x: -30, y: -15}, {x: -30, y: 15}, {x: 30, y: -15}, {x: 30, y: 0}, {x: 30, y: 15}],
+  fuse: [{x: -30, y: 0}, {x: 30, y: 0}],
+  led_rgb: [{x: -15, y: 25}, {x: -5, y: 25}, {x: 5, y: 25}, {x: 15, y: 25}],
+  capacitor_var: [{x: -30, y: 0}, {x: 30, y: 0}],
+  temp_sensor: [{x: -10, y: 20}, {x: 0, y: 20}, {x: 10, y: 20}],
+  current_sensor: [{x: -25, y: -10}, {x: -25, y: 10}, {x: 25, y: -10}, {x: 25, y: 0}, {x: 25, y: 10}],
+  voltage_reg: [{x: -15, y: 20}, {x: 0, y: 20}, {x: 15, y: 20}],
+  bridge_rectifier: [{x: -20, y: -15}, {x: -20, y: 15}, {x: 20, y: -15}, {x: 20, y: 15}],
+  optocoupler: [{x: -25, y: -10}, {x: -25, y: 10}, {x: 25, y: -10}, {x: 25, y: 10}]
 };
 
 export const pcbPinMap: Record<string, Point[]> = {
@@ -201,84 +220,109 @@ export const pcbPinMap: Record<string, Point[]> = {
     {x: -30, y: -15}, {x: -20, y: -15}, {x: -10, y: -15}, {x: 0, y: -15}, {x: 10, y: -15}, {x: 20, y: -15}, {x: 30, y: -15},
     {x: 30, y: 15}, {x: 20, y: 15}, {x: 10, y: 15}, {x: 0, y: 15}, {x: -10, y: 15}, {x: -20, y: 15}, {x: -30, y: 15}
   ],
-  relay: [{x: -6, y: -6}, {x: -6, y: 0}, {x: -6, y: 6}, {x: 6, y: -6}, {x: 6, y: 6}],
-  relay_module: [{x: -16, y: -7.5}, {x: -16, y: 0}, {x: -16, y: 7.5}, {x: 18, y: -3}, {x: 18, y: 0}, {x: 18, y: 3}],
-  usb_c: [{x: -11.5, y: 10}, {x: 11.5, y: 10}],
-  micro_usb: [{x: -4.5, y: 8}, {x: 4.5, y: 8}],
-  oled: [{x: -7.5, y: -12}, {x: -2.5, y: -12}, {x: 2.5, y: -12}, {x: 7.5, y: -12}],
+  relay: [{x: -10, y: -10}, {x: -10, y: 0}, {x: -10, y: 10}, {x: 10, y: -10}, {x: 10, y: 10}],
+  relay_module: [{x: -24, y: -10}, {x: -24, y: 0}, {x: -24, y: 10}, {x: 24, y: -10}, {x: 24, y: 0}, {x: 24, y: 10}],
+  usb_c: [{x: -12, y: 10}, {x: 12, y: 10}],
+  micro_usb: [{x: -6, y: 10}, {x: 6, y: 10}],
+  oled: [{x: -15, y: -22}, {x: -5, y: -22}, {x: 5, y: -22}, {x: 15, y: -22}],
   seven_segment: [
-    {x:-10,y:-15}, {x:-5,y:-15}, {x:0,y:-15}, {x:5,y:-15}, {x:10,y:-15},
-    {x:-10,y:15}, {x:-5,y:15}, {x:0,y:15}, {x:5,y:15}, {x:10,y:15}
+    {x:-20,y:-28}, {x:-10,y:-28}, {x:0,y:-28}, {x:10,y:-28}, {x:20,y:-28},
+    {x:-20,y:28}, {x:-10,y:28}, {x:0,y:28}, {x:10,y:28}, {x:20,y:28}
   ],
-  potentiometer: [{x: -10, y: 12}, {x: 0, y: 12}, {x: 10, y: 12}],
-  accelerometer_pcb: [{x: -21, y: 24}, {x: -15, y: 24}, {x: -9, y: 24}, {x: -3, y: 24}, {x: 3, y: 24}, {x: 9, y: 24}, {x: 15, y: 24}, {x: 21, y: 24}],
-  accelerometer: [{x: -21, y: 24}, {x: -15, y: 24}, {x: -9, y: 24}, {x: -3, y: 24}, {x: 3, y: 24}, {x: 9, y: 24}, {x: 15, y: 24}, {x: 21, y: 24}],
-  gas_sensor_pcb: [{x:-15,y:0}, {x:-5,y:0}, {x:5,y:0}, {x:15,y:0}],
-  gas_sensor: [{x:-15,y:0}, {x:-5,y:0}, {x:5,y:0}, {x:15,y:0}],
-  gps_pcb: [{x:-7.5,y:-16}, {x:-2.5,y:-16}, {x:2.5,y:-16}, {x:7.5,y:-16}],
-  gps: [{x:-7.5,y:-16}, {x:-2.5,y:-16}, {x:2.5,y:-16}, {x:7.5,y:-16}],
+  potentiometer: [{x: -12, y: 16}, {x: 0, y: 16}, {x: 12, y: 16}],
+  accelerometer_pcb: [{x: -28, y: 24}, {x: -20, y: 24}, {x: -12, y: 24}, {x: -4, y: 24}, {x: 4, y: 24}, {x: 12, y: 24}, {x: 20, y: 24}, {x: 28, y: 24}],
+  accelerometer: [{x: -28, y: 24}, {x: -20, y: 24}, {x: -12, y: 24}, {x: -4, y: 24}, {x: 4, y: 24}, {x: 12, y: 24}, {x: 20, y: 24}, {x: 28, y: 24}],
+  gas_sensor_pcb: [{x:-15,y:10}, {x:-5,y:10}, {x:5,y:10}, {x:15,y:10}],
+  gas_sensor: [{x:-15,y:10}, {x:-5,y:10}, {x:5,y:10}, {x:15,y:10}],
+  gps_pcb: [{x:-15,y:-22}, {x:-5,y:-22}, {x:5,y:-22}, {x:15,y:-22}],
+  gps: [{x:-15,y:-22}, {x:-5,y:-22}, {x:5,y:-22}, {x:15,y:-22}],
   sot23: [{x:-10, y:-10}, {x:-10, y:10}, {x:10, y:0}],
   to220: [{x:-10, y:0}, {x:0, y:0}, {x:10, y:0}],
   mosfet: [{x:-10, y:0}, {x:0, y:0}, {x:10, y:0}],
   mosfet_p: [{x:-10, y:0}, {x:0, y:0}, {x:10, y:0}],
   sop: [
-    {x:-15, y:-7.5}, {x:-15, y:-2.5}, {x:-15, y:2.5}, {x:-15, y:7.5},
-    {x:15, y:7.5}, {x:15, y:2.5}, {x:15, y:-2.5}, {x:15, y:-7.5}
+    {x:-15, y:-12}, {x:-15, y:-4}, {x:-15, y:4}, {x:-15, y:12},
+    {x:15, y:12}, {x:15, y:4}, {x:15, y:-4}, {x:15, y:-12}
   ],
   soic: [
-    {x:-15, y:-7.5}, {x:-15, y:-2.5}, {x:-15, y:2.5}, {x:-15, y:7.5},
-    {x:15, y:7.5}, {x:15, y:2.5}, {x:15, y:-2.5}, {x:15, y:-7.5}
+    {x:-15, y:-12}, {x:-15, y:-4}, {x:-15, y:4}, {x:-15, y:12},
+    {x:15, y:12}, {x:15, y:4}, {x:15, y:-4}, {x:15, y:-12}
   ],
   qfp: [
-    {x:-20, y:-15}, {x:-20, y:-5}, {x:-20, y:5}, {x:-20, y:15},
-    {x:-15, y:20}, {x:-5, y:20}, {x:5, y:20}, {x:15, y:20},
-    {x:20, y:15}, {x:20, y:5}, {x:20, y:-5}, {x:20, y:-15},
-    {x:15, y:-20}, {x:5, y:-20}, {x:-5, y:-20}, {x:-15, y:-20}
+    {x:-24, y:-15}, {x:-24, y:-5}, {x:-24, y:5}, {x:-24, y:15},
+    {x:-15, y:24}, {x:-5, y:24}, {x:5, y:24}, {x:15, y:24},
+    {x:24, y:15}, {x:24, y:5}, {x:24, y:-5}, {x:24, y:-15},
+    {x:15, y:-24}, {x:5, y:-24}, {x:-5, y:-24}, {x:-15, y:-24}
   ],
   bga: [
-    {x:-10, y:-10}, {x:-10, y:0}, {x:-10, y:10},
-    {x:0, y:-10},   {x:0, y:0},   {x:0, y:10},
-    {x:10, y:-10},  {x:10, y:0},  {x:10, y:10}
+    {x:-12, y:-12}, {x:-12, y:0}, {x:-12, y:12},
+    {x:0, y:-12},   {x:0, y:0},   {x:0, y:12},
+    {x:12, y:-12},  {x:12, y:0},  {x:12, y:12}
   ],
   pinheader: [{x:-15, y:0}, {x:-5, y:0}, {x:5, y:0}, {x:15, y:0}],
-  cr2032: [{x:-10, y:0}, {x:10, y:0}],
-  ldr_smd: [{x:-5, y:0}, {x:5, y:0}],
-  ldr: [{x:-5, y:0}, {x:5, y:0}],
-  ntc_smd: [{x:-5, y:0}, {x:5, y:0}],
-  ntc: [{x:-5, y:0}, {x:5, y:0}],
-  thermistor: [{x:-5, y:0}, {x:5, y:0}],
-  crystal: [{x:-5, y:0}, {x:5, y:0}],
+  cr2032: [{x:-16, y:0}, {x:16, y:0}],
+  ldr_smd: [{x:-8, y:0}, {x:8, y:0}],
+  ldr: [{x:-8, y:0}, {x:8, y:0}],
+  ntc_smd: [{x:-8, y:0}, {x:8, y:0}],
+  ntc: [{x:-8, y:0}, {x:8, y:0}],
+  thermistor: [{x:-8, y:0}, {x:8, y:0}],
+  crystal: [{x:-8, y:0}, {x:8, y:0}],
   dht11: [{x:-10, y:20}, {x:0, y:20}, {x:10, y:20}],
-  hc05: [{x:-15, y:24}, {x:-9, y:24}, {x:-3, y:24}, {x:3, y:24}, {x:9, y:24}, {x:15, y:24}],
-  ultrasonic: [{x:-15, y:15}, {x:-5, y:15}, {x:5, y:15}, {x:15, y:15}],
+  hc05: [{x:-25, y:24}, {x:-15, y:24}, {x:-5, y:24}, {x:5, y:24}, {x:15, y:24}, {x:25, y:24}],
+  ultrasonic: [{x:-15, y:18}, {x:-5, y:18}, {x:5, y:18}, {x:15, y:18}],
+  // Exact 26-pin parity with schematic pinMap.arduino_uno (14 Digital + 6 Power + 6 Analog A0-A5)
   arduino_uno: [
-    ...Array.from({length: 14}).map((_, i) => ({x: -24.2 + i * 3.73, y: -38})),
-    ...Array.from({length: 16}).map((_, i) => ({x: -28 + i * 3.73, y: 38}))
+    ...Array.from({length: 14}).map((_, i) => ({x: -65 + i * 10, y: -52})),
+    ...Array.from({length: 6}).map((_, i) => ({x: -65 + i * 10, y: 52})),
+    ...Array.from({length: 6}).map((_, i) => ({x: 15 + i * 10, y: 52}))
   ],
   esp32: [
-    ...Array.from({length: 15}).map((_, i) => ({x: -19.4, y: -28 + i * 4})),
-    ...Array.from({length: 15}).map((_, i) => ({x: 19.4, y: -28 + i * 4}))
+    ...Array.from({length: 15}).map((_, i) => ({x: -36, y: -56 + i * 8})),
+    ...Array.from({length: 15}).map((_, i) => ({x: 36, y: -56 + i * 8}))
   ],
   esp32_cam: [
-    ...Array.from({length: 8}).map((_, i) => ({x: -19.4, y: -14 + i * 4})),
-    ...Array.from({length: 8}).map((_, i) => ({x: 19.4, y: -14 + i * 4}))
+    ...Array.from({length: 8}).map((_, i) => ({x: -30, y: -35 + i * 10})),
+    ...Array.from({length: 8}).map((_, i) => ({x: 30, y: -35 + i * 10}))
+  ],
+  esp8266: [
+    ...Array.from({length: 8}).map((_, i) => ({x: -30, y: -35 + i * 10})),
+    ...Array.from({length: 8}).map((_, i) => ({x: 30, y: -35 + i * 10}))
   ],
   xiao_esp32_sense: [
-    ...Array.from({length: 7}).map((_, i) => ({x: -17.5, y: -15 + i * 5})),
-    ...Array.from({length: 7}).map((_, i) => ({x: 17.5, y: -15 + i * 5}))
+    ...Array.from({length: 7}).map((_, i) => ({x: -28, y: -30 + i * 10})),
+    ...Array.from({length: 7}).map((_, i) => ({x: 28, y: -30 + i * 10}))
   ],
   esp32s3: [
-    ...Array.from({length: 22}).map((_, i) => ({x: -19.4, y: -42 + i * 4})),
-    ...Array.from({length: 22}).map((_, i) => ({x: 19.4, y: -42 + i * 4}))
+    ...Array.from({length: 22}).map((_, i) => ({x: -36, y: -84 + i * 8})),
+    ...Array.from({length: 22}).map((_, i) => ({x: 36, y: -84 + i * 8}))
   ],
   raspberry_pi: [
-    ...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -39.8})),
-    ...Array.from({length: 20}).map((_, i) => ({x: -63 + i * 5, y: -34.8}))
+    ...Array.from({length: 20}).map((_, i) => ({x: -76 + i * 8, y: -48})),
+    ...Array.from({length: 20}).map((_, i) => ({x: -76 + i * 8, y: -40}))
   ],
   stm32_bluepill: [
-    ...Array.from({length: 20}).map((_, i) => ({x: -14.6, y: -37.4 + i * 4})),
-    ...Array.from({length: 20}).map((_, i) => ({x: 14.6, y: -37.4 + i * 4}))
-  ]
+    ...Array.from({length: 20}).map((_, i) => ({x: -28, y: -76 + i * 8})),
+    ...Array.from({length: 20}).map((_, i) => ({x: 28, y: 76 - i * 8}))
+  ],
+  audio_amp: [
+    {x: -20, y: -15}, {x: -20, y: -5}, {x: -20, y: 5}, {x: -20, y: 15},
+    {x: 20, y: 15}, {x: 20, y: 5}, {x: 20, y: -5}, {x: 20, y: -15}
+  ],
+  microphone: [{x: -10, y: 16}, {x: 10, y: 16}],
+  photodiode: [{x: -20, y: 0}, {x: 20, y: 0}],
+  phototransistor: [{x: -12, y: -12}, {x: -12, y: 12}],
+  audio_jack: [{x: -15, y: 18}, {x: 0, y: 18}, {x: 15, y: 18}],
+  dc_jack: [{x: -15, y: 18}, {x: 0, y: 18}, {x: 15, y: 18}],
+  terminal_block: [{x: -10, y: 16}, {x: 10, y: 16}],
+  transformer: [{x: -30, y: -18}, {x: -30, y: 18}, {x: 30, y: -18}, {x: 30, y: 0}, {x: 30, y: 18}],
+  fuse: [{x: -25, y: 0}, {x: 25, y: 0}],
+  led_rgb: [{x: -15, y: 20}, {x: -5, y: 20}, {x: 5, y: 20}, {x: 15, y: 20}],
+  capacitor_var: [{x: -20, y: 0}, {x: 20, y: 0}],
+  temp_sensor: [{x: -10, y: 20}, {x: 0, y: 20}, {x: 10, y: 20}],
+  current_sensor: [{x: -24, y: -15}, {x: -24, y: 15}, {x: 24, y: -15}, {x: 24, y: 0}, {x: 24, y: 15}],
+  voltage_reg: [{x: -12, y: 16}, {x: 0, y: 16}, {x: 12, y: 16}],
+  bridge_rectifier: [{x: -18, y: -16}, {x: -18, y: 16}, {x: 18, y: -16}, {x: 18, y: 16}],
+  optocoupler: [{x: -20, y: -10}, {x: -20, y: 10}, {x: 20, y: -10}, {x: 20, y: 10}],
 };
 
 export function getComponentPins(comp: any): Point[] {

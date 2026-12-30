@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import { formatChatDateTime } from '../lib/dateFormat';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { auth } from '../firebase';
 import { getAuthHeaders } from '../lib/authClient';
@@ -159,7 +160,7 @@ export function StoreSettingsModal({
 
   useEffect(() => {
     if (isOpen && activeSection === 'support') {
-      loadSupportThread();
+      void loadSupportThread().catch(() => {});
     }
   }, [isOpen, activeSection]);
 
@@ -170,7 +171,7 @@ export function StoreSettingsModal({
         setSupportAiEnabled(detail.aiAutoReplyEnabled);
       }
       if (isOpen && activeSection === 'support') {
-        loadSupportThread(true);
+        void loadSupportThread(true).catch(() => {});
       }
     };
     window.addEventListener('allva:support-updated', onSupportEvent);
@@ -798,7 +799,7 @@ export function StoreSettingsModal({
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(affiliateCode);
+                      navigator.clipboard?.writeText(affiliateCode)?.catch(() => {});
                       setCopiedAffCode(true);
                       onNotify(
                         isEn ? 'Affiliate code copied!' : 'Código de afiliado copiado!',
@@ -883,7 +884,7 @@ export function StoreSettingsModal({
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard?.writeText(twoFaRecoveryCodes.join('\n'));
+                        navigator.clipboard?.writeText(twoFaRecoveryCodes.join('\n'))?.catch(() => {});
                         setCopiedRecovery(true);
                         onNotify(isEn ? 'Recovery codes copied!' : 'Códigos copiados!', 'success');
                         window.setTimeout(() => setCopiedRecovery(false), 1800);
@@ -945,7 +946,7 @@ export function StoreSettingsModal({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(twoFaSecret);
+                            navigator.clipboard?.writeText(twoFaSecret)?.catch(() => {});
                             setCopiedSecret(true);
                             window.setTimeout(() => setCopiedSecret(false), 1800);
                           }}
@@ -1225,11 +1226,8 @@ export function StoreSettingsModal({
                                   : 'Allva AI · Resposta Rápida'
                                 : `${msg.senderName} · ${isEn ? 'Admin' : 'Administrador'}`}
                           </span>
-                          <span className="text-[9px] text-slate-600">
-                            {new Date(msg.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
+                          <span className="text-[9px] text-slate-500 font-mono tabular-nums">
+                            {formatChatDateTime(msg.createdAt)}
                           </span>
                         </div>
                         <div

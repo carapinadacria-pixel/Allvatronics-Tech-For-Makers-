@@ -1,11 +1,11 @@
 export const mcuLabels: Record<string, string[]> = {
   arduino_uno: [
-    // Bottom 14 pins (left to right):
-    "NC", "IOREF", "RST", "3V3", "5V", "GND", "GND", "VIN", "A0", "A1", "A2", "A3", "A4", "A5",
-    // Top-left 6 pins:
-    "SCL", "SDA", "AREF", "GND", "D13", "D12",
-    // Top-right 6 pins:
-    "D11", "D10", "D9", "D8", "D7", "D6"
+    // Top digital header (14 pins, index 0..13):
+    "GND", "D13", "D12", "D11", "D10", "D9", "D8", "D7", "D6", "D5", "D4", "D3", "D2", "D1",
+    // Bottom-left power header (6 pins, index 14..19):
+    "RST", "3V3", "5V", "GND", "GND", "VIN",
+    // Bottom-right analog header (6 pins, index 20..25):
+    "A0", "A1", "A2", "A3", "A4", "A5"
   ],
   esp32: [
     // Left side (15 pins)

@@ -65,10 +65,13 @@ import {
   autoInitializeFirestoreOnceForSuperAdmin,
   createChatGroupInFirestore,
   createFeedInFirestore,
+  createPaidCourseInFirestore,
   deleteAdminRoleInFirestore,
+  deleteAffiliateFromFirestore,
   deleteChatGroupInFirestore,
   deleteChatMessageFromFirestore,
   deleteFeedFromFirestore,
+  updateFeedInFirestore,
   getCachedAdminOverview,
   isApiUnavailableResponse,
   isTimestampOnline,
@@ -85,6 +88,7 @@ import {
   updateSupportThreadStatusInFirestore,
 } from '../lib/firestoreStore';
 import { generateAffiliateSalePdf, generateInvoicePdf } from '../lib/invoicePdf';
+import { formatChatDateTime } from '../lib/dateFormat';
 
 interface AdminOverviewData {
   role: AdminRole;
@@ -129,6 +133,7 @@ interface AdminOverviewData {
   bankSettings?: PaymentBankSettings;
   provinceDeliverySettings?: ProvinceDeliverySetting[];
   onlineMembers?: GroupMemberPresence[];
+  discoveredLegacyProfiles?: Array<{ docId: string; data: any }>;
   feeds: CommunityFeedPost[];
   chatGroups: ChatGroup[];
   paidCourses: PaidCourseRecord[];
@@ -236,13 +241,13 @@ export function AdminPanelTab({
   };
 
   useEffect(() => {
-    fetchSupportThreads(true);
+    void fetchSupportThreads(true).catch(() => {});
     const onSupportEvent = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail;
       if (typeof detail?.aiAutoReplyEnabled === 'boolean') {
         setSupportAiEnabled(detail.aiAutoReplyEnabled);
       }
-      fetchSupportThreads(true);
+      void fetchSupportThreads(true).catch(() => {});
     };
     window.addEventListener('allva:support-updated', onSupportEvent);
     return () => window.removeEventListener('allva:support-updated', onSupportEvent);
@@ -250,7 +255,7 @@ export function AdminPanelTab({
 
   useEffect(() => {
     if (section === 'support') {
-      fetchSupportThreads(false);
+      void fetchSupportThreads(false).catch(() => {});
     }
   }, [section]);
 
@@ -384,6 +389,41 @@ export function AdminPanelTab({
   const [provinceFilter, setProvinceFilter] = useState('');
   const [savingPayDelivery, setSavingPayDelivery] = useState(false);
 
+  // Add Delivery Location state
+  const [newProvName, setNewProvName] = useState('');
+  const [newProvCity, setNewProvCity] = useState('');
+  const [newProvSpot, setNewProvSpot] = useState('');
+  const [newProvEta, setNewProvEta] = useState('2-5 dias úteis');
+  const [newProvPrice, setNewProvPrice] = useState('3500');
+
+  // In-app confirmation modal state (replaces window.confirm)
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+
+  // Edit Feed modal state
+  const [editingFeed, setEditingFeed] = useState<CommunityFeedPost | null>(null);
+  const [editFeedTitle, setEditFeedTitle] = useState('');
+  const [editFeedCaption, setEditFeedCaption] = useState('');
+  const [editFeedCategory, setEditFeedCategory] = useState('');
+  const [editFeedImage, setEditFeedImage] = useState('');
+  const [savingEditFeed, setSavingEditFeed] = useState(false);
+
+  // Admin Paid Course creation form state
+  const [adminCourseTitle, setAdminCourseTitle] = useState('');
+  const [adminCourseAreaId, setAdminCourseAreaId] = useState('eletronica_geral');
+  const [adminCourseDesc, setAdminCourseDesc] = useState('');
+  const [adminCourseLevel, setAdminCourseLevel] = useState('Intermédio');
+  const [adminCourseDuration, setAdminCourseDuration] = useState('4 semanas');
+  const [adminCoursePrice, setAdminCoursePrice] = useState('15000');
+  const [adminCourseTrainer, setAdminCourseTrainer] = useState('');
+  const [adminCourseCover, setAdminCourseCover] = useState('');
+  const [adminCourseTrainerPhoto, setAdminCourseTrainerPhoto] = useState('');
+  const [creatingAdminCourse, setCreatingAdminCourse] = useState(false);
+
   // Add Product State (AT-... SKU generated automatically; variants hold 10k, 100k, etc.)
   const [newProdName, setNewProdName] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('');
@@ -481,7 +521,7 @@ export function AdminPanelTab({
         setProvincesForm(data.provinceDeliverySettings);
       }
     } catch (err: any) {
-      onNotify(err?.message || 'Erro ao carregar dados do Admin.', 'error');
+      onNotify(err?.message || (isEn ? 'Failed to load Admin data.' : 'Erro ao carregar dados do Admin.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -604,10 +644,10 @@ export function AdminPanelTab({
   };
 
   useEffect(() => {
-    fetchOverview();
+    void fetchOverview().catch(() => {});
   }, []);
 
-  // Live real-time listener for store_profiles so presence, deduplication & edits update immediately
+  // Live real-time listener for store_profiles merged with discovered legacy baseline so counts never oscillate
   useEffect(() => {
     if (!overview?.admins) return;
     const unsub = subscribeAdminProfilesFromFirestore(
@@ -627,10 +667,11 @@ export function AdminPanelTab({
               }
             : prev
         );
-      }
+      },
+      overview.discoveredLegacyProfiles || []
     );
     return () => unsub();
-  }, [overview?.admins?.length]);
+  }, [overview?.admins?.length, overview?.discoveredLegacyProfiles]);
 
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
@@ -964,6 +1005,192 @@ export function AdminPanelTab({
     } catch {
       setOverview((prev) => (prev ? { ...prev, feeds: prevFeeds } : prev));
       onNotify(isEn ? 'Failed to remove post.' : 'Erro ao remover publicação.', 'error');
+    }
+  };
+
+  const handleOpenEditFeed = (feed: CommunityFeedPost) => {
+    setEditingFeed(feed);
+    setEditFeedTitle(feed.title || '');
+    setEditFeedCaption(feed.caption || '');
+    setEditFeedCategory(feed.category || 'geral');
+    setEditFeedImage(feed.imageUrl || '');
+  };
+
+  const handleSaveEditFeed = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingFeed || !editFeedTitle.trim()) return;
+    setSavingEditFeed(true);
+    try {
+      const updates = {
+        title: editFeedTitle.trim(),
+        caption: editFeedCaption.trim(),
+        category: editFeedCategory.trim() || 'geral',
+        imageUrl: editFeedImage.trim(),
+      };
+      const ok = await updateFeedInFirestore(editingFeed.id, updates);
+      if (!ok) throw new Error(isEn ? 'Failed to update feed post.' : 'Erro ao atualizar publicação.');
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              feeds: prev.feeds.map((f) =>
+                f.id === editingFeed.id ? { ...f, ...updates } : f
+              ),
+            }
+          : prev
+      );
+      setEditingFeed(null);
+      await onCatalogRefresh();
+      onNotify(isEn ? 'Feed post updated!' : 'Publicação atualizada!', 'success');
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to update feed post.' : 'Erro ao atualizar publicação.'), 'error');
+    } finally {
+      setSavingEditFeed(false);
+    }
+  };
+
+  const handleRemoveAffiliate = async (affiliateId: string, fullName: string) => {
+    const prevAffs = overview?.affiliates || [];
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            affiliates: prev.affiliates.filter((a) => a.id !== affiliateId),
+          }
+        : prev
+    );
+    try {
+      const ok = await deleteAffiliateFromFirestore(affiliateId);
+      if (!ok) throw new Error(isEn ? 'Failed to remove affiliate.' : 'Erro ao remover afiliado.');
+      await Promise.all([fetchOverview(true), onCatalogRefresh()]);
+      onNotify(
+        isEn ? `Affiliate ${fullName} removed.` : `Afiliado ${fullName} removido.`,
+        'info'
+      );
+    } catch (err: any) {
+      setOverview((prev) => (prev ? { ...prev, affiliates: prevAffs } : prev));
+      onNotify(err?.message || (isEn ? 'Failed to remove affiliate.' : 'Erro ao remover afiliado.'), 'error');
+    }
+  };
+
+  const handleAddDeliveryLocation = async () => {
+    const pName = newProvName.trim();
+    const pCity = newProvCity.trim();
+    if (!pName || !pCity) {
+      onNotify(isEn ? 'Fill province and city.' : 'Preencha o nome da província/local e a cidade.', 'error');
+      return;
+    }
+    const spot = newProvSpot.trim() || `Centro de Entrega - ${pCity}`;
+    const eta = newProvEta.trim() || '2-5 dias úteis';
+    const nextRow: ProvinceDeliverySetting = {
+      province: pName,
+      region: 'Sul',
+      hubCity: pCity,
+      pickupSpotPt: spot,
+      pickupSpotEn: spot,
+      deliveryEtaPt: eta,
+      deliveryEtaEn: eta,
+      shippingKz: Math.max(0, Number(newProvPrice) || 0),
+    };
+    const nextList = [...provincesForm, nextRow];
+    setProvincesForm(nextList);
+    setNewProvName('');
+    setNewProvCity('');
+    setNewProvSpot('');
+    setNewProvEta('2-5 dias úteis');
+    setNewProvPrice('3500');
+    const ok = await saveSettingsInFirestore({
+      bankSettings: bankForm,
+      provinceDeliverySettings: nextList,
+    });
+    if (ok) {
+      if (onSettingsUpdated) onSettingsUpdated(bankForm, nextList);
+      onNotify(isEn ? 'Delivery location added!' : 'Local de entrega adicionado!', 'success');
+    } else {
+      onNotify(isEn ? 'Added to draft — click Save to persist.' : 'Adicionado à lista — clique em Guardar para confirmar.', 'info');
+    }
+  };
+
+  const handleDeleteDeliveryLocation = async (realIdx: number) => {
+    const target = provincesForm[realIdx];
+    const nextList = provincesForm.filter((_, idx) => idx !== realIdx);
+    setProvincesForm(nextList);
+    const ok = await saveSettingsInFirestore({
+      bankSettings: bankForm,
+      provinceDeliverySettings: nextList,
+    });
+    if (ok) {
+      if (onSettingsUpdated) onSettingsUpdated(bankForm, nextList);
+      onNotify(
+        isEn ? `Location "${target?.province}" deleted.` : `Local "${target?.province}" apagado.`,
+        'info'
+      );
+    } else {
+      onNotify(isEn ? 'Removed from list — click Save.' : 'Removido da lista — clique em Guardar.', 'info');
+    }
+  };
+
+  const handleAdminCreatePaidCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminCourseTitle.trim() || creatingAdminCourse) return;
+    setCreatingAdminCourse(true);
+    const areaLabels: Record<string, string> = {
+      eletronica_geral: 'Eletrónica Geral',
+      arduino_esp32: 'Arduino & ESP32',
+      pcb_design: 'Design de PCB',
+      robotica: 'Robótica & Automação',
+      potencia: 'Eletrónica de Potência',
+      telecomunicacoes: 'Telecomunicações & RF',
+    };
+    const areaLabel = areaLabels[adminCourseAreaId] || adminCourseAreaId;
+    const payload = {
+      title: adminCourseTitle.trim(),
+      areaId: adminCourseAreaId,
+      areaLabel,
+      description: adminCourseDesc.trim(),
+      levelLabel: adminCourseLevel.trim() || 'Intermédio',
+      durationLabel: adminCourseDuration.trim() || '4 semanas',
+      priceKz: Math.max(0, Number(adminCoursePrice) || 0),
+      trainerName: adminCourseTrainer.trim() || 'Equipa AllvaTronics',
+      trainerPhotoUrl: adminCourseTrainerPhoto.trim(),
+      coverImageUrl: adminCourseCover.trim(),
+    };
+    try {
+      let created = false;
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch('/api/courses/paid', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data?.course) created = true;
+        }
+      } catch {
+        created = false;
+      }
+      if (!created) {
+        const fsCourse = await createPaidCourseInFirestore(payload);
+        if (!fsCourse) {
+          throw new Error(isEn ? 'Failed to create paid course.' : 'Falha ao criar curso pago.');
+        }
+      }
+      setAdminCourseTitle('');
+      setAdminCourseDesc('');
+      setAdminCoursePrice('15000');
+      setAdminCourseCover('');
+      setAdminCourseTrainerPhoto('');
+      onNotify(
+        isEn ? 'Paid course created successfully!' : 'Curso pago criado e publicado com sucesso!',
+        'success'
+      );
+      await fetchOverview(true);
+    } catch (err: any) {
+      onNotify(err?.message || (isEn ? 'Failed to create course.' : 'Erro ao criar curso pago.'), 'error');
+    } finally {
+      setCreatingAdminCourse(false);
     }
   };
 
@@ -1718,6 +1945,7 @@ export function AdminPanelTab({
                         <th className="px-4 py-2.5 text-right">Vendas</th>
                         <th className="px-4 py-2.5 text-right">Total Vendido</th>
                         <th className="px-4 py-2.5 text-right">Comissão</th>
+                        <th className="px-4 py-2.5 text-right">Ações</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#20202b]">
@@ -1746,6 +1974,26 @@ export function AdminPanelTab({
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums text-indigo-300">
                               {formatKZ(stats.totalCommissionKz)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: isEn ? 'Remove Affiliate' : 'Remover Afiliado',
+                                    message: isEn
+                                      ? `Are you sure you want to remove "${a.fullName}" (${a.affiliateCode})?`
+                                      : `Tem a certeza que pretende remover o afiliado "${a.fullName}" (${a.affiliateCode})?`,
+                                    confirmLabel: isEn ? 'Remove' : 'Remover',
+                                    onConfirm: () => handleRemoveAffiliate(a.id, a.fullName),
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-semibold cursor-pointer"
+                                title={isEn ? 'Remove affiliate' : 'Remover afiliado'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{isEn ? 'Remove' : 'Remover'}</span>
+                              </button>
                             </td>
                           </tr>
                         );
@@ -2356,14 +2604,39 @@ export function AdminPanelTab({
             <div className="p-4 rounded-2xl bg-[#14141c] border border-[#262632] space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
               {overview.feeds.map((f) => (
                 <div key={f.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0e0e14] border border-[#20202b]">
-                  <span className="text-xs text-white font-medium truncate">{f.title}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteFeed(f.id)}
-                    className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs text-white font-medium truncate">{f.title}</div>
+                    {f.caption && (
+                      <div className="text-[10px] text-slate-400 truncate">{f.caption}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditFeed(f)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/10 cursor-pointer"
+                      title={isEn ? 'Edit post' : 'Editar publicação'}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmAction({
+                          title: isEn ? 'Delete Feed Post' : 'Apagar Publicação',
+                          message: isEn
+                            ? `Delete "${f.title}"?`
+                            : `Apagar a publicação "${f.title}"?`,
+                          confirmLabel: isEn ? 'Delete' : 'Apagar',
+                          onConfirm: () => handleDeleteFeed(f.id),
+                        })
+                      }
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                      title={isEn ? 'Delete post' : 'Apagar publicação'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -2446,6 +2719,98 @@ export function AdminPanelTab({
               </span>
             </div>
           )}
+
+          {/* Create Paid Course Form directly inside Admin */}
+          <form
+            onSubmit={handleAdminCreatePaidCourse}
+            className="rounded-2xl bg-[#14141c] border border-[#262632] p-5 space-y-4"
+          >
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-emerald-400" />
+              <span>{isEn ? 'Create New Paid Course' : 'Criar Novo Curso Pago'}</span>
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={adminCourseTitle}
+                onChange={(e) => setAdminCourseTitle(e.target.value)}
+                placeholder={isEn ? 'Course Title *' : 'Título do Curso *'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <select
+                value={adminCourseAreaId}
+                onChange={(e) => setAdminCourseAreaId(e.target.value)}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              >
+                <option value="eletronica_geral">Eletrónica Geral</option>
+                <option value="arduino_esp32">Arduino & ESP32</option>
+                <option value="pcb_design">Design de PCB</option>
+                <option value="robotica">Robótica & Automação</option>
+                <option value="potencia">Eletrónica de Potência</option>
+                <option value="telecomunicacoes">Telecomunicações & RF</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                step={500}
+                value={adminCoursePrice}
+                onChange={(e) => setAdminCoursePrice(e.target.value)}
+                placeholder={isEn ? 'Price (AOA)' : 'Preço (AOA)'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={adminCourseTrainer}
+                onChange={(e) => setAdminCourseTrainer(e.target.value)}
+                placeholder={isEn ? 'Trainer Name' : 'Nome do Formador'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={adminCourseLevel}
+                onChange={(e) => setAdminCourseLevel(e.target.value)}
+                placeholder={isEn ? 'Level (e.g. Beginner)' : 'Nível (ex.: Iniciante)'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={adminCourseDuration}
+                onChange={(e) => setAdminCourseDuration(e.target.value)}
+                placeholder={isEn ? 'Duration (e.g. 4 weeks)' : 'Duração (ex.: 4 semanas)'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="url"
+                value={adminCourseCover}
+                onChange={(e) => setAdminCourseCover(e.target.value)}
+                placeholder={isEn ? 'Cover Image URL (optional)' : 'URL da Imagem de Capa (opcional)'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="url"
+                value={adminCourseTrainerPhoto}
+                onChange={(e) => setAdminCourseTrainerPhoto(e.target.value)}
+                placeholder={isEn ? 'Trainer Photo URL (optional)' : 'URL da Foto do Formador (opcional)'}
+                className="bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+            <textarea
+              rows={2}
+              value={adminCourseDesc}
+              onChange={(e) => setAdminCourseDesc(e.target.value)}
+              placeholder={isEn ? 'Course description, objectives, and prerequisites...' : 'Descrição do curso, objetivos e pré-requisitos...'}
+              className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+            />
+            <button
+              type="submit"
+              disabled={creatingAdminCourse || !adminCourseTitle.trim()}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {creatingAdminCourse ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{isEn ? 'Publish Paid Course' : 'Publicar Curso Pago'}</span>
+            </button>
+          </form>
 
           {/* Trainer Applications from Partnerships */}
           <div className="rounded-2xl bg-[#14141c] border border-[#262632] overflow-hidden">
@@ -3192,8 +3557,57 @@ export function AdminPanelTab({
               />
             </div>
 
+            {/* Add New Delivery Location Bar */}
+            <div className="p-4 bg-[#0e0e14] border-b border-[#24242f] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 items-center">
+              <input
+                type="text"
+                value={newProvName}
+                onChange={(e) => setNewProvName(e.target.value)}
+                placeholder={isEn ? 'Province / Location *' : 'Província / Local *'}
+                className="bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={newProvCity}
+                onChange={(e) => setNewProvCity(e.target.value)}
+                placeholder={isEn ? 'City / Hub *' : 'Cidade / Hub *'}
+                className="bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={newProvSpot}
+                onChange={(e) => setNewProvSpot(e.target.value)}
+                placeholder={isEn ? 'Pickup Spot' : 'Ponto de Entrega'}
+                className="bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={newProvEta}
+                onChange={(e) => setNewProvEta(e.target.value)}
+                placeholder={isEn ? 'ETA' : 'Prazo'}
+                className="bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
+              />
+              <input
+                type="number"
+                min={0}
+                step={100}
+                value={newProvPrice}
+                onChange={(e) => setNewProvPrice(e.target.value)}
+                placeholder="AOA"
+                className="bg-[#14141c] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-mono outline-none focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddDeliveryLocation}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Add' : 'Adicionar'}</span>
+              </button>
+            </div>
+
             <div className="overflow-x-auto custom-scrollbar max-h-[540px] overflow-y-auto">
-              <table className="w-full text-left text-xs min-w-[780px]">
+              <table className="w-full text-left text-xs min-w-[820px]">
                 <thead className="bg-[#0e0e14] text-slate-400 border-b border-[#24242f] sticky top-0 z-10">
                   <tr>
                     <th className="px-4 py-2.5">Província</th>
@@ -3201,6 +3615,7 @@ export function AdminPanelTab({
                     <th className="px-4 py-2.5">Ponto de Entrega / Referência</th>
                     <th className="px-4 py-2.5">Prazo</th>
                     <th className="px-4 py-2.5 text-right w-32">Preço (AOA)</th>
+                    <th className="px-4 py-2.5 text-right w-16">Apagar</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#20202b]">
@@ -3215,7 +3630,7 @@ export function AdminPanelTab({
                       );
                     })
                     .map(({ prov, realIdx }) => (
-                      <tr key={prov.province} className="hover:bg-[#191923]">
+                      <tr key={`${prov.province}-${realIdx}`} className="hover:bg-[#191923]">
                         <td className="px-4 py-2.5 font-semibold text-white whitespace-nowrap">
                           {prov.province}
                         </td>
@@ -3285,6 +3700,25 @@ export function AdminPanelTab({
                             }
                             className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 font-mono text-right outline-none focus:border-emerald-500"
                           />
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                title: isEn ? 'Delete Delivery Location' : 'Apagar Local de Entrega',
+                                message: isEn
+                                  ? `Delete "${prov.province} (${prov.hubCity})"?`
+                                  : `Tem a certeza que pretende apagar o local "${prov.province} (${prov.hubCity})"?`,
+                                confirmLabel: isEn ? 'Delete' : 'Apagar',
+                                onConfirm: () => handleDeleteDeliveryLocation(realIdx),
+                              })
+                            }
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                            title={isEn ? 'Delete location' : 'Apagar local'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -3613,13 +4047,8 @@ export function AdminPanelTab({
                                   ? `${msg.senderName} · Admin`
                                   : msg.senderName}
                             </span>
-                            <span className="text-[9px] text-slate-600">
-                              {new Date(msg.createdAt).toLocaleString([], {
-                                day: '2-digit',
-                                month: '2-digit',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                            <span className="text-[9px] text-slate-500 font-mono tabular-nums">
+                              {formatChatDateTime(msg.createdAt)}
                             </span>
                           </div>
                           <div
@@ -3669,6 +4098,120 @@ export function AdminPanelTab({
                   </form>
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Edit Feed Post Modal */}
+      {editingFeed && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setEditingFeed(null)}
+        >
+          <form
+            onSubmit={handleSaveEditFeed}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#16161c] border border-[#2d2d39] rounded-2xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-indigo-400" />
+                <span>{isEn ? 'Edit Feed Post' : 'Editar Publicação'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingFeed(null)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              <input
+                type="text"
+                required
+                value={editFeedTitle}
+                onChange={(e) => setEditFeedTitle(e.target.value)}
+                placeholder={isEn ? 'Title *' : 'Título *'}
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+              />
+              <textarea
+                rows={3}
+                value={editFeedCaption}
+                onChange={(e) => setEditFeedCaption(e.target.value)}
+                placeholder={isEn ? 'Caption / description' : 'Legenda / descrição'}
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+              />
+              <input
+                type="text"
+                value={editFeedCategory}
+                onChange={(e) => setEditFeedCategory(e.target.value)}
+                placeholder={isEn ? 'Category' : 'Categoria'}
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+              />
+              <input
+                type="url"
+                value={editFeedImage}
+                onChange={(e) => setEditFeedImage(e.target.value)}
+                placeholder={isEn ? 'Image URL (optional)' : 'URL da Imagem (opcional)'}
+                className="w-full bg-[#0d0d13] border border-[#2d2d39] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingFeed(null)}
+                className="px-3.5 py-2 rounded-xl bg-[#242430] text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                {isEn ? 'Cancel' : 'Cancelar'}
+              </button>
+              <button
+                type="submit"
+                disabled={savingEditFeed || !editFeedTitle.trim()}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {savingEditFeed && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isEn ? 'Save Changes' : 'Guardar Alterações'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* In-App Confirmation Modal (never uses window.confirm) */}
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfirmAction(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#16161c] border border-[#2d2d39] rounded-2xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center gap-2.5 text-rose-400">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h3 className="text-sm font-bold text-white">{confirmAction.title}</h3>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">{confirmAction.message}</p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="px-3.5 py-2 rounded-xl bg-[#242430] text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                {isEn ? 'Cancel' : 'Cancelar'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  await fn();
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                {confirmAction.confirmLabel}
+              </button>
             </div>
           </div>
         </div>

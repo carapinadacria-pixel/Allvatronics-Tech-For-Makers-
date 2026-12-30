@@ -137,6 +137,157 @@ function ValueUnitInput({
       );
     }
 
+    const REF_OPTIONS: Record<string, { val: string; label: string }[]> = {
+      oled: [
+        { val: 'SSD1306 0.96" I2C', label: 'SSD1306 0.96" I2C (128×64)' },
+        { val: 'SH1106 1.3" I2C', label: 'SH1106 1.3" I2C (128×64)' },
+        { val: 'SSD1309 2.42" SPI', label: 'SSD1309 2.42" SPI/I2C' },
+        { val: 'SSD1351 1.5" RGB', label: 'SSD1351 1.5" RGB (128×128)' },
+      ],
+      audio_amp: [
+        { val: 'LM386', label: 'LM386 (DIP-8, 0.5W)' },
+        { val: 'PAM8403', label: 'PAM8403 (Class D, 2×3W)' },
+        { val: 'TDA2030', label: 'TDA2030 (14W Audio Amp)' },
+        { val: 'TPA3116D2', label: 'TPA3116D2 (Class D, 2×50W)' },
+      ],
+      microphone: [
+        { val: 'Electret 9.7mm', label: 'Electret 9.7×6.7mm' },
+        { val: 'MAX9814', label: 'MAX9814 (AGC Amp)' },
+        { val: 'INMP441', label: 'INMP441 (I2S MEMS)' },
+        { val: 'KY-037', label: 'KY-037 (Sound Module)' },
+      ],
+      photodiode: [
+        { val: 'BPW34', label: 'BPW34 (PIN Si)' },
+        { val: 'BPW21R', label: 'BPW21R (Visible Light)' },
+        { val: 'TEMD5010', label: 'TEMD5010X01 (SMD)' },
+      ],
+      phototransistor: [
+        { val: 'BPX38', label: 'BPX38 (5mm Clear)' },
+        { val: '2N5777', label: '2N5777 (Darlington)' },
+        { val: 'TEPT4400', label: 'TEPT4400 (Ambient)' },
+      ],
+      led_rgb: [
+        { val: 'CC 5mm', label: isEn ? 'Common Cathode 5mm' : 'Cátodo Comum 5mm' },
+        { val: 'CA 5mm', label: isEn ? 'Common Anode 5mm' : 'Ânodo Comum 5mm' },
+        { val: 'WS2812B', label: 'WS2812B (NeoPixel)' },
+      ],
+      transformer: [
+        { val: '12V-0-12V 1A', label: '12V-0-12V 1A (220V)' },
+        { val: '9V-0-9V 500mA', label: '9V-0-9V 500mA' },
+        { val: '24V 2A', label: '24V 2A (EI)' },
+      ],
+      fuse: [
+        { val: '1A 5x20', label: '5×20mm 1A Fast' },
+        { val: '2A 5x20', label: '5×20mm 2A Fast' },
+        { val: '5A 5x20', label: '5×20mm 5A Slow' },
+        { val: 'PTC 1.1A', label: 'PTC 1.1A Resettable' },
+      ],
+      capacitor_var: [
+        { val: '5-60pF', label: '5–60 pF Trimmer' },
+        { val: '10-120pF', label: '10–120 pF Trimmer' },
+        { val: '20-365pF', label: '20–365 pF Air/Radio' },
+      ],
+      temp_sensor: [
+        { val: 'DS18B20', label: 'DS18B20 (1-Wire Digital)' },
+        { val: 'LM35DZ', label: 'LM35DZ (10mV/°C Analog)' },
+        { val: 'TMP36', label: 'TMP36 (Low Voltage)' },
+        { val: 'DHT22', label: 'DHT22 / AM2302' },
+      ],
+      current_sensor: [
+        { val: 'ACS712-5A', label: 'ACS712-05B (±5A)' },
+        { val: 'ACS712-20A', label: 'ACS712-20A (±20A)' },
+        { val: 'ACS712-30A', label: 'ACS712-30A (±30A)' },
+        { val: 'INA219', label: 'INA219 (I2C High-Side)' },
+      ],
+      voltage_reg: [
+        { val: 'LM7805', label: 'LM7805 (+5V 1.5A)' },
+        { val: 'LM7812', label: 'LM7812 (+12V 1.5A)' },
+        { val: 'LM317T', label: 'LM317T (Adjustable)' },
+        { val: 'AMS1117-3.3', label: 'AMS1117-3.3 (+3.3V)' },
+      ],
+      zener_diode: [
+        { val: '1N4733A 5.1V', label: '1N4733A (5.1V 1W)' },
+        { val: '1N4728A 3.3V', label: '1N4728A (3.3V 1W)' },
+        { val: '1N4742A 12V', label: '1N4742A (12V 1W)' },
+      ],
+      diode: [
+        { val: '1N4007', label: '1N4007 (1A 1000V)' },
+        { val: '1N4148', label: '1N4148 (Fast Signal)' },
+        { val: '1N5819', label: '1N5819 (Schottky 1A)' },
+        { val: '1N5408', label: '1N5408 (3A 1000V)' },
+      ],
+      bridge_rectifier: [
+        { val: 'DB107', label: 'DB107 (1A 1000V)' },
+        { val: 'KBP206', label: 'KBP206 (2A 600V)' },
+        { val: 'GBJ2510', label: 'GBJ2510 (25A 1000V)' },
+      ],
+      optocoupler: [
+        { val: 'PC817', label: 'PC817 (DIP-4 DC)' },
+        { val: '4N35', label: '4N35 (DIP-6 High Speed)' },
+        { val: 'MOC3021', label: 'MOC3021 (TRIAC Driver)' },
+      ],
+      crystal: [
+        { val: '16MHz', label: '16 MHz (HC-49S)' },
+        { val: '8MHz', label: '8 MHz (HC-49S)' },
+        { val: '32.768kHz', label: '32.768 kHz (RTC)' },
+        { val: '25MHz', label: '25 MHz (Ethernet/MCU)' },
+      ],
+      ultrasonic: [
+        { val: 'HC-SR04', label: 'HC-SR04 (2–400cm)' },
+        { val: 'VL53L0X', label: 'VL53L0X (Laser ToF)' },
+        { val: 'JSN-SR04T', label: 'JSN-SR04T (Waterproof)' },
+      ],
+      dht11: [
+        { val: 'DHT11', label: 'DHT11 (Basic Temp/Hum)' },
+        { val: 'DHT22', label: 'DHT22 / AM2302 (Precision)' },
+      ],
+      opamp: [
+        { val: 'LM358', label: 'LM358 (Dual Op-Amp)' },
+        { val: 'TL072', label: 'TL072 (JFET Low-Noise)' },
+        { val: 'LM741', label: 'LM741 (Classic Single)' },
+        { val: 'NE5532', label: 'NE5532 (Audio Dual)' },
+      ],
+      timer555: [
+        { val: 'NE555', label: 'NE555 (Bipolar DIP-8)' },
+        { val: 'LM555', label: 'LM555 (Precision)' },
+        { val: 'TLC555', label: 'TLC555 (CMOS Low-Power)' },
+      ],
+      relay: [
+        { val: 'SRD-05VDC', label: 'SRD-05VDC-SL-C (5V)' },
+        { val: 'SRD-12VDC', label: 'SRD-12VDC-SL-C (12V)' },
+        { val: 'G5LE-14', label: 'Omron G5LE-14 (10A)' },
+      ],
+      audio_jack: [
+        { val: '3.5mm TRS', label: '3.5mm TRS Stereo' },
+        { val: '3.5mm TRRS', label: '3.5mm TRRS (Mic)' },
+        { val: '6.35mm', label: '6.35mm (1/4" Mono/Stereo)' },
+      ],
+      dc_jack: [
+        { val: '5.5x2.1mm', label: '5.5×2.1mm Standard' },
+        { val: '5.5x2.5mm', label: '5.5×2.5mm High Current' },
+      ],
+      terminal_block: [
+        { val: '2P 5.08mm', label: '2-Pin 5.08mm' },
+        { val: '3P 5.08mm', label: '3-Pin 5.08mm' },
+        { val: '4P 5.08mm', label: '4-Pin 5.08mm' },
+      ],
+    };
+
+    const refList = REF_OPTIONS[componentType];
+    if (refList) {
+      return (
+        <select
+          value={value || refList[0].val}
+          onChange={(e: any) => onChange(e.target.value)}
+          className="bg-[#0f0f13] border border-[#2d2d33] rounded px-2 py-1 text-xs text-white outline-none focus:border-blue-500 w-full"
+        >
+          {refList.map((opt) => (
+            <option key={opt.val} value={opt.val}>{opt.label}</option>
+          ))}
+        </select>
+      );
+    }
+
     return (
       <Input
         value={value || ""}

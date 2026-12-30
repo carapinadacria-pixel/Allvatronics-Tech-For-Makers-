@@ -3,6 +3,7 @@ import { Bot, Send, X, Sparkles, Copy, Check, MessageSquarePlus, Trash2, Papercl
 import { useEditor } from '../store';
 import Markdown from 'react-markdown';
 import { CircuitPhotoConverterModal } from './CircuitPhotoConverterModal';
+import { formatChatDateTime } from '../lib/dateFormat';
 
 const CodeBlock = ({ inline, className, children, ...props }: any) => {
   const [copied, setCopied] = useState(false);
@@ -11,7 +12,9 @@ const CodeBlock = ({ inline, className, children, ...props }: any) => {
   const codeString = String(children).replace(/\n$/, '');
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(codeString);
+    try {
+      navigator.clipboard?.writeText(codeString)?.catch(() => {});
+    } catch {}
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -74,17 +77,28 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const getInitialMessage = () => {
+    const isEn = language === 'en';
     if (activeTutorialId === 'blink') {
-      return 'Olá! Bem-vindo ao exemplo Pisca LED! Vamos ligar o LED ao Arduino e programá-lo passo-a-passo.\n1. Adicione um resistor em série com o LED.\n2. Ligue o resistor ao pino 13 do Arduino.\n3. Ligue o GND do LED ao GND do Arduino.\nDiga "próximo" quando quiser avançar, ou pergunte se tiver dúvidas.';
+      return isEn
+        ? 'Hello! Welcome to the Blink LED tutorial! Let us wire the LED to the Arduino and program it step by step.\n1. Add a resistor in series with the LED.\n2. Connect the resistor to Arduino pin 13.\n3. Connect the LED cathode to Arduino GND.\nSay "next" when ready, or ask any question.'
+        : 'Olá! Bem-vindo ao exemplo Pisca LED! Vamos ligar o LED ao Arduino e programá-lo passo-a-passo.\n1. Adicione um resistor em série com o LED.\n2. Ligue o resistor ao pino 13 do Arduino.\n3. Ligue o GND do LED ao GND do Arduino.\nDiga "próximo" quando quiser avançar, ou pergunte se tiver dúvidas.';
     } else if (activeTutorialId === 'motor') {
-      return 'Olá! Exemplo de Controle de Motor DC carregado. O motor precisa de mais energia, por isso temos uma bateria de 9V.\nLigue a bateria ao motor e intercale o botão (Switch) para poder ligar e desligar. Diga "ajuda" para ver mais passos.';
+      return isEn
+        ? 'Hello! DC Motor Control example loaded. The motor needs higher power, so we included a 9V battery.\nWire the battery to the motor and place the Switch in series to turn it on and off. Say "help" for next steps.'
+        : 'Olá! Exemplo de Controle de Motor DC carregado. O motor precisa de mais energia, por isso temos uma bateria de 9V.\nLigue a bateria ao motor e intercale o botão (Switch) para poder ligar e desligar. Diga "ajuda" para ver mais passos.';
     } else if (activeTutorialId === 'simple') {
-      return 'Olá! Circuito simples com LED e bateria. Tente ligar o pólo positivo (+) da bateria ao resistor, e do resistor ao ânodo (pino longo) do LED. Dúvidas? Pergunte-me!';
+      return isEn
+        ? 'Hello! Simple LED and battery circuit. Connect the battery positive (+) terminal to the resistor, and the resistor to the LED anode (long leg). Any questions? Just ask!'
+        : 'Olá! Circuito simples com LED e bateria. Tente ligar o pólo positivo (+) da bateria ao resistor, e do resistor ao ânodo (pino longo) do LED. Dúvidas? Pergunte-me!';
     }
     if (onAddParts) {
-      return 'Olá! Sou a **Allva AI** no **AllvaCreator**. Descreva o produto ou peça 3D que deseja modelar (ex: *"Cria um super carro"*, *"Projeta um drone com câmera 4K"*, *"Óculos inteligentes AR"*) e eu gero a montagem detalhada na área de trabalho.';
+      return isEn
+        ? 'Hello! I am **Allva AI** in **AllvaCreator**. Describe the 3D product or part you want to model (e.g., *"Create a sports car"*, *"Design a 4K camera drone"*, *"Smart AR glasses"*) and I will build the detailed assembly in your workspace.'
+        : 'Olá! Sou a **Allva AI** no **AllvaCreator**. Descreva o produto ou peça 3D que deseja modelar (ex: *"Cria um super carro"*, *"Projeta um drone com câmera 4K"*, *"Óculos inteligentes AR"*) e eu gero a montagem detalhada na área de trabalho.';
     }
-    return 'Olá! Sou a sua Assistente IA de Eletrónica. Envie mensagens com suas dúvidas ou anexe uma foto de circuito para eu desenhar o esquemático e PCB em 2D e 3D diretamente na sua tela!';
+    return isEn
+      ? 'Hello! I am your Electronics AI Assistant. Send your questions or attach a circuit photo and I will draw the schematic and PCB in 2D and 3D right on your canvas!'
+      : 'Olá! Sou a sua Assistente IA de Eletrónica. Envie mensagens com suas dúvidas ou anexe uma foto de circuito para eu desenhar o esquemático e PCB em 2D e 3D diretamente na sua tela!';
   };
 
   useEffect(() => {
@@ -95,13 +109,13 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
 
   useEffect(() => {
     if (messages.length === 0) {
-      setMessages([{ id: Date.now().toString(), sender: 'ai', text: getInitialMessage() }]);
+      setMessages([{ id: Date.now().toString(), sender: 'ai', text: getInitialMessage(), createdAt: new Date().toISOString() }]);
     }
-  }, [ctx, messages.length]);
+  }, [ctx, messages.length, language]);
 
   useEffect(() => {
     if (activeTutorialId && ctx === 'electronics') {
-      setMessages([{ id: Date.now().toString(), sender: 'ai', text: getInitialMessage() }]);
+      setMessages([{ id: Date.now().toString(), sender: 'ai', text: getInitialMessage(), createdAt: new Date().toISOString() }]);
     }
   }, [activeTutorialId]);
 
@@ -250,6 +264,21 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
                   </button>
                 </div>
               )}
+              {(() => {
+                const stamp = formatChatDateTime(
+                  msg.createdAt || (/^\d{13}$/.test(msg.id) ? Number(msg.id) : null)
+                );
+                if (!stamp) return null;
+                return (
+                  <div
+                    className={`mt-1.5 text-[9px] font-mono tabular-nums ${
+                      msg.sender === 'user' ? 'text-teal-100/80 text-right' : 'text-gray-500 text-right'
+                    }`}
+                  >
+                    {stamp}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         ))}

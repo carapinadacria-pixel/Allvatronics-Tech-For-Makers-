@@ -87,6 +87,7 @@ import {
   ProtoboardSymbol,
   USBCSymbol,
   MicroUSBSymbol, PCBAccelerometerSymbol, PCBGPSSymbol, PCBGasSensorSymbol, StepperMotorSymbol, MotorDriverSymbol, DigitalMultimeterSymbol, ESP32S3Symbol} from "./Symbols";
+import { EXTRA_SYMBOLS_MAP } from "./ExtraComponents2D";
 import { snapToGrid, GRID_SIZE, cn } from "../lib/utils";
 import {
   ComponentType,
@@ -102,7 +103,8 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { pinMap, getComponentPins, pcbPinMap, getPcbComponentPins } from "../lib/pinmap";
 import { stepMcuSimulation, stopAllMcus } from "../lib/mcuRunner";
-import { calculatePinOffsetsForProtoboard, snapPointToProtoboardHole } from "../lib/protoboard_snap";
+import { calculatePinOffsetsForProtoboard, isComponentOnProtoboard, snapPointToProtoboardHole } from "../lib/protoboard_snap";
+import { ProtoboardPinContext } from "../lib/protoboardPinContext";
 import { simulateDC } from "../lib/simulator";
 import { TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { CanvasViewer3D } from "./CanvasViewer3D";
@@ -1246,6 +1248,22 @@ export function CanvasEditor() {
           transistor: "Q",
           transistor_pnp: "Q",
           capacitor_elec: "C",
+          capacitor_var: "VC",
+          audio_amp: "AMP",
+          microphone: "MIC",
+          photodiode: "PD",
+          phototransistor: "PT",
+          audio_jack: "J",
+          dc_jack: "DC",
+          terminal_block: "TB",
+          transformer: "TR",
+          fuse: "F",
+          led_rgb: "RGB",
+          temp_sensor: "TEMP",
+          current_sensor: "IS",
+          voltage_reg: "VR",
+          bridge_rectifier: "BR",
+          optocoupler: "OPT",
         };
 
         const count =
@@ -1263,6 +1281,7 @@ export function CanvasEditor() {
         else if (tool === "powersupply") defValue = "5V";
         else if (tool === "resistor") defValue = "1k";
         else if (tool === "capacitor" || tool === "capacitor_elec") defValue = "10uF";
+        else if (tool === "capacitor_var") defValue = "10-100pF";
         else if (tool === "inductor") defValue = "1mH";
         else if (tool === "transistor") defValue = "2N2222";
         else if (tool === "transistor_pnp") defValue = "2N3906";
@@ -1271,6 +1290,22 @@ export function CanvasEditor() {
         else if (tool === "ic") defValue = "LM358";
         else if (tool === "timer555") defValue = "NE555";
         else if (tool === "opamp") defValue = "LM741";
+        else if (tool === "oled") defValue = "SSD1306";
+        else if (tool === "audio_amp") defValue = "LM386";
+        else if (tool === "microphone") defValue = "Electret";
+        else if (tool === "photodiode") defValue = "BPW34";
+        else if (tool === "phototransistor") defValue = "BPW40";
+        else if (tool === "transformer") defValue = "220V/12V";
+        else if (tool === "fuse") defValue = "1A 250V";
+        else if (tool === "led_rgb") defValue = "RGB CC";
+        else if (tool === "temp_sensor") defValue = "DS18B20";
+        else if (tool === "current_sensor") defValue = "ACS712";
+        else if (tool === "voltage_reg") defValue = "LM7805";
+        else if (tool === "bridge_rectifier") defValue = "DB107";
+        else if (tool === "optocoupler") defValue = "PC817";
+        else if (tool === "audio_jack") defValue = "3.5mm TRS";
+        else if (tool === "dc_jack") defValue = "5.5x2.1mm";
+        else if (tool === "terminal_block") defValue = "2P 5.08mm";
         else if (tool === "lamp") defValue = "220V";
         else if (["arduino_uno", "attiny85", "raspberry_pi"].includes(tool)) defValue = "5V";
         else if (["esp32", "esp32s3", "esp32_cam", "xiao_esp32_sense", "stm32_bluepill", "esp8266"].includes(tool)) defValue = "3.3V";
@@ -1287,7 +1322,12 @@ export function CanvasEditor() {
         };
         const offsets = calculatePinOffsetsForProtoboard(newComp, snappedX, snappedY, elements);
         if (offsets) {
+          if (offsets.snappedBodyDelta && offsets.onProtoboard) {
+            newComp.x = Math.round((newComp.x + offsets.snappedBodyDelta.x) * 100) / 100;
+            newComp.y = Math.round((newComp.y + offsets.snappedBodyDelta.y) * 100) / 100;
+          }
           newComp.customProps.pinOffsets = offsets.pinOffsets;
+          newComp.customProps.onProtoboard = offsets.onProtoboard;
         }
         addElement(newComp);
       }
@@ -1430,7 +1470,41 @@ export function CanvasEditor() {
     let snappedY = snapToGrid(y);
 
     if (activeTool === "probe") {
-      setProbePos({ x: snappedX, y: snappedY });
+      let bestProbeX = snappedX;
+      let bestProbeY = snappedY;
+      let bestDist = Math.min(34, Math.max(22, 26 / Math.max(zoom, 0.5)));
+      let snapped = false;
+      elements.forEach((el) => {
+        if (el.type === "component") {
+          const comp = el as ComponentEntity;
+          if (comp.componentType === "digital_multimeter") return;
+          const rad = ((comp.rotation || 0) * Math.PI) / 180;
+          (getComponentPins(comp) || []).forEach((p: any) => {
+            const gx = comp.x + p.x * Math.cos(rad) - p.y * Math.sin(rad);
+            const gy = comp.y + p.x * Math.sin(rad) + p.y * Math.cos(rad);
+            const d = Math.hypot(x - gx, y - gy);
+            if (d < bestDist) {
+              bestDist = d;
+              bestProbeX = gx;
+              bestProbeY = gy;
+              snapped = true;
+            }
+          });
+        } else if (el.type === "wire") {
+          const w = el as WireEntity;
+          (w.points || []).forEach((p) => {
+            const d = Math.hypot(x - p.x, y - p.y);
+            if (d < bestDist) {
+              bestDist = d;
+              bestProbeX = p.x;
+              bestProbeY = p.y;
+              snapped = true;
+            }
+          });
+        }
+      });
+      setProbePos({ x: bestProbeX, y: bestProbeY });
+      setSnappedPin(snapped ? { x: bestProbeX, y: bestProbeY } : null);
     } else if (probePos) {
       setProbePos(null);
     }
@@ -2660,7 +2734,7 @@ export function CanvasEditor() {
                     break;
                   
                   default:
-                    SymbolView = GroundSymbol;
+                    SymbolView = EXTRA_SYMBOLS_MAP[comp.componentType] || GroundSymbol;
                 }
 
                 return (
@@ -2682,7 +2756,18 @@ export function CanvasEditor() {
                       
                       const offsets = calculatePinOffsetsForProtoboard(comp, newX, newY, elements);
                       if (offsets) {
-                        updates[0].updates.customProps = { ...comp.customProps, pinOffsets: offsets.pinOffsets };
+                        if (offsets.snappedBodyDelta && offsets.onProtoboard) {
+                          newX = Math.round((newX + offsets.snappedBodyDelta.x) * 100) / 100;
+                          newY = Math.round((newY + offsets.snappedBodyDelta.y) * 100) / 100;
+                          e.target.position({ x: newX, y: newY });
+                          updates[0].updates.x = newX;
+                          updates[0].updates.y = newY;
+                        }
+                        updates[0].updates.customProps = {
+                          ...comp.customProps,
+                          pinOffsets: offsets.pinOffsets,
+                          onProtoboard: offsets.onProtoboard,
+                        };
                       }
                       
                       const movedComponents = [comp];
@@ -2797,6 +2882,12 @@ export function CanvasEditor() {
                       }
                     }}
                   >
+                    <ProtoboardPinContext.Provider
+                      value={{
+                        hidePinDots: isComponentOnProtoboard(comp, elements),
+                        pinCoords: getComponentPins(comp) || [],
+                      }}
+                    >
                     <SymbolView
                       x={0}
                       y={0}
@@ -2871,7 +2962,55 @@ export function CanvasEditor() {
                       }
                       customProps={comp.customProps}
                       onUpdate={(updates) => updateElement(comp.id, updates)}
+                      isActive={
+                        isSimulating && circuitState.active.has(comp.id)
+                      }
+                      isBroken={
+                        isSimulating &&
+                        circuitState.readings[comp.id] === "BROKEN!"
+                      }
+                      draggable={false}
+                      id={comp.id}
+                      name={comp.name}
+                      probeSnapTargets={
+                        comp.componentType === "digital_multimeter"
+                          ? (() => {
+                              const targets: Array<{ x: number; y: number; label?: string }> = [];
+                              const mRad = ((comp.rotation || 0) * Math.PI) / 180;
+                              const cosM = Math.cos(-mRad);
+                              const sinM = Math.sin(-mRad);
+                              const toLocal = (gx: number, gy: number) => {
+                                const dx = gx - comp.x;
+                                const dy = gy - comp.y;
+                                return {
+                                  x: dx * cosM - dy * sinM,
+                                  y: dx * sinM + dy * cosM,
+                                };
+                              };
+                              elements.forEach((other) => {
+                                if (other.id === comp.id) return;
+                                if (other.type === "component") {
+                                  const oc = other as ComponentEntity;
+                                  const oRad = ((oc.rotation || 0) * Math.PI) / 180;
+                                  (getComponentPins(oc) || []).forEach((p: any, idx: number) => {
+                                    const gx = oc.x + p.x * Math.cos(oRad) - p.y * Math.sin(oRad);
+                                    const gy = oc.y + p.x * Math.sin(oRad) + p.y * Math.cos(oRad);
+                                    const loc = toLocal(gx, gy);
+                                    targets.push({ x: loc.x, y: loc.y, label: `${oc.name || oc.componentType}:${idx + 1}` });
+                                  });
+                                } else if (other.type === "wire") {
+                                  ((other as WireEntity).points || []).forEach((pt) => {
+                                    const loc = toLocal(pt.x, pt.y);
+                                    targets.push({ x: loc.x, y: loc.y });
+                                  });
+                                }
+                              });
+                              return targets;
+                            })()
+                          : undefined
+                      }
                     />
+                    </ProtoboardPinContext.Provider>
 
                     <Group
                       x={0}
@@ -3111,37 +3250,95 @@ export function CanvasEditor() {
                           let w = 40, h = 40;
                           let cx = 0, cy = 0;
                           const pins = getPcbComponentPins({ componentType, name: compName, customProps });
-                          
-                          if (pins && pins.length > 0) {
+                          const isUno = componentType === "arduino_uno";
+                          const isPi = componentType === "raspberry_pi";
+
+                          if (isUno) {
+                              w = 188;
+                              h = 128;
+                              cx = -6;
+                              cy = 0;
+                          } else if (isPi) {
+                              w = 196;
+                              h = 128;
+                              cx = 0;
+                              cy = 0;
+                          } else if (pins && pins.length > 0) {
                               const xs = pins.map((p: any) => p.x);
                               const ys = pins.map((p: any) => p.y);
-                              // Include origin to ensure the symbol's main body is also bounded
                               xs.push(0);
                               ys.push(0);
                               const minX = Math.min(...xs);
                               const maxX = Math.max(...xs);
                               const minY = Math.min(...ys);
                               const maxY = Math.max(...ys);
-                              w = (maxX - minX) + 20;
-                              h = (maxY - minY) + 20;
+                              w = Math.max(28, (maxX - minX) + 22);
+                              h = Math.max(28, (maxY - minY) + 22);
                               cx = (minX + maxX) / 2;
                               cy = (minY + maxY) / 2;
-                              if (w < 20) w = 20;
-                              if (h < 20) h = 20;
                           }
-                          const color = layer === "top" ? "#fbbf24" : "#60a5fa";
+
+                          const unoTopLabels = ["GND", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
+                          const unoPwrLabels = ["RST", "3V3", "5V", "GND", "GND", "VIN"];
+                          const unoAnalogLabels = ["A0", "A1", "A2", "A3", "A4", "A5"];
+                          const padColor = layer === "bottom" ? "#60a5fa" : "#d4af37";
                           return (
                              <Group x={x} y={y} rotation={rotation} draggable={false}>
                                 {/* Silkscreen outline */}
-                                <Rect x={cx - w/2} y={cy - h/2} width={w} height={h} fill="rgba(255,255,255,0.001)" stroke="white" strokeWidth={1.5} />
-                                {/* Pads exactly on the terminals */}
-                                {pins && pins.map((p, i) => (
+                                <Rect
+                                  x={cx - w/2}
+                                  y={cy - h/2}
+                                  width={w}
+                                  height={h}
+                                  fill={isUno ? "rgba(0, 115, 120, 0.14)" : isPi ? "rgba(22, 101, 52, 0.14)" : "rgba(255,255,255,0.02)"}
+                                  stroke="white"
+                                  strokeWidth={1.6}
+                                  cornerRadius={isUno || isPi ? 6 : 2}
+                                />
+                                {isUno && (
+                                  <>
+                                    {/* Mounting holes */}
+                                    {[[-88, -52], [76, -52], [-88, 52], [76, 52]].map(([hx, hy], idx) => (
+                                      <Group key={`mh-${idx}`} x={hx} y={hy}>
+                                        <Circle radius={4.5} stroke="#e2e8f0" strokeWidth={1.1} />
+                                        <Circle radius={2.4} fill="#0f0f13" />
+                                      </Group>
+                                    ))}
+                                    {/* USB-B & Barrel Jack outlines */}
+                                    <Rect x={-106} y={-34} width={28} height={26} stroke="#cbd5e1" strokeWidth={1.2} fill="rgba(148,163,184,0.12)" cornerRadius={2} />
+                                    <Text text="USB" x={-102} y={-24} fontSize={7} fill="#cbd5e1" />
+                                    <Rect x={-104} y={10} width={26} height={22} stroke="#cbd5e1" strokeWidth={1.2} fill="rgba(15,23,42,0.45)" cornerRadius={2} />
+                                    <Text text="UNO R3" x={-18} y={-8} fontSize={10} fontStyle="bold" fill="#e2e8f0" />
+                                    <Text text="POWER" x={-64} y={32} fontSize={6} fontStyle="bold" fill="#fca5a5" />
+                                    <Text text="ANALOG IN" x={18} y={32} fontSize={6} fontStyle="bold" fill="#c4b5fd" />
+                                    {/* Pin labels */}
+                                    {unoTopLabels.map((lbl, i) => (
+                                      <Text key={`ut-${i}`} text={lbl} x={-70 + i * 10} y={-44} fontSize={5.5} fill={lbl === "GND" ? "#38bdf8" : "#e2e8f0"} rotation={0} width={10} align="center" />
+                                    ))}
+                                    {unoPwrLabels.map((lbl, i) => (
+                                      <Text key={`up-${i}`} text={lbl} x={-70 + i * 10} y={40} fontSize={4.8} fill={lbl === "5V" || lbl === "VIN" ? "#fca5a5" : lbl === "3V3" ? "#fcd34d" : "#7dd3fc"} width={11} align="center" />
+                                    ))}
+                                    {unoAnalogLabels.map((lbl, i) => (
+                                      <Text key={`ua-${i}`} text={lbl} x={10 + i * 10} y={40} fontSize={5.5} fontStyle="bold" fill="#ddd6fe" width={10} align="center" />
+                                    ))}
+                                  </>
+                                )}
+                                {/* Silkscreen component value hint for other large boards */}
+                                {!isUno && value && (
+                                  <Text text={String(value)} x={cx - w/2 + 4} y={cy - 5} width={w - 8} align="center" fontSize={7} fill="#94a3b8" listening={false} />
+                                )}
+                                {/* Crisp non-overlapping annular rings */}
+                                {pins && pins.map((p, i) => {
+                                  const isUnoAnalog = isUno && i >= 20;
+                                  const ringRadius = isPi ? 2.6 : 3.2;
+                                  return (
                                     <Group key={i} x={p.x} y={p.y}>
-                                       <Circle radius={3} fill="#d4af37" />
-                                       <Circle radius={1.5} fill="#0f0f13" />
+                                      <Circle radius={ringRadius} fill={isUnoAnalog ? "#a78bfa" : padColor} stroke="#0f172a" strokeWidth={0.7} />
+                                      <Circle radius={ringRadius * 0.42} fill="#0f0f13" />
                                     </Group>
-                                ))}
-                                {selected && <Rect x={cx - w/2 - 2} y={cy - h/2 - 2} width={w + 4} height={h + 4} stroke="#a78bfa" strokeWidth={2} dash={[4,4]} listening={false} />}
+                                  );
+                                })}
+                                {selected && <Rect x={cx - w/2 - 3} y={cy - h/2 - 3} width={w + 6} height={h + 6} stroke="#a78bfa" strokeWidth={2} dash={[4,4]} listening={false} />}
                              </Group>
                           );
                       };
@@ -3282,29 +3479,15 @@ export function CanvasEditor() {
                       onUpdate={(updates) => updateElement(comp.id, updates)}
                     />
 
-                    <Group x={0} y={-30} rotation={-comp.rotation}>
+                    <Group x={minX} y={minY - 14} rotation={-comp.rotation}>
                       <Text
                         text={comp.name || ""}
-                        fill="#9ca3af"
-                        fontSize={12}
+                        fill="#e2e8f0"
+                        fontSize={11}
                         fontFamily="monospace"
+                        fontStyle="bold"
                       />
                     </Group>
-                    {/* Precision Pads for PCB */}
-                    {(getPcbComponentPins(comp)).map((p, idx) => (
-                      <Group key={`pad-${idx}`} x={p.x} y={p.y}>
-                        <Circle
-                          radius={3}
-                          fill={isSelected ? "#c084fc" : "#d4af37"}
-                          stroke="#1e293b"
-                          strokeWidth={1}
-                        />
-                        <Circle
-                          radius={1.2}
-                          fill="#0f172a"
-                        />
-                      </Group>
-                    ))}
                   </Group>
                 );
               }
@@ -3394,36 +3577,62 @@ export function CanvasEditor() {
                   Math.round(probePos.x / 5) * 5 +
                   "," +
                   Math.round(probePos.y / 5) * 5;
-                const volt = (circuitState as any).pointVoltages?.[ptId];
+                let volt = (circuitState as any).pointVoltages?.[ptId];
+                // Fuzzy lookup if slightly off 5px grid
+                if (volt === undefined && (circuitState as any).pointVoltages) {
+                  const pv = (circuitState as any).pointVoltages;
+                  let bestD = 12;
+                  for (const key of Object.keys(pv)) {
+                    const [kx, ky] = key.split(",").map(Number);
+                    const d = Math.hypot(probePos.x - kx, probePos.y - ky);
+                    if (d < bestD) {
+                      bestD = d;
+                      volt = pv[key];
+                    }
+                  }
+                }
+                const hasContact = volt !== undefined && !isNaN(volt) && isFinite(volt);
 
                 return (
-                  <Group x={probePos.x} y={probePos.y}>
+                  <Group x={probePos.x} y={probePos.y} listening={false}>
+                    {snappedPin && (
+                      <Circle
+                        x={0}
+                        y={0}
+                        radius={10}
+                        fill="rgba(34, 197, 94, 0.22)"
+                        stroke="#22c55e"
+                        strokeWidth={1.8}
+                      />
+                    )}
                     <Line
                       points={[0, 0, 10, -10, 10, -30]}
-                      stroke="#f59e0b"
+                      stroke={hasContact ? "#22c55e" : "#f59e0b"}
                       strokeWidth={2}
                     />
-                    <Circle x={0} y={0} radius={4} fill="#f59e0b" />
+                    <Circle x={0} y={0} radius={4} fill={hasContact ? "#22c55e" : "#f59e0b"} />
                     <Rect
                       x={8}
-                      y={-45}
-                      width={40}
-                      height={15}
-                      fill="#111827"
-                      cornerRadius={2}
-                      stroke="#f59e0b"
-                      strokeWidth={1}
+                      y={-48}
+                      width={56}
+                      height={18}
+                      fill="#0f172a"
+                      cornerRadius={3}
+                      stroke={hasContact ? "#22c55e" : "#f59e0b"}
+                      strokeWidth={1.2}
                     />
                     <Text
-                      x={10}
-                      y={-41}
+                      x={11}
+                      y={-43}
+                      width={50}
+                      align="center"
                       text={
-                        volt !== undefined && !isNaN(volt) && isFinite(volt)
-                          ? `${volt >= 1e-3 || volt === 0 ? volt.toFixed(2) : (volt * 1000).toFixed(2)} ${Math.abs(volt) < 1e-3 && volt !== 0 ? "mV" : "V"}`
+                        hasContact
+                          ? `${Math.abs(volt) >= 1e-3 || volt === 0 ? volt.toFixed(2) : (volt * 1000).toFixed(1)} ${Math.abs(volt) < 1e-3 && volt !== 0 ? "mV" : "V"}`
                           : "N/C"
                       }
-                      fill="#10b981"
-                      fontSize={8}
+                      fill={hasContact ? "#4ade80" : "#fbbf24"}
+                      fontSize={9}
                       fontFamily="monospace"
                       fontStyle="bold"
                     />

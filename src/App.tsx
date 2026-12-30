@@ -14,6 +14,7 @@ import { FootprintEditor } from './components/FootprintEditor';
 import { AIAssistantChat } from './components/AIAssistantChat';
 import { auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { heartbeatPresenceInFirestore } from './lib/firestoreStore';
 import { stepMcuSimulation, stopAllMcus } from './lib/mcuRunner';
 import { simulateDC } from './lib/simulator';
 import { pinMap } from './lib/pinmap';
@@ -116,6 +117,14 @@ function EditorLayout() {
           if (user) {
             (window as any).guestAuthBypass = false;
             setIsAuthenticated(true);
+            if (user.uid && user.uid !== 'guest') {
+              heartbeatPresenceInFirestore(user.uid, {
+                email: user.email || '',
+                displayName: user.displayName || (user.email ? String(user.email).split('@')[0] : 'Maker'),
+                photoDataUrl: user.photoURL || '',
+                isLogin: true,
+              }).catch(() => {});
+            }
           } else if (!(window as any).guestAuthBypass) {
             setIsAuthenticated(false);
           }
@@ -125,6 +134,14 @@ function EditorLayout() {
           if (user) {
             (window as any).guestAuthBypass = false;
             setIsAuthenticated(true);
+            if (user.uid) {
+              heartbeatPresenceInFirestore(user.uid, {
+                email: user.email || '',
+                displayName: user.displayName || (user.email ? String(user.email).split('@')[0] : 'Maker'),
+                photoDataUrl: user.photoURL || '',
+                isLogin: true,
+              }).catch(() => {});
+            }
           } else if (!(window as any).guestAuthBypass) {
             setIsAuthenticated(false);
           }

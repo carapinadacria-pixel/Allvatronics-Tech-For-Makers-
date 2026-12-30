@@ -124,6 +124,56 @@ export function stepMcuSimulation(elements: any[], isSimulating: boolean, global
         map: (x: number, inMin: number, inMax: number, outMin: number, outMax: number) =>
           inMax === inMin ? outMin : Math.round(((x - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin),
         constrain: (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),
+        random: (a: number, b?: number) => {
+          if (b === undefined) return Math.floor(Math.random() * Math.max(1, Number(a) || 1));
+          const min = Number(a) || 0;
+          const max = Number(b) || min + 1;
+          return Math.floor(Math.random() * (max - min)) + min;
+        },
+        pulseIn: (_pin: any, _val: any) => {
+          // Simulated HC-SR04 echo duration (~58 us/cm)
+          const distCm = Math.max(2, Math.min(400, Number((window as any)._simUltrasonicCm ?? 25)));
+          return Math.round(distCm * 58);
+        },
+        tone: (pin: any, freq: number, dur?: number) => {
+          Mcu.analogWrite(pin, 128);
+          Mcu.state._toneFreq = Number(freq) || 440;
+          if (dur && Number(dur) > 0) {
+            setTimeout(() => {
+              Mcu.digitalWrite(pin, 0);
+            }, Number(dur));
+          }
+        },
+        noTone: (pin: any) => {
+          Mcu.digitalWrite(pin, 0);
+          Mcu.state._toneFreq = 0;
+        },
+        createServo: () => {
+          let attachedPin: any = null;
+          let angle = 90;
+          return {
+            attach: (pin: any) => {
+              attachedPin = pin;
+              Mcu.pinMode(pin, 1);
+            },
+            write: (deg: number) => {
+              angle = Math.max(0, Math.min(180, Number(deg) || 0));
+              if (attachedPin !== null) {
+                const pwm = Math.round((angle / 180) * 255);
+                Mcu.analogWrite(attachedPin, pwm);
+              }
+            },
+            read: () => angle,
+            detach: () => {
+              attachedPin = null;
+            },
+          };
+        },
+        createDHT: () => ({
+          begin: () => {},
+          readTemperature: () => Number((window as any)._simAmbientTemp ?? 26.5),
+          readHumidity: () => Number((window as any)._simAmbientHumidity ?? 58.0),
+        }),
         serialPrint: (txt: any) => {
           window.dispatchEvent(new CustomEvent('mcu-serial', { detail: String(txt) }));
         },
@@ -320,7 +370,11 @@ export function stepMcuSimulation(elements: any[], isSimulating: boolean, global
     };
 
     Mcu.analogRead = (pin: any) => {
-      const v = getPinVoltage(pin);
+      const resolvedPin =
+        pType === 'arduino_uno' && typeof pin === 'number' && pin >= 0 && pin <= 5
+          ? `A${pin}`
+          : pin;
+      const v = getPinVoltage(resolvedPin);
       let adc = Math.round((v / vHigh) * 1023);
       if (adc < 0) adc = 0;
       if (adc > 1023) adc = 1023;

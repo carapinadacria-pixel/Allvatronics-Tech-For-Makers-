@@ -372,11 +372,11 @@ export function CourseLiveCallRoom({
           (sig) => {
             if (cancelled || !sig.fromUserId || sig.fromUserId === effectiveUserId) return;
             if (sig.type === 'offer' && sig.sdp) {
-              handleOffer(sig.fromUserId, sig.fromName, sig.sdp);
+              void handleOffer(sig.fromUserId, sig.fromName, sig.sdp).catch(() => {});
             } else if (sig.type === 'answer' && sig.sdp) {
-              handleAnswer(sig.fromUserId, sig.sdp);
+              void handleAnswer(sig.fromUserId, sig.sdp).catch(() => {});
             } else if (sig.type === 'ice' && sig.candidate) {
-              handleIce(sig.fromUserId, sig.candidate);
+              void handleIce(sig.fromUserId, sig.candidate).catch(() => {});
             }
           },
           () => {
@@ -415,7 +415,7 @@ export function CourseLiveCallRoom({
               });
               const shouldOffer = effectiveUserId > p.userId;
               if (shouldOffer && !peerConnsRef.current.has(p.userId)) {
-                initiateOfferToPeer(p.userId, p.displayName);
+                void initiateOfferToPeer(p.userId, p.displayName).catch(() => {});
               }
             }
           },
@@ -443,7 +443,7 @@ export function CourseLiveCallRoom({
           }
           if (ev.type === 'rtc:peer_joined' && ev.peer && ev.peer.userId !== effectiveUserId) {
             upsertRemotePeer(ev.peer.userId, ev.peer.displayName, null);
-            initiateOfferToPeer(ev.peer.userId, ev.peer.displayName);
+            initiateOfferToPeer(ev.peer.userId, ev.peer.displayName).catch(() => {});
             return;
           }
           if (ev.type === 'rtc:offer' && ev.fromUserId && ev.sdp) {
@@ -472,7 +472,13 @@ export function CourseLiveCallRoom({
       }
     };
 
-    startRoom();
+    startRoom().catch((err) => {
+      if (!cancelled) {
+        setMediaError(
+          err?.message || 'Não foi possível ligar à sala em direto neste momento.'
+        );
+      }
+    });
 
     return () => {
       cancelled = true;

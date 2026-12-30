@@ -33,6 +33,7 @@ export interface ChatMessage {
   sender: 'ai' | 'user';
   text: string;
   imageBase64?: string;
+  createdAt?: string;
 }
 
 export interface ToastMessage {
@@ -309,8 +310,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
   const creatorChatMessagesRef = useRef<ChatMessage[]>(creatorChatMessages);
+  const aiWorkingRef = useRef(aiWorking);
   chatMessagesRef.current = chatMessages;
   creatorChatMessagesRef.current = creatorChatMessages;
+  aiWorkingRef.current = aiWorking;
 
   const elementsRef = useRef(elements);
   const pcbElementsRef = useRef(pcbElements);
@@ -362,26 +365,36 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         doc(db, 'user_chats', uid),
         (snap) => {
           if (!isMounted || activeUserUidRef.current !== uid) return;
-          skipElectronicsSyncRef.current = true;
           if (!snap.exists()) {
-            setChatMessages([]);
-            try {
-              localStorage.removeItem(getElectronicsChatKey(uid));
-            } catch {}
-          } else {
-            const data = snap.data();
-            const msgs = Array.isArray(data.messages) ? data.messages : [];
-            setChatMessages(msgs);
-            try {
-              localStorage.setItem(getElectronicsChatKey(uid), JSON.stringify(msgs));
-            } catch {}
+            // Never wipe local chat history when Firestore doc doesn't exist yet
+            // (e.g., new user, unverified email, or before first save completes).
+            return;
           }
-          setTimeout(() => {
-            skipElectronicsSyncRef.current = false;
-          }, 80);
+          if (aiWorkingRef.current.electronics) return;
+          const data = snap.data();
+          const remoteMsgs = Array.isArray(data.messages) ? data.messages : [];
+          setChatMessages((localPrev) => {
+            const localHasUser = localPrev.some((m) => m.sender === 'user');
+            const remoteHasUser = remoteMsgs.some((m: any) => m.sender === 'user');
+            // Protect newer unsaved local messages (e.g., unverified write failure or pending debounce)
+            if (localHasUser && (!remoteHasUser || localPrev.length > remoteMsgs.length)) {
+              return localPrev;
+            }
+            if (remoteMsgs.length === 0 && localPrev.length > 0) {
+              return localPrev;
+            }
+            skipElectronicsSyncRef.current = true;
+            try {
+              localStorage.setItem(getElectronicsChatKey(uid), JSON.stringify(remoteMsgs.slice(-100)));
+            } catch {}
+            setTimeout(() => {
+              skipElectronicsSyncRef.current = false;
+            }, 120);
+            return remoteMsgs;
+          });
         },
         (err) => {
-          console.error('Error loading electronics assistant chat:', err);
+          console.warn('Error loading electronics assistant chat (keeping local copy):', err);
         }
       );
 
@@ -390,26 +403,33 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         doc(db, 'allvacreator_chats', uid),
         (snap) => {
           if (!isMounted || activeUserUidRef.current !== uid) return;
-          skipCreatorSyncRef.current = true;
           if (!snap.exists()) {
-            setCreatorChatMessages([]);
-            try {
-              localStorage.removeItem(getCreatorChatKey(uid));
-            } catch {}
-          } else {
-            const data = snap.data();
-            const msgs = Array.isArray(data.messages) ? data.messages : [];
-            setCreatorChatMessages(msgs);
-            try {
-              localStorage.setItem(getCreatorChatKey(uid), JSON.stringify(msgs));
-            } catch {}
+            return;
           }
-          setTimeout(() => {
-            skipCreatorSyncRef.current = false;
-          }, 80);
+          if (aiWorkingRef.current.creator) return;
+          const data = snap.data();
+          const remoteMsgs = Array.isArray(data.messages) ? data.messages : [];
+          setCreatorChatMessages((localPrev) => {
+            const localHasUser = localPrev.some((m) => m.sender === 'user');
+            const remoteHasUser = remoteMsgs.some((m: any) => m.sender === 'user');
+            if (localHasUser && (!remoteHasUser || localPrev.length > remoteMsgs.length)) {
+              return localPrev;
+            }
+            if (remoteMsgs.length === 0 && localPrev.length > 0) {
+              return localPrev;
+            }
+            skipCreatorSyncRef.current = true;
+            try {
+              localStorage.setItem(getCreatorChatKey(uid), JSON.stringify(remoteMsgs.slice(-100)));
+            } catch {}
+            setTimeout(() => {
+              skipCreatorSyncRef.current = false;
+            }, 120);
+            return remoteMsgs;
+          });
         },
         (err) => {
-          console.error('Error loading AllvaCreator AI chat:', err);
+          console.warn('Error loading AllvaCreator AI chat (keeping local copy):', err);
         }
       );
     };
@@ -462,6 +482,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         id: m.id,
         sender: m.sender,
         text: (m.text || '').slice(0, 8000),
+        ...(m.createdAt ? { createdAt: m.createdAt } : {}),
       }));
 
       setDoc(
@@ -469,9 +490,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         {
           messages: sanitized,
           updatedAt: serverTimestamp(),
-        }
-      ).catch(console.error);
-    }, 900);
+        },
+        { merge: true }
+      ).catch((err) => {
+        console.warn('Could not sync electronics chat to cloud (saved locally):', err?.message || err);
+      });
+    }, 350);
 
     return () => clearTimeout(timer);
   }, [chatMessages, activeUserUid]);
@@ -497,6 +521,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         id: m.id,
         sender: m.sender,
         text: (m.text || '').slice(0, 8000),
+        ...(m.createdAt ? { createdAt: m.createdAt } : {}),
       }));
 
       setDoc(
@@ -504,9 +529,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         {
           messages: sanitized,
           updatedAt: serverTimestamp(),
-        }
-      ).catch(console.error);
-    }, 900);
+        },
+        { merge: true }
+      ).catch((err) => {
+        console.warn('Could not sync creator chat to cloud (saved locally):', err?.message || err);
+      });
+    }, 350);
 
     return () => clearTimeout(timer);
   }, [creatorChatMessages, activeUserUid]);
@@ -551,7 +579,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearChatHistory = useCallback((ctx: ChatContextType, initialText: string) => {
-    const initialMsg: ChatMessage = { id: Date.now().toString(), sender: 'ai', text: initialText };
+    const initialMsg: ChatMessage = {
+      id: Date.now().toString(),
+      sender: 'ai',
+      text: initialText,
+      createdAt: new Date().toISOString(),
+    };
     const uid = activeUserUidRef.current;
     const user = auth?.currentUser;
     if (ctx === 'creator') {
@@ -602,6 +635,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         sender: 'user',
         text: promptText || 'Converter foto de circuito em esquemático e PCB 2D e 3D.',
         imageBase64: normalizedImage,
+        createdAt: new Date().toISOString(),
       };
       setChatMessages(prev => [...prev, userMsg]);
 
@@ -626,7 +660,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           {
             id: (Date.now() + 1).toString(),
             sender: 'ai',
-            text: `⚠️ Não foi possível converter a foto: ${msg}`,
+            text: language === 'en' ? `⚠️ Could not convert photo: ${msg}` : `⚠️ Não foi possível converter a foto: ${msg}`,
+            createdAt: new Date().toISOString(),
           },
         ]);
         showToast(msg, 'error');
@@ -654,25 +689,36 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       const pcbCompCount = (data.pcbElements || []).filter((e: any) => e.type === 'pcb_component').length;
       const traceCount = (data.pcbElements || []).filter((e: any) => e.type === 'trace').length;
 
-      const aiReplyText = `✨ **Circuito Reconhecido e Desenhado com Sucesso!**\n\n**Projeto:** ${data.projectName || 'Circuito Convertido'}\n${data.description || ''}\n\n**Componentes Detectados:**\n${detectedList || 'Componentes identificados na foto.'}\n\n📊 **Estatísticas no Editor:**\n- **Esquemático 2D:** ${schCount} componentes, ${wireCount} conexões de fios desenhadas.\n- **Placa PCB 2D & 3D:** Placa base gerada com ${pcbCompCount} footprints e ${traceCount} trilhas de cobre.\n\n*O circuito já está desenhado na sua área de trabalho! Use os botões abaixo para alternar entre as visualizações:*`;
+      const aiReplyText =
+        language === 'en'
+          ? `✨ **Circuit Recognized and Drawn Successfully!**\n\n**Project:** ${data.projectName || 'Converted Circuit'}\n${data.description || ''}\n\n**Detected Components:**\n${detectedList || 'Components identified in the photo.'}\n\n📊 **Editor Statistics:**\n- **2D Schematic:** ${schCount} components, ${wireCount} wire connections drawn.\n- **2D & 3D PCB:** Base board generated with ${pcbCompCount} footprints and ${traceCount} copper traces.\n\n*The circuit is now ready in your workspace! Use the buttons below to switch views:*`
+          : `✨ **Circuito Reconhecido e Desenhado com Sucesso!**\n\n**Projeto:** ${data.projectName || 'Circuito Convertido'}\n${data.description || ''}\n\n**Componentes Detectados:**\n${detectedList || 'Componentes identificados na foto.'}\n\n📊 **Estatísticas no Editor:**\n- **Esquemático 2D:** ${schCount} componentes, ${wireCount} conexões de fios desenhadas.\n- **Placa PCB 2D & 3D:** Placa base gerada com ${pcbCompCount} footprints e ${traceCount} trilhas de cobre.\n\n*O circuito já está desenhado na sua área de trabalho! Use os botões abaixo para alternar entre as visualizações:*`;
 
-      setChatMessages(prev => [
-        ...prev,
-        { id: (Date.now() + 1).toString(), sender: 'ai', text: aiReplyText },
-      ]);
-      showToast('Allva AI concluiu a conversão da foto!', 'success');
-    } catch (err: any) {
-      console.warn('[Convert Photo Error]:', err?.message || err);
-      const errMsg =
-        err?.name === 'AbortError'
-          ? 'Tempo limite excedido ao analisar a imagem. Tente uma foto mais nítida.'
-          : err?.message || 'Erro de comunicação';
       setChatMessages(prev => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           sender: 'ai',
-          text: `⚠️ Não foi possível converter a foto: ${errMsg}.`,
+          text: aiReplyText,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      showToast(language === 'en' ? 'Allva AI finished converting the photo!' : 'Allva AI concluiu a conversão da foto!', 'success');
+    } catch (err: any) {
+      console.warn('[Convert Photo Error]:', err?.message || err);
+      const errMsg =
+        err?.name === 'AbortError'
+          ? language === 'en'
+            ? 'Timed out while analyzing the image. Try a clearer photo.'
+            : 'Tempo limite excedido ao analisar a imagem. Tente uma foto mais nítida.'
+          : err?.message || (language === 'en' ? 'Communication error' : 'Erro de comunicação');
+      setChatMessages(prev => [
+        ...prev,
+        {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: language === 'en' ? `⚠️ Could not convert photo: ${errMsg}.` : `⚠️ Não foi possível converter a foto: ${errMsg}.`,
+          createdAt: new Date().toISOString(),
         },
       ]);
       showToast(errMsg, 'error');
@@ -680,7 +726,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       clearTimeout(requestTimeout);
       setAiWorking(prev => ({ ...prev, electronics: false }));
     }
-  }, [showToast]);
+  }, [showToast, language]);
 
   const sendChatMessage = useCallback(async ({
     context,
@@ -701,6 +747,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       id: Date.now().toString(),
       sender: 'user',
       text: userText,
+      createdAt: new Date().toISOString(),
       ...(imageBase64 ? { imageBase64 } : {}),
     };
 
@@ -767,15 +814,25 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           }
         }
       } else if (replyText.includes('build_3d') && replyText.includes('```')) {
-        replyText = replyText.replace(/```(?:json)?[\s\S]*?(?:```|$)/i, '\n*(A estrutura 3D foi processada na área de trabalho 3D...)*\n');
+        replyText = replyText.replace(
+          /```(?:json)?[\s\S]*?(?:```|$)/i,
+          language === 'en'
+            ? '\n*(The 3D structure was processed in the 3D workspace...)*\n'
+            : '\n*(A estrutura 3D foi processada na área de trabalho 3D...)*\n'
+        );
       }
 
       return replyText.trim();
     };
 
+    const controller = new AbortController();
+    const timeoutMs = context === 'creator' ? 95000 : 50000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
       const response = await fetch('/api/ai-chat', {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream, application/json',
@@ -786,6 +843,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           circuit: modeRef.current === 'schematic' ? elementsRef.current : pcbElementsRef.current,
           allvaCreatorMode: context === 'creator',
           creatorParts: context === 'creator' ? creatorPartsRef.current : undefined,
+          language,
           stream: true,
         }),
       });
@@ -804,7 +862,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         console.warn('[Allva AI Chat]:', errMsg);
         setTargetMessages(prev => [
           ...prev,
-          { id: (Date.now() + 1).toString(), sender: 'ai', text: `⚠️ ${errMsg}` },
+          { id: (Date.now() + 1).toString(), sender: 'ai', text: `⚠️ ${errMsg}`, createdAt: new Date().toISOString() },
         ]);
         showToast(errMsg, 'error');
         return;
@@ -815,10 +873,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         const aiMsgId = (Date.now() + 1).toString();
         setTargetMessages(prev => [
           ...prev,
-          { id: aiMsgId, sender: 'ai', text: '...' },
+          { id: aiMsgId, sender: 'ai', text: '...', createdAt: new Date().toISOString() },
         ]);
 
+        let lastRenderedText = '';
+        let receivedDoneOrError = false;
         const updateStreamBubble = (nextText: string) => {
+          lastRenderedText = nextText;
           setTargetMessages(prev =>
             prev.map(m => (m.id === aiMsgId ? { ...m, text: nextText } : m))
           );
@@ -874,6 +935,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                 );
               }
             } else if (eventType === 'error' && payload) {
+              receivedDoneOrError = true;
               const rawErr = payload.error || (language === 'en' ? 'Error generating response.' : 'Erro ao gerar resposta com a Allva AI.');
               const errMsg =
                 language === 'en' && rawErr.includes('cota de IA esgotou')
@@ -884,10 +946,23 @@ export function EditorProvider({ children }: { children: ReactNode }) {
               updateStreamBubble(`⚠️ ${errMsg}`);
               showToast(errMsg, 'error');
             } else if (eventType === 'done' && payload) {
+              receivedDoneOrError = true;
               const finalReply = applyFinalReply(payload.reply, payload.actionData);
               updateStreamBubble(finalReply);
-              showToast('Allva AI concluiu a resposta!', 'success');
+              showToast(language === 'en' ? 'Allva AI finished responding!' : 'Allva AI concluiu a resposta!', 'success');
             }
+          }
+        }
+        // Recover cleanly if stream ended without an explicit done/error event
+        if (!receivedDoneOrError) {
+          if (lastRenderedText && lastRenderedText !== '...') {
+            updateStreamBubble(lastRenderedText);
+          } else {
+            updateStreamBubble(
+              language === 'en'
+                ? '⚠️ The AI response was interrupted. Please try sending your message again.'
+                : '⚠️ A resposta da IA foi interrompida. Por favor, tente enviar novamente.'
+            );
           }
         }
         return;
@@ -897,22 +972,37 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       const finalReply = applyFinalReply(data.reply, data.actionData);
       setTargetMessages(prev => [
         ...prev,
-        { id: (Date.now() + 1).toString(), sender: 'ai', text: finalReply },
+        { id: (Date.now() + 1).toString(), sender: 'ai', text: finalReply, createdAt: new Date().toISOString() },
       ]);
-      showToast('Allva AI concluiu a resposta!', 'success');
+      showToast(language === 'en' ? 'Allva AI finished responding!' : 'Allva AI concluiu a resposta!', 'success');
     } catch (err: any) {
       console.warn('[Allva AI Chat Error]:', err?.message || err);
-      let errorText = 'Ocorreu um erro ao comunicar com a IA. Por favor, tente novamente.';
-      if (err?.message && (err.message.includes('503') || err.message.includes('overloaded') || err.message.includes('high demand'))) {
-        errorText = 'A IA está com alta demanda no momento. Por favor, tente novamente em alguns instantes.';
+      let errorText =
+        language === 'en'
+          ? 'An error occurred while communicating with the AI. Please try again.'
+          : 'Ocorreu um erro ao comunicar com a IA. Por favor, tente novamente.';
+      if (err?.name === 'AbortError') {
+        errorText =
+          language === 'en'
+            ? '⚠️ The AI took too long to respond and timed out. Please try a shorter prompt or retry.'
+            : '⚠️ A IA demorou demasiado a responder. Tente novamente com um pedido mais curto.';
+      } else if (err?.message && (err.message.includes('503') || err.message.includes('overloaded') || err.message.includes('high demand'))) {
+        errorText =
+          language === 'en'
+            ? 'The AI is currently under high demand. Please try again in a few moments.'
+            : 'A IA está com alta demanda no momento. Por favor, tente novamente em alguns instantes.';
       } else if (err?.message) {
         errorText = `⚠️ ${err.message}`;
       }
-      setTargetMessages(prev => [
-        ...prev,
-        { id: (Date.now() + 1).toString(), sender: 'ai', text: errorText },
-      ]);
+      setTargetMessages(prev => {
+        const last = prev[prev.length - 1];
+        if (last && last.sender === 'ai' && last.text === '...') {
+          return [...prev.slice(0, -1), { ...last, text: errorText }];
+        }
+        return [...prev, { id: (Date.now() + 1).toString(), sender: 'ai', text: errorText, createdAt: new Date().toISOString() }];
+      });
     } finally {
+      clearTimeout(timeoutId);
       setAiWorking(prev => ({ ...prev, [context]: false }));
     }
   }, [addElement, convertPhotoFromChat, language, showToast]);

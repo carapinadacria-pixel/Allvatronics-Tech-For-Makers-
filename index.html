@@ -17,8 +17,18 @@
         }
       });
       window.addEventListener('unhandledrejection', function(event) {
-        var reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Unknown rejection';
-        console.error('[AllvaTronics Unhandled Rejection]', reason);
+        var raw = event && event.reason;
+        var reason = raw ? (raw.message || String(raw)) : 'Unknown rejection';
+        if (
+          raw &&
+          (raw.name === 'AbortError' ||
+            reason.indexOf('ResizeObserver') !== -1 ||
+            reason.indexOf('The operation was aborted') !== -1)
+        ) {
+          event.preventDefault();
+          return;
+        }
+        console.error('[AllvaTronics Unhandled Rejection] ' + reason);
       });
     </script>
     <div id="root"></div>

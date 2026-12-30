@@ -110,14 +110,21 @@ export function Sidebar() {
     { type: "resistor", icon: Zap, label: "Resistor" },
     { type: "capacitor", icon: CircleDot, label: isEn ? "Ceramic Cap" : "Cap Cerâmico" },
     { type: "capacitor_elec", icon: CircleDot, label: isEn ? "Electrolytic Cap" : "Cap Eletrolítico" },
+    { type: "capacitor_var", icon: RotateCw, label: isEn ? "Variable Cap" : "Cap Variável" },
     { type: "potentiometer", icon: RotateCw, label: isEn ? "Potentiometer" : "Potenciômetro" },
     { type: "inductor", icon: Activity, label: isEn ? "Inductor" : "Indutor" },
+    { type: "transformer", icon: Activity, label: isEn ? "Transformer" : "Transformador" },
+    { type: "fuse", icon: Zap, label: isEn ? "Fuse 5x20mm" : "Fusível 5x20mm" },
   ];
 
   const semiconductorItems: { type: ToolType; icon: any; label: string }[] = [
     { type: "diode", icon: ArrowRightToLine, label: isEn ? "Diode" : "Diodo" },
     { type: "zener_diode", icon: ArrowRightToLine, label: isEn ? "Zener Diode" : "Diodo Zener" },
+    { type: "bridge_rectifier", icon: Layers, label: isEn ? "Bridge Rectifier" : "Ponte Retificadora" },
+    { type: "photodiode", icon: Lightbulb, label: isEn ? "Photodiode" : "Fotodiodo" },
+    { type: "phototransistor", icon: Layers, label: isEn ? "Phototransistor" : "Fototransistor" },
     { type: "led", icon: Lightbulb, label: "LED" },
+    { type: "led_rgb", icon: Lightbulb, label: "LED RGB" },
     { type: "lamp", icon: Lightbulb, label: isEn ? "Lamp" : "Lâmpada" },
     { type: "transistor", icon: Layers, label: "NPN" },
     { type: "transistor_pnp", icon: Layers, label: "PNP" },
@@ -128,6 +135,9 @@ export function Sidebar() {
   const icItems: { type: ToolType; icon: any; label: string }[] = [
     { type: "timer555", icon: BoxSelect, label: "555 Timer" },
     { type: "opamp", icon: Play, label: isEn ? "Op-Amp" : "Amp Op" },
+    { type: "audio_amp", icon: Volume2, label: isEn ? "Audio Amp LM386" : "Amp Áudio LM386" },
+    { type: "voltage_reg", icon: Cpu, label: isEn ? "Regulator LM7805" : "Regulador LM7805" },
+    { type: "optocoupler", icon: BoxSelect, label: isEn ? "Optocoupler PC817" : "Optoacoplador PC817" },
     { type: "logic_and", icon: Waypoints, label: "AND" },
     { type: "logic_or", icon: Waypoints, label: "OR" },
     { type: "logic_nand", icon: Waypoints, label: "NAND" },
@@ -140,6 +150,8 @@ export function Sidebar() {
     { type: "powersupply", icon: PlugZap, label: "DC" },
     { type: "battery", icon: BatteryIcon, label: isEn ? "Battery" : "Bateria" },
     { type: "ac_source", icon: Activity, label: "AC" },
+    { type: "dc_jack", icon: PlugZap, label: isEn ? "DC Jack Input" : "Entrada DC Jack" },
+    { type: "terminal_block", icon: BoxSelect, label: isEn ? "Screw Terminal" : "Borne Parafuso" },
     { type: "ground", icon: TriangleAlert, label: "GND" },
   ];
 
@@ -164,9 +176,11 @@ export function Sidebar() {
   const electroItems: { type: ToolType; icon: any; label: string }[] = [
     { type: "switch", icon: ToggleLeft, label: isEn ? "Pushbutton" : "Pulsador" },
     { type: "buzzer", icon: Volume2, label: "Buzzer" },
+    { type: "microphone", icon: Volume2, label: isEn ? "Microphone" : "Microfone" },
+    { type: "audio_jack", icon: PlugZap, label: isEn ? "Audio Jack 3.5mm" : "Jack Áudio 3.5mm" },
     { type: "relay", icon: Ratio, label: isEn ? "Relay" : "Relé" },
     { type: "relay_module", icon: Ratio, label: isEn ? "Relay Module" : "Módulo Relé" },
-    { type: "oled", icon: Monitor, label: "OLED" },
+    { type: "oled", icon: Monitor, label: "OLED (SSD1306)" },
     { type: "seven_segment", icon: Monitor, label: "7-Seg" },
     { type: "motor", icon: Fan, label: isEn ? "DC Motor" : "Motor DC" },
     { type: "stepper_motor", icon: Fan, label: isEn ? "Stepper Motor" : "Motor de Passo" },
@@ -180,9 +194,11 @@ export function Sidebar() {
   const sensorItems: { type: ToolType; icon: any; label: string }[] = [
     { type: "ldr", icon: Activity, label: "LDR" },
     { type: "ntc", icon: Activity, label: "NTC" },
+    { type: "temp_sensor", icon: Activity, label: isEn ? "Temp Sensor (DS18B20)" : "Temp (DS18B20/LM35)" },
+    { type: "current_sensor", icon: Activity, label: isEn ? "Current Sensor (ACS712)" : "Corrente (ACS712)" },
     { type: "ultrasonic", icon: Activity, label: isEn ? "HC-SR04 Ultrasonic" : "Ultrassônico HC-SR04" },
     { type: "hc05", icon: Cpu, label: "Bluetooth HC-05" },
-    { type: "dht11", icon: Activity, label: "DHT11" },
+    { type: "dht11", icon: Activity, label: "DHT11 / DHT22" },
     { type: "esp8266", icon: Cpu, label: "Wi-Fi ESP8266" },
     { type: "gas_sensor", icon: Activity, label: isEn ? "MQ-2 Gas Sensor" : "Gás MQ-2" },
     { type: "accelerometer", icon: Activity, label: isEn ? "Accelerometer" : "Acelerômetro" },

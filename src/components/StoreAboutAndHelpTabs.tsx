@@ -449,9 +449,13 @@ export function StoreHelpPartnersTab({
     if (!overrideText) setChatInput('');
     setChatLoading(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+
     try {
       const response = await fetch('/api/store-assistant', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: nextHistory.map((m) => ({ sender: m.sender, text: m.text })),
@@ -462,16 +466,28 @@ export function StoreHelpPartnersTab({
       if (!response.ok || !data.reply) {
         const lower = question.toLowerCase();
         let fallbackReply = isEn
-          ? 'AllvaTronics delivers to all 21 provinces of Angola (free pickup in Lubango HQ). We accept Multicaixa Express (975 341 864) and Banco Atlântico / BAI IBAN. Use the Partnerships or Affiliates tab next to this chat for instant registration!'
-          : 'A AllvaTronics entrega nas 21 províncias de Angola (levantamento gratuito em Lubango). Aceitamos Multicaixa Express (975 341 864) e IBAN Banco Atlântico / BAI. Use as abas Parcerias ou Afiliados aqui ao lado para registar-se!';
-        if (/(parcer|escol|forneced|partner|school|formador|trainer)/.test(lower)) {
+          ? 'AllvaTronics Pro has: **Schematic/PCB Editor** (with new parts + OLED SSD1306/SH1106 + magnetic multimeter), **AllvaCreator 3D**, **Store** (21 Angola provinces, free Lubango pickup), **Courses** (Free & Paid live calls), **Affiliates (ALLVA-XXXX)**, **Partnerships**, **Feeds & Chat**, and **Admin**. Payments: Multicaixa Express (975 341 864), Atlântico/BAI IBAN.'
+          : 'A AllvaTronics Pro inclui: **Editor Esquemático/PCB** (com novos componentes + OLED SSD1306/SH1106 + multímetro magnético), **AllvaCreator 3D**, **Loja** (21 províncias de Angola, levantamento gratuito em Lubango), **Cursos** (Grátis e Pagos ao vivo), **Afiliados (ALLVA-XXXX)**, **Parcerias**, **Feeds & Chat** e **Admin**. Pagamentos: Multicaixa Express (975 341 864), IBAN Atlântico/BAI.';
+        if (/(esquemat|pcb|gerber|bom|multimet|editor|schematic)/.test(lower)) {
           fallbackReply = isEn
-            ? 'We partner with schools, universities, component suppliers, provincial hubs, and course trainers. Submit your details in the Partnerships tab right beside this chat!'
-            : 'Fazemos parcerias com escolas, universidades, fornecedores, pontos provinciais e formadores. Envie os seus dados na aba Parcerias ao lado!';
+            ? 'Go to the **Editor** tab to design schematics, run live simulation with the magnetic **Digital Multimeter**, switch to **PCB 2D / 3D**, and export **Gerber, SVG, PNG, PDF or BOM**.'
+            : 'Aceda ao **Editor** para desenhar esquemáticos, simular em tempo real com o **Multímetro Digital** magnético, alternar para **PCB 2D / 3D** e exportar **Gerber, SVG, PNG, PDF ou BOM**.';
+        } else if (/(allvacreator|creator|3d|antena)/.test(lower)) {
+          fallbackReply = isEn
+            ? 'Open **AllvaCreator** for real-scale 3D modeling with automatic camera framing, detailed +/−/signal wire breakdowns, and multi-angle 3D labels.'
+            : 'Abra o **AllvaCreator** para modelagem 3D em dimensões reais com enquadramento automático da câmara, fios detalhados (+/−/sinal) e legendas visíveis em vários ângulos.';
+        } else if (/(parcer|escol|forneced|partner|school|formador|trainer)/.test(lower)) {
+          fallbackReply = isEn
+            ? 'We partner with schools, universities, component suppliers, provincial hubs, and course trainers. Submit your details in **Store → Partnerships**!'
+            : 'Fazemos parcerias com escolas, universidades, fornecedores, pontos provinciais e formadores. Envie os seus dados em **Loja → Parcerias**!';
         } else if (/(afiliad|comiss|affiliate|commission)/.test(lower)) {
           fallbackReply = isEn
-            ? 'Our Affiliate Program gives you a unique code (ALLVA-XXXX) and automatic commissions based on the current category/product rates set by the Super Admin.'
-            : 'O Programa de Afiliados atribui um código único (ALLVA-XXXX) e comissões automáticas conforme as taxas atuais por categoria/produto definidas pelo Super Admin.';
+            ? 'Our Affiliate Program gives you a unique code (**ALLVA-XXXX**) and automatic commissions based on category/product rates. Creating an account redirects you directly to the **Affiliates** tab!'
+            : 'O Programa de Afiliados atribui um código único (**ALLVA-XXXX**) e comissões automáticas por categoria/produto. Ao criar conta é redirecionado diretamente para a aba **Afiliados**!';
+        } else if (/(curso|aula|video|chamada|course|call)/.test(lower)) {
+          fallbackReply = isEn
+            ? 'Open **Courses** for Free embedded video lessons (auto-language PT/EN suggestions) and Paid trainer-led courses with live voice/video/conference rooms.'
+            : 'Abra **Cursos** para aulas grátis com vídeo embutido (sugestões automáticas no idioma selecionado) e cursos pagos com chamadas ao vivo de voz/vídeo/conferência.';
         }
         setChatMessages((prev) => [
           ...prev,
@@ -495,13 +511,18 @@ export function StoreHelpPartnersTab({
           id: `${Date.now()}-err`,
           sender: 'ai',
           text:
-            err?.message ||
-            (isEn
-              ? 'The AI Assistant is temporarily unavailable. Please try again shortly.'
-              : 'O Assistente IA está temporariamente indisponível. Tente novamente em instantes.'),
+            err?.name === 'AbortError'
+              ? isEn
+                ? 'The request took too long. Please ask again in a moment.'
+                : 'O pedido demorou demasiado. Tente novamente em instantes.'
+              : err?.message ||
+                (isEn
+                  ? 'The AI Assistant is temporarily unavailable. Please try again shortly.'
+                  : 'O Assistente IA está temporariamente indisponível. Tente novamente em instantes.'),
         },
       ]);
     } finally {
+      window.clearTimeout(timeoutId);
       setChatLoading(false);
       window.setTimeout(() => {
         chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });

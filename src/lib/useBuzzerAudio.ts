@@ -10,7 +10,7 @@ export function useBuzzerAudio(isActive: boolean) {
         audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
       }
       if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume();
+        audioCtxRef.current.resume().catch(() => {});
       }
       if (!oscillatorRef.current) {
         oscillatorRef.current = audioCtxRef.current.createOscillator();

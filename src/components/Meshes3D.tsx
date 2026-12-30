@@ -7,6 +7,7 @@ import { getResistorColors } from "./Symbols";
 import { useEditor } from "../store";
 import { mcuLabels } from "../lib/mcu_pins";
 import { renderOledBufferToCanvas, OLED_WIDTH, OLED_HEIGHT } from "../lib/oledCanvas";
+import { renderExtraMesh3D } from "./ExtraComponents3D";
 
 function useOledCanvasTexture(isActive: boolean, isBroken: boolean) {
   const textureRef = React.useRef<THREE.CanvasTexture | null>(null);
@@ -4249,7 +4250,9 @@ case "transistor":
           </group>
         );
 
-      default:
+      default: {
+        const extraMesh = renderExtraMesh3D(type, value, isActive, isBroken);
+        if (extraMesh) return extraMesh;
         const bw = bounds?.w || 10;
         const bd = bounds?.d || 10;
         return (
@@ -4278,6 +4281,7 @@ case "transistor":
             )}
           </group>
         );
+      }
 
         
     }

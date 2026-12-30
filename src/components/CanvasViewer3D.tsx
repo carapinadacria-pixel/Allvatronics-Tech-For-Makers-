@@ -350,7 +350,7 @@ function ScaleReferenceBar3D({ position }: { position: [number, number, number] 
         outlineWidth={0.4}
         outlineColor="#000000"
       >
-        {"Escala 1:1 (50 mm)"}
+        {"1:1 (50 mm)"}
       </Text>
     </group>
   );
@@ -364,6 +364,7 @@ function CurvedWire({
   endY,
   isJumperStart = false,
   isJumperEnd = false,
+  wireIndex = 0,
 }: {
   pts: Point[];
   isAlive: boolean;
@@ -372,6 +373,7 @@ function CurvedWire({
   endY: number;
   isJumperStart?: boolean;
   isJumperEnd?: boolean;
+  wireIndex?: number;
 }) {
   if (!pts || pts.length < 2) return null;
 
@@ -382,17 +384,32 @@ function CurvedWire({
     const sz = Number(first.y);
     const ex = Number(last.x);
     const ez = Number(last.y);
-    const dist = Math.hypot(ex - sx, ez - sz);
-    const archLift = Math.min(28, Math.max(9, dist * 0.16));
+    const dx = ex - sx;
+    const dz = ez - sz;
+    const dist = Math.hypot(dx, dz);
     const maxY = Math.max(startY, endY);
+    const laneOffset = ((wireIndex % 5) - 2) * 1.15;
+    const nx = dist > 0.1 ? -dz / dist : 0;
+    const nz = dist > 0.1 ? dx / dist : 0;
+    const archLift = Math.min(34, Math.max(12, dist * 0.18 + Math.abs(wireIndex % 3) * 2.5));
+    const bootExitStart = startY + (isJumperStart ? 4.3 : 3.9);
+    const bootExitEnd = endY + (isJumperEnd ? 4.3 : 3.9);
 
     if (pts.length === 2) {
+      const midX = (sx + ex) / 2 + nx * laneOffset;
+      const midZ = (sz + ez) / 2 + nz * laneOffset;
+      const c1x = sx + dx * 0.16 + nx * laneOffset * 0.45;
+      const c1z = sz + dz * 0.16 + nz * laneOffset * 0.45;
+      const c2x = sx + dx * 0.84 + nx * laneOffset * 0.45;
+      const c2z = sz + dz * 0.84 + nz * laneOffset * 0.45;
       return [
-        new THREE.Vector3(sx, startY + 2.2, sz),
-        new THREE.Vector3(sx, startY + 7.5, sz),
-        new THREE.Vector3((sx + ex) / 2, maxY + archLift, (sz + ez) / 2),
-        new THREE.Vector3(ex, endY + 7.5, ez),
-        new THREE.Vector3(ex, endY + 2.2, ez),
+        new THREE.Vector3(sx, bootExitStart, sz),
+        new THREE.Vector3(sx, bootExitStart + 5.2, sz),
+        new THREE.Vector3(c1x, maxY + archLift * 0.86, c1z),
+        new THREE.Vector3(midX, maxY + archLift, midZ),
+        new THREE.Vector3(c2x, maxY + archLift * 0.86, c2z),
+        new THREE.Vector3(ex, bootExitEnd + 5.2, ez),
+        new THREE.Vector3(ex, bootExitEnd, ez),
       ];
     }
 
@@ -401,23 +418,29 @@ function CurvedWire({
       const x = Number(pts[i].x);
       const z = Number(pts[i].y);
       if (i === 0) {
-        cp.push(new THREE.Vector3(x, startY + 2.2, z));
-        cp.push(new THREE.Vector3(x, startY + 7.0, z));
+        cp.push(new THREE.Vector3(x, bootExitStart, z));
+        cp.push(new THREE.Vector3(x, bootExitStart + 5.0, z));
       } else if (i === pts.length - 1) {
-        cp.push(new THREE.Vector3(x, endY + 7.0, z));
-        cp.push(new THREE.Vector3(x, endY + 2.2, z));
+        cp.push(new THREE.Vector3(x, bootExitEnd + 5.0, z));
+        cp.push(new THREE.Vector3(x, bootExitEnd, z));
       } else {
         const t = i / (pts.length - 1);
         const interpY = startY + (endY - startY) * t;
-        cp.push(new THREE.Vector3(x, Math.max(maxY, interpY) + archLift * 0.85, z));
+        cp.push(
+          new THREE.Vector3(
+            x + nx * laneOffset * 0.35,
+            Math.max(maxY, interpY) + archLift * 0.82,
+            z + nz * laneOffset * 0.35
+          )
+        );
       }
     }
     return cp;
-  }, [pts, startY, endY]);
+  }, [pts, startY, endY, isJumperStart, isJumperEnd, wireIndex]);
 
   const tubeGeom = useMemo(() => {
-    const curve = new THREE.CatmullRomCurve3(curvePts, false, "catmullrom", 0.5);
-    return new THREE.TubeGeometry(curve, Math.min(56, Math.max(28, curvePts.length * 10)), 0.72, 10, false);
+    const curve = new THREE.CatmullRomCurve3(curvePts, false, "centripetal", 0.5);
+    return new THREE.TubeGeometry(curve, Math.min(72, Math.max(36, curvePts.length * 12)), 0.78, 12, false);
   }, [curvePts]);
 
   useEffect(() => {
@@ -436,40 +459,40 @@ function CurvedWire({
           color={mainColor}
           emissive={isAlive ? "#facc15" : "#000000"}
           emissiveIntensity={isAlive ? 1.5 : 0}
-          roughness={0.38}
+          roughness={0.34}
           metalness={0.08}
-          clearcoat={0.45}
+          clearcoat={0.55}
         />
       </mesh>
 
       {/* Start Dupont Connector Boot */}
       <group position={[Number(sPts[0].x), startY, Number(sPts[0].y)]}>
-        <mesh position={[0, 3.0, 0]} castShadow>
-          <cylinderGeometry args={[isJumperStart ? 1.15 : 1.05, isJumperStart ? 0.95 : 0.9, 2.4, 12]} />
-          <meshStandardMaterial color={mainColor} roughness={0.5} />
+        <mesh position={[0, 3.8, 0]} castShadow>
+          <cylinderGeometry args={[isJumperStart ? 1.05 : 0.95, isJumperStart ? 1.25 : 1.15, 2.2, 12]} />
+          <meshStandardMaterial color={mainColor} roughness={0.45} />
         </mesh>
-        <mesh position={[0, 1.3, 0]} castShadow>
-          <boxGeometry args={[isJumperStart ? 2.65 : 2.45, 4.2, isJumperStart ? 2.65 : 2.45]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.65} />
+        <mesh position={[0, 1.85, 0]} castShadow>
+          <boxGeometry args={[isJumperStart ? 2.45 : 2.35, 3.7, isJumperStart ? 2.45 : 2.35]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.62} />
         </mesh>
-        <mesh position={[0, isJumperStart ? -1.1 : -0.9, 0]}>
-          <cylinderGeometry args={[0.38, 0.38, isJumperStart ? 3.2 : 2.4, 8]} />
+        <mesh position={[0, -0.55, 0]}>
+          <cylinderGeometry args={[0.38, 0.38, isJumperStart ? 2.8 : 2.2, 8]} />
           <meshStandardMaterial color={isJumperStart ? "#e2e8f0" : "#fbbf24"} metalness={0.94} roughness={0.18} />
         </mesh>
       </group>
 
       {/* End Dupont Connector Boot */}
       <group position={[Number(sPts[sPts.length - 1].x), endY, Number(sPts[sPts.length - 1].y)]}>
-        <mesh position={[0, 3.0, 0]} castShadow>
-          <cylinderGeometry args={[isJumperEnd ? 1.15 : 1.05, isJumperEnd ? 0.95 : 0.9, 2.4, 12]} />
-          <meshStandardMaterial color={mainColor} roughness={0.5} />
+        <mesh position={[0, 3.8, 0]} castShadow>
+          <cylinderGeometry args={[isJumperEnd ? 1.05 : 0.95, isJumperEnd ? 1.25 : 1.15, 2.2, 12]} />
+          <meshStandardMaterial color={mainColor} roughness={0.45} />
         </mesh>
-        <mesh position={[0, 1.3, 0]} castShadow>
-          <boxGeometry args={[isJumperEnd ? 2.65 : 2.45, 4.2, isJumperEnd ? 2.65 : 2.45]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.65} />
+        <mesh position={[0, 1.85, 0]} castShadow>
+          <boxGeometry args={[isJumperEnd ? 2.45 : 2.35, 3.7, isJumperEnd ? 2.45 : 2.35]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.62} />
         </mesh>
-        <mesh position={[0, isJumperEnd ? -1.1 : -0.9, 0]}>
-          <cylinderGeometry args={[0.38, 0.38, isJumperEnd ? 3.2 : 2.4, 8]} />
+        <mesh position={[0, -0.55, 0]}>
+          <cylinderGeometry args={[0.38, 0.38, isJumperEnd ? 2.8 : 2.2, 8]} />
           <meshStandardMaterial color={isJumperEnd ? "#e2e8f0" : "#fbbf24"} metalness={0.94} roughness={0.18} />
         </mesh>
       </group>
@@ -1304,6 +1327,7 @@ export function CanvasViewer3D() {
                         const isAlive = isSimulating && circuitState.active.has(el.id);
                         const baseColor = (el as any).color || "#15803d";
 
+                        const wireHash = String(el.id || "").split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
                         return (
                           <CurvedWire
                             pts={snappedPts}
@@ -1313,6 +1337,7 @@ export function CanvasViewer3D() {
                             endY={endY}
                             isJumperStart={snapStart.onProtoboard || unoStart.matched}
                             isJumperEnd={snapEnd.onProtoboard || unoEnd.matched}
+                            wireIndex={wireHash}
                           />
                         );
                       })()}
@@ -1386,13 +1411,14 @@ export function CanvasViewer3D() {
                   
   let s = 1;
   let sY = 1;
-  // Use scale 1 for actual size. MCU might need adjustments based on how they were initially modeled.
-  if(compType === 'arduino_uno') s = 1;
-  else if(compType === 'raspberry_pi') s = 1;
-  else if(compType === 'esp32') s = 1;
-  else if(compType === 'esp32s3') s = 1;
-  else if(compType === 'esp32_cam') s = 1;
-  else if(compType === 'oled') s = 1;
+  // Real-world proportional scaling relative to dev boards & protoboard
+  if (['arduino_uno', 'raspberry_pi', 'protoboard', 'digital_multimeter'].includes(compType)) s = 1.05;
+  else if (['esp32', 'esp32s3', 'esp32_cam', 'stm32_bluepill', 'xiao_esp32_sense', 'esp8266'].includes(compType)) s = 1.15;
+  else if (['oled', 'seven_segment', 'ultrasonic', 'relay_module', 'motor_driver', 'stepper_motor', 'servo_motor', 'motor', 'transformer', 'powersupply'].includes(compType)) s = 1.32;
+  else if (['resistor', 'capacitor', 'capacitor_elec', 'capacitor_var', 'inductor', 'diode', 'zener_diode', 'photodiode', 'phototransistor', 'led', 'led_rgb', 'fuse', 'crystal', 'ldr', 'ntc'].includes(compType)) s = 1.55;
+  else if (['transistor', 'transistor_pnp', 'mosfet', 'mosfet_p', 'voltage_reg', 'optocoupler', 'bridge_rectifier', 'temp_sensor', 'current_sensor', 'microphone', 'audio_amp', 'audio_jack', 'dc_jack', 'terminal_block', 'timer555', 'opamp', 'ic', 'buzzer', 'switch', 'potentiometer', 'dht11', 'gas_sensor', 'accelerometer', 'gps', 'relay', 'hc05'].includes(compType)) s = 1.4;
+  else if (compType === 'ground') s = 1.15;
+  else s = 1.25;
   
   sY = s;
 

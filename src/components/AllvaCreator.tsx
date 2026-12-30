@@ -36,7 +36,7 @@ import {
   Scan,
 } from "lucide-react";
 import * as THREE from "three";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
 import {
   OrbitControls,
   Grid,
@@ -46,6 +46,7 @@ import {
   Environment,
   Lightformer,
   ContactShadows,
+  Billboard,
 } from "@react-three/drei";
 import { Text } from "./CanvasText3D";
 import { db, auth, isRemixed, isGoogleCloudReady, signInWithGoogle, handleFirestoreError, OperationType } from "../firebase";
@@ -2016,49 +2017,52 @@ function DimensionsOverlay3D({
       <Line points={[[minX, yFloor, zLine], [maxX, yFloor, zLine]]} color={lineColor} lineWidth={1.6} />
       <Line points={[[minX, yFloor, zLine - tick], [minX, yFloor, zLine + tick]]} color={lineColor} lineWidth={1.6} />
       <Line points={[[maxX, yFloor, zLine - tick], [maxX, yFloor, zLine + tick]]} color={lineColor} lineWidth={1.6} />
-      <Text
-        position={[(minX + maxX) / 2, yFloor + fontSize * 0.65, zLine + tick * 1.4]}
-        fontSize={fontSize}
-        color={labelColor}
-        outlineWidth={fontSize * 0.12}
-        outlineColor={outlineColor}
-        anchorX="center"
-        anchorY="middle"
-      >
-        {`L: ${dx.toFixed(1)} mm`}
-      </Text>
+      <Billboard position={[(minX + maxX) / 2, yFloor + fontSize * 0.65, zLine + tick * 1.4]}>
+        <Text
+          fontSize={fontSize}
+          color={labelColor}
+          outlineWidth={fontSize * 0.14}
+          outlineColor={outlineColor}
+          anchorX="center"
+          anchorY="middle"
+        >
+          {`L: ${dx.toFixed(1)} mm`}
+        </Text>
+      </Billboard>
 
       {/* Overall Height (Y) */}
       <Line points={[[xLine, minY, maxZ], [xLine, maxY, maxZ]]} color={lineColor} lineWidth={1.6} />
       <Line points={[[xLine - tick, minY, maxZ], [xLine + tick, minY, maxZ]]} color={lineColor} lineWidth={1.6} />
       <Line points={[[xLine - tick, maxY, maxZ], [xLine + tick, maxY, maxZ]]} color={lineColor} lineWidth={1.6} />
-      <Text
-        position={[xLine + tick * 2.2, (minY + maxY) / 2, maxZ]}
-        fontSize={fontSize}
-        color={labelColor}
-        outlineWidth={fontSize * 0.12}
-        outlineColor={outlineColor}
-        anchorX="left"
-        anchorY="middle"
-      >
-        {`A: ${dy.toFixed(1)} mm`}
-      </Text>
+      <Billboard position={[xLine + tick * 2.2, (minY + maxY) / 2, maxZ]}>
+        <Text
+          fontSize={fontSize}
+          color={labelColor}
+          outlineWidth={fontSize * 0.14}
+          outlineColor={outlineColor}
+          anchorX="center"
+          anchorY="middle"
+        >
+          {`A: ${dy.toFixed(1)} mm`}
+        </Text>
+      </Billboard>
 
       {/* Overall Depth (Z) */}
       <Line points={[[xLine, yFloor, minZ], [xLine, yFloor, maxZ]]} color={lineColor} lineWidth={1.6} />
       <Line points={[[xLine - tick, yFloor, minZ], [xLine + tick, yFloor, minZ]]} color={lineColor} lineWidth={1.6} />
       <Line points={[[xLine - tick, yFloor, maxZ], [xLine + tick, yFloor, maxZ]]} color={lineColor} lineWidth={1.6} />
-      <Text
-        position={[xLine + tick * 2.0, yFloor + fontSize * 0.5, (minZ + maxZ) / 2]}
-        fontSize={fontSize}
-        color={labelColor}
-        outlineWidth={fontSize * 0.12}
-        outlineColor={outlineColor}
-        anchorX="left"
-        anchorY="middle"
-      >
-        {`P: ${dz.toFixed(1)} mm`}
-      </Text>
+      <Billboard position={[xLine + tick * 2.0, yFloor + fontSize * 0.5, (minZ + maxZ) / 2]}>
+        <Text
+          fontSize={fontSize}
+          color={labelColor}
+          outlineWidth={fontSize * 0.14}
+          outlineColor={outlineColor}
+          anchorX="center"
+          anchorY="middle"
+        >
+          {`P: ${dz.toFixed(1)} mm`}
+        </Text>
+      </Billboard>
 
       {/* Selected Part Compact Caliper */}
       {selectedDisplayPart && (() => {
@@ -2674,21 +2678,79 @@ function PartMesh({
           </mesh>
         )}
         {showLabels && (
-        <Text
-          position={[0, scale[1] / 2 + 1.2, 0]}
-          fontSize={0.28}
-          color={highlightColor || (isSelected ? "#ffffff" : "#888888")}
-          outlineWidth={0.03}
-          outlineColor="#000000"
-          anchorX="center"
-          anchorY="middle"
-        >
-          {name}
-        </Text>
+        <Billboard position={[0, Math.max(0.8, scale[1] / 2) + 1.0, 0]} follow={true}>
+          <Text
+            fontSize={Math.max(0.32, Math.min(1.2, Math.max(scale[0], scale[1], scale[2]) * 0.08 + 0.28))}
+            color={highlightColor || (isSelected ? "#38bdf8" : (studioTheme === "light" ? "#0f172a" : "#f8fafc"))}
+            outlineWidth={0.05}
+            outlineColor={studioTheme === "light" ? "#ffffff" : "#000000"}
+            anchorX="center"
+            anchorY="middle"
+          >
+            {name}
+          </Text>
+        </Billboard>
         )}
       </group>
     </TransformControls>
   );
+}
+
+function AutoFitCamera3D({
+  parts,
+  controlsRef,
+  fitTrigger,
+}: {
+  parts: any[];
+  controlsRef: React.RefObject<any>;
+  fitTrigger: number;
+}) {
+  const { camera } = useThree();
+  const lastKeyRef = React.useRef<string>("");
+
+  React.useEffect(() => {
+    if (!parts || parts.length === 0) return;
+    const box = new THREE.Box3();
+    for (const p of parts) {
+      if (p.shapeType === "tube_curve" && Array.isArray(p.curvePoints) && p.curvePoints.length >= 2) {
+        const pos = p.transform?.position || [0, 0, 0];
+        for (const pt of p.curvePoints) {
+          box.expandByPoint(new THREE.Vector3((pos[0] || 0) + (pt[0] || 0), (pos[1] || 0) + (pt[1] || 0), (pos[2] || 0) + (pt[2] || 0)));
+        }
+      } else {
+        const pos = p.transform?.position || [0, 0, 0];
+        const sc = p.transform?.scale || [1, 1, 1];
+        const hx = Math.max(0.25, Math.abs(sc[0]) / 2);
+        const hy = Math.max(0.25, Math.abs(sc[1]) / 2);
+        const hz = Math.max(0.25, Math.abs(sc[2]) / 2);
+        box.expandByPoint(new THREE.Vector3(pos[0] - hx, pos[1] - hy, pos[2] - hz));
+        box.expandByPoint(new THREE.Vector3(pos[0] + hx, pos[1] + hy, pos[2] + hz));
+      }
+    }
+    if (box.isEmpty()) return;
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+    const maxDim = Math.max(size.x, size.y, size.z, 2);
+    const key = `${parts.length}:${Math.round(maxDim / 4)}:${fitTrigger}`;
+    if (lastKeyRef.current === key && fitTrigger === 0) return;
+    lastKeyRef.current = key;
+
+    const fov = ((camera as THREE.PerspectiveCamera).fov || 45) * (Math.PI / 180);
+    const dist = Math.max(14, (maxDim / (2 * Math.tan(fov / 2))) * 1.65);
+    camera.position.set(center.x + dist * 0.72, center.y + Math.max(dist * 0.42, size.y * 0.35), center.z + dist * 0.78);
+    camera.near = Math.max(0.1, dist / 500);
+    camera.far = Math.max(2000, dist * 12);
+    camera.updateProjectionMatrix();
+    if (controlsRef.current) {
+      controlsRef.current.target.copy(center);
+      controlsRef.current.maxDistance = Math.max(500, dist * 5);
+      controlsRef.current.update();
+    }
+  }, [parts, fitTrigger, camera, controlsRef]);
+
+  return null;
 }
 
 function CopperWire3D({ startPos, endPos, color }: { startPos: [number, number, number], endPos: [number, number, number], color?: string }) {
@@ -3321,7 +3383,6 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
       setCloudProjects(userProjs);
     } catch (e) {
       console.warn("fetchCloudProjects error:", e);
-      handleFirestoreError(e, OperationType.LIST, "allvacreator_projects");
     }
   };
 
@@ -3346,7 +3407,6 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
     } catch (e) {
       console.error(e);
       showToast("Erro ao excluir projeto.", "error");
-      handleFirestoreError(e, OperationType.DELETE, `allvacreator_projects/${id}`);
     }
   };
 
@@ -3413,7 +3473,6 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
     } catch (e) {
       console.error("Erro ao salvar", e);
       showToast("Erro ao salvar projeto na nuvem.", "error");
-      handleFirestoreError(e, OperationType.WRITE, "allvacreator_projects");
     }
   };
   const [aiPrompt, setAiPrompt] = useState("");
@@ -3422,6 +3481,9 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
   const [autoRotate, setAutoRotate] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const [showLabels, setShowLabels] = useState(false);
+  const [fitTrigger, setFitTrigger] = useState(0);
+  const [showWireLegend, setShowWireLegend] = useState(true);
+  const orbitControlsRef = useRef<any>(null);
   const [showDimensions, setShowDimensions] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -4336,7 +4398,13 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                   );
                 })}
 
+                <AutoFitCamera3D
+                  parts={displayParts}
+                  controlsRef={orbitControlsRef}
+                  fitTrigger={fitTrigger}
+                />
                 <OrbitControls
+                  ref={orbitControlsRef}
                   makeDefault
                   autoRotate={autoRotate && !selectedPart}
                 />
@@ -4383,8 +4451,18 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                         ? "bg-white/95 border-slate-200 text-slate-800"
                         : "bg-[#16161a]/95 border-[#2d2d33] text-gray-200"
                     }`}>
-                      <div className="text-[9px] font-sans font-bold uppercase tracking-wider text-teal-500 mb-0.5">
-                        {isEn ? "Total Dimensions" : "Medidas Totais"}
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <span className="text-[9px] font-sans font-bold uppercase tracking-wider text-teal-500">
+                          {isEn ? "Total Dimensions" : "Medidas Totais"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFitTrigger((n) => n + 1)}
+                          className="text-[9px] px-1.5 py-0.5 rounded bg-teal-600/20 text-teal-400 hover:bg-teal-600 hover:text-white font-sans font-bold transition"
+                          title={isEn ? "Auto-fit camera to entire project" : "Enquadrar projeto completo na câmara"}
+                        >
+                          {isEn ? "Fit" : "Enquadrar"}
+                        </button>
                       </div>
                       <div>{totalSceneBounds.width} × {totalSceneBounds.height} × {totalSceneBounds.depth} mm</div>
                       {selectedPart && (
@@ -4394,6 +4472,110 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                       )}
                     </div>
                   )}
+
+                  {/* Detailed Wire Structure Legend (+, -, Signal & Linked Parts) */}
+                  {(() => {
+                    const wireParts = displayParts.filter(
+                      (p) =>
+                        p.shapeType === "tube_curve" &&
+                        /(fio|wire|cabo|cable|vcc|gnd|sinal|signal|\+|−|-)/i.test(p.name || "")
+                    );
+                    const totalWires = wiringConnections.length + (showReverseEng ? reverseWires.length : 0) + wireParts.length;
+                    if (totalWires === 0) return null;
+                    return (
+                      <div className={`w-[238px] max-h-[250px] overflow-hidden rounded-lg border shadow-md text-[10px] ${
+                        studioTheme === "light"
+                          ? "bg-white/95 border-slate-200 text-slate-800"
+                          : "bg-[#16161a]/95 border-[#2d2d33] text-gray-200"
+                      }`}>
+                        <button
+                          type="button"
+                          onClick={() => setShowWireLegend((v) => !v)}
+                          className="w-full px-2.5 py-1.5 flex items-center justify-between font-bold uppercase tracking-wider text-teal-400 hover:bg-teal-500/10 transition"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Cable className="w-3 h-3" />
+                            {isEn ? `Wire Structure (${totalWires})` : `Estrutura de Fios (${totalWires})`}
+                          </span>
+                          <span className="text-[9px] opacity-80">{showWireLegend ? "−" : "+"}</span>
+                        </button>
+                        {showWireLegend && (
+                          <div className="px-2.5 pb-2 space-y-1.5 max-h-[205px] overflow-y-auto custom-scrollbar">
+                            <div className="flex flex-wrap gap-1 pt-0.5 pb-1 border-b border-[#2d2d33]/50">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 font-bold">+ VCC</span>
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-500/25 text-slate-300 font-bold">− GND</span>
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 font-bold">~ Sinal</span>
+                            </div>
+                            {wiringConnections.map((conn, i) => {
+                              const p1 = displayParts.find((p) => p.id === conn.fromPart);
+                              const p2 = displayParts.find((p) => p.id === conn.toPart);
+                              const sig = conn.signalType || classifyWireSignal(conn.fromPin, conn.toPin, p1?.name || "", p2?.name || "");
+                              const isPos = sig === "VCC";
+                              const isNeg = sig === "GND";
+                              return (
+                                <div key={`wl-${i}`} className="flex items-start gap-1.5 leading-tight py-0.5 border-b border-[#2d2d33]/30 last:border-0">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0 mt-0.5 border border-white/20"
+                                    style={{ backgroundColor: isPos ? "#ef4444" : isNeg ? "#111827" : conn.color || "#3b82f6" }}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold truncate">
+                                      {isPos ? "(+) " : isNeg ? "(−) " : "(~) "}
+                                      {p1?.name || conn.fromPart} → {p2?.name || conn.toPart}
+                                    </div>
+                                    <div className="text-[9px] opacity-70 truncate">
+                                      {conn.fromPin || "Pin"} ↔ {conn.toPin || "Pin"}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            {showReverseEng && reverseWires.map((w, i) => {
+                              const p1 = displayParts.find((p) => p.id === w.fromPartId);
+                              const p2 = displayParts.find((p) => p.id === w.toPartId);
+                              return (
+                                <button
+                                  type="button"
+                                  key={`rwl-${i}`}
+                                  onClick={() => setSelectedWireIdx(selectedWireIdx === i ? null : i)}
+                                  className={`w-full text-left flex items-start gap-1.5 leading-tight py-0.5 px-1 rounded transition ${
+                                    selectedWireIdx === i ? "bg-teal-500/20" : "hover:bg-white/5"
+                                  }`}
+                                >
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-0.5 border border-white/20" style={{ backgroundColor: w.color }} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold truncate">{p1?.name || w.fromPartId} → {p2?.name || w.toPartId}</div>
+                                    <div className="text-[9px] opacity-70 truncate">{w.description}</div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                            {wireParts.map((wp) => {
+                              const hex = String(wp.hexColor || "").toLowerCase();
+                              const isPos = hex.includes("dc26") || hex.includes("ef44") || /\+|vcc|5v|3\.3v|pos/i.test(wp.name || "");
+                              const isNeg = hex === "#000000" || hex === "#111827" || /gnd|neg|−|\s-\s/i.test(wp.name || "");
+                              return (
+                                <button
+                                  type="button"
+                                  key={`wp-${wp.id}`}
+                                  onClick={() => handleSelectPart(wp)}
+                                  className="w-full text-left flex items-start gap-1.5 leading-tight py-0.5 px-1 rounded hover:bg-white/5 transition"
+                                >
+                                  <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-0.5 border border-white/20" style={{ backgroundColor: wp.hexColor || "#3b82f6" }} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold truncate">
+                                      {isPos ? "(+) " : isNeg ? "(−) " : "(~) "}
+                                      {wp.name}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

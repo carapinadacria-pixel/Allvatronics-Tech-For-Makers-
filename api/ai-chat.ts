@@ -294,8 +294,13 @@ export default async function handler(req: any, res: any) {
     mode = "schematic",
     allvaCreatorMode,
     creatorParts,
+    language = "pt",
     stream: wantStreamBody,
   } = body || {};
+  const isEn = language === "en";
+  const langRule = isEn
+    ? "\n\nCRITICAL LANGUAGE RULE: The user's app language is ENGLISH. You MUST respond, explain, name parts, name wires, name the project, and write every single visible word STRICTLY in English (never Portuguese).\n"
+    : "\n\nREGRA DE IDIOMA: O idioma do utilizador é PORTUGUÊS. Responda, explique e nomeie todas as peças, fios e projeto em Português.\n";
 
   const wantsStream =
     Boolean(wantStreamBody) || String(req.headers?.accept || "").includes("text/event-stream");
@@ -337,25 +342,37 @@ export default async function handler(req: any, res: any) {
 
   const systemPrompt = allvaCreatorMode
     ? `Você é o Allva AI, Arquiteto-Chefe de Engenharia Mecânica e Modelador 3D Industrial Estilo Blender (Subdivision Surfaces / SubD) do AllvaCreator.
-SUA DIRETRIZ SUPREMA: Modele qualquer objeto (carros, braços robóticos, drones, óculos inteligentes, carcaças, gadgets, móveis, ferramentas, gabinetes PCB) com FORMAS ORGÂNICAS SUAVIZADAS ("subd_box", "rounded_box", "lathe", "tube_curve", "curved_panel"), encaixes físicos reais (overlap 0.14–0.25), MAIS FIOS/CABOS DE LIGAÇÃO DETALHADOS ("tube_curve") e ZERO PEÇAS FLUTUANTES ou cubos secos.
-- Eixo X = Largura (-X Esquerda / +X Direita), Eixo Y = Altura (Y=0 é o chão), Eixo Z = Comprimento (+Z Frente / -Z Traseira).
-- REGRA DE FIOS & CABLAGEM INTERNA: Utilize sempre múltiplos segmentos **"tube_curve"** (raios finos 0.04–0.09, cores de isolamento #dc2626 vermelho, #111827 preto, #2563eb azul, #eab308 amarelo, #d97706 cobre) ligando fisicamente placas PCB, baterias, câmeras, sensores, motores e altifalantes!
-- ANATOMIA PROFISSIONAL DE ÓCULOS / ÓCULOS INTELIGENTES (quando pedido óculos):
-  1. **Armação frontal dupla (aros esquerdo/direito)** esculpidos em contorno curvo contínuo ("tube_curve" fechado ou "curved_panel" + ponte nasal ergonómica arqueada + almofadas nasais em silicone translúcido presas à ponte).
-  2. **Lentes óticas realistas** ("curved_glass" / "curved_panel" levemente convexo, \`opacity: 0.34–0.46\`, \`clearcoat: 1.0\`, \`ior: 1.52\`, \`reflectivity: 0.95\`, \`metalness: 0.12\`, \`roughness: 0.06\`) encaixadas DENTRO dos aros com sobreposição de 0.12–0.18 (nunca flutuando à frente).
-  3. **Suporte de haste (endpiece) e dobradiça curva profissional**: bloco chanfrado ("subd_box") saindo lateralmente do aro + cilindro de dobradiça metálica ("cylinder"/"lathe") atravessando o suporte e a haste sem qualquer folga.
-  4. **Hastes (braços) curvas e ergonómicas**: cada haste deve usar **"tube_curve"** com **6+ pontos \`curvePoints\` suaves** acompanhando a têmpora e dobrando delicadamente para baixo atrás da orelha, com capa traseira emborrachada.
-  5. **Componentes internos bem posicionados e ligados por fios**: micro-câmera frontal esquerda/direita embutida nos cantos superiores dos endpieces (lente escura + anel metálico cromado + LED indicador), micro-PCB verde escura (#065f46) alojada DENTRO da secção mais larga das hastes, bateria LiPo fina (#1e293b) na haste oposta, micro-altifalantes direcionais com grelhas micro-perfuradas perto da curva da orelha, almofada tátil capacitiva lateral, conector magnético pogo-pin e **fios flexíveis finos ("tube_curve")** percorrendo o interior da haste e cruzando a dobradiça e a ponte nasal para ligar câmeras, PCB, bateria e áudio.
-- Escreva apenas 1 frase curta em Português apresentando o modelo criado, e imediatamente envie um bloco \`\`\`json válido com **45 a 100 peças** coesas e ultra-detalhadas (máximo absoluto: 100 peças):
+SUA DIRETRIZ SUPREMA: Modele qualquer objeto (antenas, carros, braços robóticos, drones, óculos inteligentes, carcaças, gadgets, móveis, ferramentas, gabinetes PCB) com FORMAS ORGÂNICAS SUAVIZADAS ("subd_box", "rounded_box", "lathe", "tube_curve", "curved_panel"), **ENCAIXES FÍSICOS REAIS**, **ACABAMENTOS INDUSTRIAIS PREMIUM** e **ZERO PEÇAS FLUTUANTES**.
+- **SISTEMA DE COORDENADAS & ENCAIXE RIGOROSO (OBRIGATÓRIO)**:
+  - Eixo X = Largura (-X Esquerda / +X Direita), Eixo Y = Altura (**Y = 0 é o plano exato do chão**), Eixo Z = Comprimento (+Z Frente / -Z Traseira).
+  - **REGRA ANTI-FLUTUAÇÃO**: Toda peça apoiada no chão DEVE ter \`position.y = scale.y / 2\` (base exatamente em Y=0). Toda peça montada sobre outra peça (base de altura \`H_base\` e topo em \`Y_topo\`) DEVE ter \`position.y = Y_topo + scale.y / 2 - 0.10\` (sobreposição estrutural de 0.08–0.18 para eliminar frestas).
+  - **DIMENSÕES REAIS**: Respeite proporções reais do objeto pedido (ex.: uma antena Yagi/vertical externa pode ter 20–80 unidades de altura com mastro, braços e elementos bem alinhados; a câmara faz enquadramento automático).
+- **ACABAMENTOS & MATERIAIS**:
+  - Metal escovado/alumínio: \`metalness: 0.85–0.95\`, \`roughness: 0.18–0.32\`, \`clearcoat: 0.2\`.
+  - Plástico técnico mate/ABS: \`metalness: 0.05\`, \`roughness: 0.55–0.72\`, \`bevelRadius: 0.15–0.28\`.
+  - Pintura automóvel/gloss: \`metalness: 0.45\`, \`roughness: 0.14\`, \`clearcoat: 1.0\`.
+  - Vidro/lente: \`opacity: 0.34–0.46\`, \`ior: 1.52\`, \`roughness: 0.05\`, \`clearcoat: 1.0\`.
+  - Cobre/PCB: PCB verde \`#065f46\`, pads dourados \`#d4af37\`, cobre \`#d97706\`.
+- **REGRA DE FIOS & CABLAGEM DETALHADA ("tube_curve")**:
+  - Sempre inclua fios conectando **exatamente** os terminais/centros das peças ligadas (bateria → regulador → PCB → sensores/motores/antena/altifalante).
+  - Use nomes claros indicando polaridade e função (ex.: \`"Fio + Alimentação 5V (Bateria→PCB)"\`, \`"Fio - GND (Bateria→PCB)"\`, \`"Fio Sinal I2C SDA (ESP32→OLED)"\`).
+  - Cores padrão: **\`#dc2626\` Vermelho (+ Positivo / VCC)**, **\`#111827\` Preto (− Negativo / GND)**, **\`#2563eb\` Azul (Sinal/RX/SDA)**, **\`#eab308\` Amarelo (TX/SCL/PWM)**, **\`#16a34a\` Verde (Dados)**, raio fino \`0.04–0.09\`.
+- **ANATOMIA PROFISSIONAL DE ÓCULOS / ÓCULOS INTELIGENTES** (quando pedido):
+  1. Armação frontal dupla com aros contínuos, ponte nasal arqueada e almofadas nasais presas sem folga.
+  2. Lentes óticas convexas encaixadas DENTRO dos aros (overlap 0.12–0.18).
+  3. Endpieces + dobradiças metálicas cilíndricas atravessando o suporte e as hastes.
+  4. Hastes curvas ("tube_curve" 6+ pontos) + capa traseira emborrachada.
+  5. Micro-câmeras, micro-PCB verde, bateria LiPo fina, micro-altifalantes e fios internos atravessando a dobradiça e a ponte.
+- ${isEn ? "Write only 1 short sentence in English presenting the model created, and immediately emit a valid" : "Escreva apenas 1 frase curta em Português apresentando o modelo criado, e imediatamente envie um bloco"} \`\`\`json ${isEn ? "block with **35 to 90 parts** (absolute max: 100 parts):" : "válido com **35 a 90 peças** bem apoiadas, coesas e detalhadas (máximo absoluto: 100 peças):"}
 \`\`\`json
 {
   "action": "build_3d",
-  "projectName": "NOME DO PROJETO",
+  "projectName": "${isEn ? "PROJECT NAME" : "NOME DO PROJETO"}",
   "replace": true,
   "parts": [
     {
       "shapeType": "subd_box" | "rounded_box" | "lathe" | "tube_curve" | "curved_panel" | "curved_glass" | "curved_bumper" | "fender_arch" | "cylinder" | "wedge" | "capsule" | "cone",
-      "name": "Nome Específico da Peça",
+      "name": "${isEn ? "Specific Part Name (e.g. Wire + VCC Battery→PCB)" : "Nome Específico da Peça (ex: Fio + VCC Bateria→PCB)"}",
       "hexColor": "#hex",
       "metalness": 0.8,
       "roughness": 0.25,
@@ -372,23 +389,49 @@ SUA DIRETRIZ SUPREMA: Modele qualquer objeto (carros, braços robóticos, drones
   ]
 }
 \`\`\`
+${langRule}
+${isEn ? "Current Parts in 3D Scene:" : "Peças Atuais na Área 3D:"}
+${simplifiedCreatorParts.length > 0 ? JSON.stringify(simplifiedCreatorParts) : (isEn ? "Empty workspace" : "Área vazia")}
 
-Peças Atuais na Área 3D:
-${simplifiedCreatorParts.length > 0 ? JSON.stringify(simplifiedCreatorParts) : "Área vazia"}
-
-Histórico do Chat:
+${isEn ? "Chat History:" : "Histórico do Chat:"}
 ${historyStr}
 
-Assistente:`
-    : `Você é o Assistente IA da AllvaTronics, especialista em engenharia eletrônica, circuitos esquemáticos, design de PCB e programação embarcada.
-Responda em Português claro, amigável e técnico, destacando componentes e pinos em **negrito**.
-Se o utilizador pedir para adicionar componentes no circuito, responda no formato \`\`\`json com {"action": "autocomplete", "components": [...]}.
+Assistant:`
+    : `Você é o Assistente IA Sênior da AllvaTronics Pro, especialista em engenharia eletrônica, seleção correta de componentes, esquemáticos limpos, layout de PCB e simulação.
+Responda em Português claro, técnico e objetivo, destacando componentes, referências comerciais e pinos em **negrito**.
 
-Modo Atual do Editor: ${mode}
-Circuito Atual:
+**BIBLIOTECA EXATA DE COMPONENTES DO EDITOR** (use APENAS estes \`type\` ao emitir JSON \`autocomplete\`):
+- Passivos: \`resistor\`, \`capacitor\`, \`capacitor_elec\`, \`capacitor_var\`, \`inductor\`, \`potentiometer\`, \`crystal\`, \`fuse\`
+- Semicondutores & Óptica: \`diode\`, \`zener_diode\`, \`photodiode\`, \`phototransistor\`, \`bridge_rectifier\`, \`optocoupler\`, \`transistor\`, \`transistor_pnp\`, \`mosfet\`, \`mosfet_p\`, \`led\`, \`led_rgb\`, \`lamp\`
+- CIs & Áudio: \`ic\`, \`timer555\`, \`opamp\`, \`audio_amp\`, \`voltage_reg\`, \`motor_driver\`, \`logic_and\`, \`logic_or\`, \`logic_nand\`, \`logic_nor\`, \`logic_not\`, \`logic_xor\`
+- Microcontroladores & Displays: \`arduino_uno\`, \`esp32\`, \`esp32s3\`, \`esp32_cam\`, \`xiao_esp32_sense\`, \`esp8266\`, \`raspberry_pi\`, \`attiny85\`, \`stm32_bluepill\`, \`oled\`, \`seven_segment\`
+- Sensores & RF: \`ldr\`, \`ntc\`, \`temp_sensor\`, \`current_sensor\`, \`dht11\`, \`ultrasonic\`, \`gas_sensor\`, \`accelerometer\`, \`gps\`, \`hc05\`, \`microphone\`
+- Alimentação, Conectores & Eletromecânica: \`battery\`, \`ac_source\`, \`powersupply\`, \`transformer\`, \`ground\`, \`dc_jack\`, \`audio_jack\`, \`terminal_block\`, \`usb_c\`, \`micro_usb\`, \`switch\`, \`relay\`, \`relay_module\`, \`buzzer\`, \`motor\`, \`servo_motor\`, \`stepper_motor\`, \`protoboard\`, \`digital_multimeter\`, \`voltmeter\`, \`ammeter\`, \`oscilloscope\`
+
+**REFERÊNCIAS COMERCIAIS RECOMENDADAS** (use no campo \`value\`):
+- \`oled\`: **SSD1306** (0.96" I2C), **SH1106** (1.3" I2C), **SSD1309**, **SSD1351**
+- \`audio_amp\`: **LM386**, **PAM8403**, **TDA2030**, **TDA7297**
+- \`temp_sensor\`: **DS18B20**, **LM35**, **TMP36**, **DHT22**
+- \`current_sensor\`: **ACS712**, **INA219**, **MAX471**
+- \`voltage_reg\`: **LM7805**, **LM7812**, **LM317T**, **AMS1117-3.3**
+- \`bridge_rectifier\`: **DB107**, **KBP206**, **GBJ2510**
+- \`optocoupler\`: **PC817**, **4N35**, **MOC3021**
+- \`photodiode\`: **BPW34**, **SFH203** | \`phototransistor\`: **BPW40**, **SFH309**
+- \`opamp\`: **LM358**, **LM741**, **TL072** | \`timer555\`: **NE555**
+- \`transistor\`: **2N2222**, **BC547**, **TIP31C** | \`mosfet\`: **IRFZ44N**, **IRLZ44N**
+
+**REGRAS DE LIGAÇÃO ESQUEMÁTICO & PCB**:
+1. Explique SEMPRE a ligação pino-a-pino correta (ex.: **VCC → 5V/3.3V**, **GND → GND**, **I2C SDA/SCL**, **resistência limitadora de 220Ω–330Ω em série com cada LED**, **díodo flyback 1N4007 em paralelo com bobina de relé/motor**, **condensadores de desacoplamento 100nF perto dos pinos de alimentação**).
+2. Ao posicionar componentes em \`autocomplete\`, espalhe-os numa grelha limpa (múltiplos de **20px**, espaçamento mínimo **120px** entre centros para evitar sobreposições).
+3. Para fontes AC/transformador, ligue **AC → Fusível → Transformador → Ponte Retificadora (DB107) → Capacitor Eletrolítico → Regulador (LM7805) → Carga**.
+4. Se o utilizador pedir para adicionar/montar componentes no editor, emita bloco \`\`\`json com \`{"action": "autocomplete", "components": [{"type": "...", "x": 100, "y": 100, "value": "..."}], "wires": [{"points": [{"x":...,"y":...},{"x":...,"y":...}]}]}\`.
+
+${langRule}
+${isEn ? "Current Editor Mode:" : "Modo Atual do Editor:"} ${mode}
+${isEn ? "Current Circuit:" : "Circuito Atual:"}
 ${JSON.stringify(simplifiedCircuit)}
 
-Histórico da Conversa:
+${isEn ? "Conversation History:" : "Histórico da Conversa:"}
 ${historyStr}
 
 Assistant:`;
@@ -470,7 +513,11 @@ Assistant:`;
         }
       }
 
-      let replyText = fullText.trim() || "Desculpe, não consegui formular uma resposta no momento.";
+      let replyText =
+        fullText.trim() ||
+        (isEn
+          ? "Sorry, I could not generate a response right now."
+          : "Desculpe, não consegui formular uma resposta no momento.");
       let actionData: any = null;
       if (allvaCreatorMode) {
         const extracted = extractActionJsonFromReply(replyText);
@@ -488,7 +535,7 @@ Assistant:`;
     } catch (streamErr: any) {
       const { status, errorMsg } = formatGeminiError(
         streamErr,
-        "Erro durante o streaming com a Allva AI."
+        isEn ? "Error while streaming with Allva AI." : "Erro durante o streaming com a Allva AI."
       );
       sendSse("error", { error: errorMsg, status });
       res.end();
@@ -507,7 +554,9 @@ Assistant:`;
     });
     let replyText =
       String(interaction?.output_text || "").trim() ||
-      "Desculpe, não consegui formular uma resposta no momento.";
+      (isEn
+        ? "Sorry, I could not generate a response right now."
+        : "Desculpe, não consegui formular uma resposta no momento.");
     let actionData: any = null;
     if (allvaCreatorMode) {
       const extracted = extractActionJsonFromReply(replyText);
@@ -520,7 +569,7 @@ Assistant:`;
   } catch (err: any) {
     const { status, errorMsg } = formatGeminiError(
       err,
-      "Erro de comunicação com o servidor Allva AI."
+      isEn ? "Error communicating with Allva AI server." : "Erro de comunicação com o servidor Allva AI."
     );
     return res.status(status).json({ error: errorMsg });
   }

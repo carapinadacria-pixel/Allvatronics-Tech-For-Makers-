@@ -812,6 +812,18 @@ export async function saveAffiliateToFirestore(record: any) {
   }
 }
 
+export async function deleteAffiliateFromFirestore(affiliateId: string) {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !affiliateId) return false;
+  try {
+    await deleteDoc(doc(db, 'store_affiliates', safeDocId(affiliateId)));
+    invalidateAdminCache();
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] deleteAffiliateFromFirestore error:', err);
+    return false;
+  }
+}
+
 export async function syncCatalogToFirestore(payload: {
   customProducts?: any[];
   productOverrides?: Record<string, any>;
@@ -843,6 +855,71 @@ export async function deleteFeedFromFirestore(feedId: string) {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function updateFeedInFirestore(
+  feedId: string,
+  updates: { title?: string; caption?: string; imageUrl?: string; category?: string }
+) {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !feedId) return false;
+  try {
+    await updateDoc(doc(db, 'community_feeds', safeDocId(feedId)), {
+      ...(updates.title !== undefined ? { title: updates.title } : {}),
+      ...(updates.caption !== undefined ? { caption: updates.caption } : {}),
+      ...(updates.imageUrl !== undefined ? { imageUrl: updates.imageUrl } : {}),
+      ...(updates.category !== undefined ? { category: updates.category } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+    invalidateCommunityCache();
+    invalidateAdminCache();
+    return true;
+  } catch (err) {
+    console.warn('[firestoreStore] updateFeedInFirestore error:', err);
+    return false;
+  }
+}
+
+export async function createPaidCourseInFirestore(course: {
+  title: string;
+  areaId: string;
+  areaLabel: string;
+  description: string;
+  levelLabel: string;
+  durationLabel: string;
+  priceKz: number;
+  trainerName: string;
+  trainerPhotoUrl?: string;
+  coverImageUrl?: string;
+}): Promise<{ id: string } | null> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) return null;
+  try {
+    const id = `course-${Date.now()}`;
+    const payload = {
+      id,
+      title: course.title,
+      areaId: course.areaId,
+      areaLabel: course.areaLabel,
+      description: course.description,
+      levelLabel: course.levelLabel || 'Intermédio',
+      durationLabel: course.durationLabel || '4 semanas',
+      priceKz: Math.max(0, Number(course.priceKz) || 0),
+      trainerName: course.trainerName || 'Equipa AllvaTronics',
+      trainerPhotoUrl: course.trainerPhotoUrl || '',
+      coverImageUrl: course.coverImageUrl || '',
+      trainerEmail: auth.currentUser.email || '',
+      trainerUid: auth.currentUser.uid,
+      videos: [],
+      exercises: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'paid_courses', id), payload);
+    invalidateAdminCache();
+    return { id };
+  } catch (err) {
+    console.warn('[firestoreStore] createPaidCourseInFirestore error:', err);
+    return null;
   }
 }
 
@@ -1530,22 +1607,26 @@ export async function loadAdminOverviewFromFirestore(
       enrollmentsSnap,
       appointmentsSnap,
       supportSnap,
+      presenceSnap,
+      projectsSnap,
     ] = await Promise.all([
       getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
       getDoc(doc(db, 'allva_meta', 'catalog')).catch(() => null),
       getDocs(query(collection(db, 'admins'), limit(60))).catch(() => null),
-      getDocs(query(collection(db, 'store_profiles'), limit(120))).catch(() => null),
-      getDocs(query(collection(db, 'store_orders'), orderBy('createdAt', 'desc'), limit(80))).catch(() => null),
-      getDocs(query(collection(db, 'store_partnerships'), limit(60))).catch(() => null),
-      getDocs(query(collection(db, 'store_affiliates'), limit(60))).catch(() => null),
+      getDocs(query(collection(db, 'store_profiles'), limit(500))).catch(() => null),
+      getDocs(query(collection(db, 'store_orders'), orderBy('createdAt', 'desc'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'store_partnerships'), limit(80))).catch(() => null),
+      getDocs(query(collection(db, 'store_affiliates'), limit(80))).catch(() => null),
       getDocs(query(collection(db, 'affiliate_sales'), limit(80))).catch(() => null),
       getDocs(query(collection(db, 'moderation_reports'), limit(80))).catch(() => null),
       getDocs(query(collection(db, 'community_feeds'), orderBy('createdAt', 'desc'), limit(40))).catch(() => null),
       getDocs(query(collection(db, 'chat_groups'), limit(30))).catch(() => null),
       getDocs(query(collection(db, 'paid_courses'), limit(50))).catch(() => null),
-      getDocs(query(collection(db, 'course_enrollments'), limit(80))).catch(() => null),
+      getDocs(query(collection(db, 'course_enrollments'), limit(100))).catch(() => null),
       getDocs(query(collection(db, 'trainer_appointments'), limit(80))).catch(() => null),
       getDocs(query(collection(db, 'support_threads'), limit(60))).catch(() => null),
+      getDocs(query(collection(db, 'online_presence'), limit(150))).catch(() => null),
+      getDocs(query(collection(db, 'projects'), limit(150))).catch(() => null),
     ]);
 
     const settings = settingsSnap?.exists() ? settingsSnap.data() || {} : {};
@@ -1574,25 +1655,119 @@ export async function loadAdminOverviewFromFirestore(
     const currentUid = auth.currentUser.uid;
     const currentEmail = String(auth.currentUser.email || '').trim().toLowerCase();
 
-    const rawProfiles = profilesSnap
+    const rawProfiles: Array<{ docId: string; data: any }> = profilesSnap
       ? profilesSnap.docs.map((d) => ({ docId: d.id, data: d.data() as any }))
       : [];
+
+    const discoveredLegacyProfiles: Array<{ docId: string; data: any }> = [];
+
+    // Also include existing/legacy users discovered across presence, projects, orders, enrollments, affiliates & partnerships
+    const pushDiscoveredUser = (entry: {
+      userId?: string;
+      email?: string;
+      displayName?: string;
+      photoDataUrl?: string;
+      lastSeenAt?: string;
+      createdAt?: string;
+    }) => {
+      const uid = String(entry.userId || '').trim();
+      const email = String(entry.email || '').trim().toLowerCase();
+      if (!uid && !email) return;
+      if (uid === 'guest') return;
+      const docId = uid || `legacy_${safeDocId(email)}`;
+      const record = {
+        docId,
+        data: {
+          userId: uid || docId,
+          ...(email ? { email } : {}),
+          displayName: String(entry.displayName || (email ? email.split('@')[0] : 'Maker')).slice(0, 80),
+          photoDataUrl: entry.photoDataUrl || '',
+          lastSeenAt: entry.lastSeenAt || entry.createdAt || '',
+          createdAt: entry.createdAt || entry.lastSeenAt || '',
+        },
+      };
+      discoveredLegacyProfiles.push(record);
+      rawProfiles.push(record);
+    };
+
+    presenceSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.userId || d.id,
+        displayName: data.displayName,
+        photoDataUrl: data.photoDataUrl,
+        lastSeenAt: data.lastSeenAt,
+      });
+    });
+    projectsSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.userId || data.ownerId || data.ownerUid,
+        email: data.ownerEmail || data.email,
+        displayName: data.ownerName || data.authorName,
+        lastSeenAt: data.updatedAt || data.createdAt,
+        createdAt: data.createdAt,
+      });
+    });
+    ordersSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.userId,
+        email: data.customerEmail || data.email,
+        displayName: data.customerName || data.buyerName,
+        lastSeenAt: data.updatedAt || data.createdAt,
+        createdAt: data.createdAt,
+      });
+    });
+    enrollmentsSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.userId,
+        email: data.email,
+        displayName: data.displayName,
+        photoDataUrl: data.photoDataUrl,
+        lastSeenAt: data.updatedAt || data.createdAt,
+        createdAt: data.createdAt,
+      });
+    });
+    affiliatesSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.userId,
+        email: data.email,
+        displayName: data.name || data.displayName,
+        lastSeenAt: data.updatedAt || data.createdAt,
+        createdAt: data.createdAt,
+      });
+    });
+    partnershipsSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.userId,
+        email: data.email,
+        displayName: data.contactName || data.organization,
+        lastSeenAt: data.updatedAt || data.createdAt,
+        createdAt: data.createdAt,
+      });
+    });
+
     const { users } = deduplicateAndNormalizeProfiles(
       rawProfiles,
       adminsMap,
       currentUid,
       currentEmail,
-      role === 'super_admin' || isSuperAdminEmail(currentEmail)
+      false
     );
 
-    // Ensure online users & most recently active users always appear first
+    // Deterministic sort: online first, newest activity first, stable userId tie-breaker
     users.sort((a, b) => {
       const aOnline = isTimestampOnline(a.lastSeenAt) ? 1 : 0;
       const bOnline = isTimestampOnline(b.lastSeenAt) ? 1 : 0;
       if (aOnline !== bOnline) return bOnline - aOnline;
-      const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || '') || 0;
-      const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || '') || 0;
-      return bMs - aMs;
+      const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || a.createdAt || '') || 0;
+      const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || b.createdAt || '') || 0;
+      if (aMs !== bMs) return bMs - aMs;
+      return String(a.userId || '').localeCompare(String(b.userId || ''));
     });
 
     const onlineCount = users.filter((u) => isTimestampOnline(u.lastSeenAt)).length;
@@ -1680,6 +1855,7 @@ export async function loadAdminOverviewFromFirestore(
       admins: Array.from(adminsMap.values()),
       users,
       onlineMembers,
+      discoveredLegacyProfiles,
       reports,
       orders,
       invoices,
@@ -1837,30 +2013,45 @@ function deduplicateAndNormalizeProfiles(
     }
   }
 
-  // 2) Drop orphan legacy profiles without email when a verified profile shares the exact displayName
+  // 2) Drop orphan legacy profiles without email when a verified profile shares the exact userId or displayName
+  const verifiedUserIds = new Set(
+    Array.from(byEmail.values()).map((p) => String(p.userId || '').trim()).filter(Boolean)
+  );
   const verifiedNames = new Set(
     Array.from(byEmail.values()).map((p) => normalizeText(p.displayName).trim()).filter(Boolean)
   );
-  const keptNoEmail: NormalizedProfile[] = [];
+  const keptNoEmailByUid = new Map<string, NormalizedProfile>();
   for (const orphan of withoutEmail) {
+    const uidKey = String(orphan.userId || orphan.docId || '').trim();
     const normName = normalizeText(orphan.displayName).trim();
+    if (uidKey && verifiedUserIds.has(uidKey)) {
+      staleIds.push(orphan.docId);
+      continue;
+    }
     if (normName && verifiedNames.has(normName)) {
       staleIds.push(orphan.docId);
+      continue;
+    }
+    if (!uidKey) continue;
+    const prev = keptNoEmailByUid.get(uidKey);
+    if (!prev) {
+      keptNoEmailByUid.set(uidKey, orphan);
     } else {
-      keptNoEmail.push(orphan);
+      const ps = scoreProfile(orphan);
+      const es = scoreProfile(prev);
+      if (ps.ts > es.ts) {
+        keptNoEmailByUid.set(uidKey, orphan);
+      }
     }
   }
 
-  // Automatically remove stale duplicate documents when signed in as Super Admin
-  if (cleanupAsSuperAdmin && staleIds.length > 0 && isFirestoreAvailable()) {
-    for (const staleId of staleIds) {
-      if (!staleId || staleId === currentUid || cleanedDuplicateProfileIds.has(staleId)) continue;
-      cleanedDuplicateProfileIds.add(staleId);
-      deleteDoc(doc(db, 'store_profiles', staleId)).catch(() => {});
-    }
-  }
+  // Note: Never run destructive deleteDoc side-effects during read/snapshot passes;
+  // deduplication happens deterministically in memory so total user counts stay stable.
+  void cleanupAsSuperAdmin;
 
-  const users = [...Array.from(byEmail.values()), ...keptNoEmail].map(({ docId: _ignored, ...u }) => u);
+  const users = [...Array.from(byEmail.values()), ...Array.from(keptNoEmailByUid.values())].map(
+    ({ docId: _ignored, ...u }) => u
+  );
   return { users, staleIds };
 }
 
@@ -1947,11 +2138,12 @@ export function subscribeChatMessagesFromFirestore(
 
 export function subscribeAdminProfilesFromFirestore(
   adminsList: Array<{ email: string; role: AdminRole }>,
-  onUpdate: (users: any[], onlineMembers: any[]) => void
+  onUpdate: (users: any[], onlineMembers: any[]) => void,
+  legacyBaseline: Array<{ docId: string; data: any }> = []
 ): () => void {
   if (!isFirestoreAvailable() || !auth?.currentUser) return () => {};
   try {
-    const q = query(collection(db, 'store_profiles'), limit(120));
+    const q = query(collection(db, 'store_profiles'), limit(500));
     return onSnapshot(
       q,
       (snap) => {
@@ -1971,21 +2163,24 @@ export function subscribeAdminProfilesFromFirestore(
         }
         const currentUid = auth.currentUser.uid;
         const currentEmail = String(auth.currentUser.email || '').trim().toLowerCase();
-        const rawDocs = snap.docs.map((d) => ({ docId: d.id, data: d.data() as any }));
+        const liveDocs = snap.docs.map((d) => ({ docId: d.id, data: d.data() as any }));
+        const combinedDocs =
+          legacyBaseline.length > 0 ? [...liveDocs, ...legacyBaseline] : liveDocs;
         const { users } = deduplicateAndNormalizeProfiles(
-          rawDocs,
+          combinedDocs,
           adminsMap,
           currentUid,
           currentEmail,
-          isSuperAdminEmail(currentEmail)
+          false
         );
         users.sort((a, b) => {
           const aOnline = isTimestampOnline(a.lastSeenAt) ? 1 : 0;
           const bOnline = isTimestampOnline(b.lastSeenAt) ? 1 : 0;
           if (aOnline !== bOnline) return bOnline - aOnline;
-          const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || '') || 0;
-          const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || '') || 0;
-          return bMs - aMs;
+          const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || a.createdAt || '') || 0;
+          const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || b.createdAt || '') || 0;
+          if (aMs !== bMs) return bMs - aMs;
+          return String(a.userId || '').localeCompare(String(b.userId || ''));
         });
         const onlineMembers = users
           .filter((u) => isTimestampOnline(u.lastSeenAt))

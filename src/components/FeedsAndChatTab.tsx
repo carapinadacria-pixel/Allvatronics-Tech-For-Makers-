@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ExternalLink,
   Flag,
   Hash,
   Heart,
@@ -8,12 +9,15 @@ import {
   Loader2,
   MessageSquare,
   Phone,
+  PlayCircle,
   Send,
   ShieldAlert,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { formatChatDateTime } from '../lib/dateFormat';
+import { isPreviewIframeHost } from '../lib/videoEmbed';
 import { AnimatePresence, motion } from 'motion/react';
 import { AppLanguage } from '../store';
 import {
@@ -541,16 +545,7 @@ export function FeedsAndChatTab({
     }
   };
 
-  const formatTime = (iso: string) => {
-    try {
-      return new Date(iso).toLocaleTimeString(isEn ? 'en-US' : 'pt-PT', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return '';
-    }
-  };
+  const formatTime = (iso: string) => formatChatDateTime(iso);
 
   return (
     <div className="space-y-6 pb-16">
@@ -699,6 +694,32 @@ export function FeedsAndChatTab({
                               ytId = u.searchParams.get('v') || (u.pathname.startsWith('/embed/') ? u.pathname.split('/')[2] : '');
                             }
                             if (ytId) {
+                              const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}`;
+                              if (isPreviewIframeHost()) {
+                                return (
+                                  <a
+                                    href={watchUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="group relative aspect-video w-full block bg-black overflow-hidden"
+                                  >
+                                    <img
+                                      src={`https://img.youtube.com/vi/${encodeURIComponent(ytId)}/hqdefault.jpg`}
+                                      alt={post.title}
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/25 flex flex-col items-center justify-center p-4 gap-2.5">
+                                      <div className="w-14 h-14 rounded-full bg-emerald-500/95 group-hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-2xl transition-transform group-hover:scale-110">
+                                        <PlayCircle className="w-8 h-8" />
+                                      </div>
+                                      <div className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-black/60 px-3 py-1.5 rounded-full border border-white/15">
+                                        <span>{isEn ? 'Watch on YouTube' : 'Assistir no YouTube'}</span>
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </div>
+                                    </div>
+                                  </a>
+                                );
+                              }
                               return (
                                 <div className="aspect-video w-full">
                                   <iframe
@@ -763,9 +784,19 @@ export function FeedsAndChatTab({
 
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
-                        }
+                        onClick={() => {
+                          setExpandedComments((prev) => ({ ...prev, [post.id]: true }));
+                          requestAnimationFrame(() => {
+                            const section = document.getElementById(`feed-comments-${post.id}`);
+                            if (section) {
+                              section.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }
+                            const input = document.getElementById(`feed-comment-input-${post.id}`) as HTMLInputElement | null;
+                            if (input) {
+                              setTimeout(() => input.focus({ preventScroll: true }), 220);
+                            }
+                          });
+                        }}
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
                       >
                         <MessageSquare className="w-5 h-5" />
@@ -781,7 +812,7 @@ export function FeedsAndChatTab({
                     </div>
 
                     {/* Comments Thread */}
-                    <div className="pt-3 border-t border-[#24242c] space-y-2.5">
+                    <div id={`feed-comments-${post.id}`} className="pt-3 border-t border-[#24242c] space-y-2.5 scroll-mt-24">
                       {!commentsOpen && post.comments.length > 2 && (
                         <button
                           type="button"
@@ -903,6 +934,7 @@ export function FeedsAndChatTab({
                         className="flex items-center gap-2 pt-1"
                       >
                         <input
+                          id={`feed-comment-input-${post.id}`}
                           type="text"
                           value={commentInputs[post.id] || ''}
                           onChange={(e) =>

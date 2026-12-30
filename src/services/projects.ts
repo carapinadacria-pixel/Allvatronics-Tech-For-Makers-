@@ -83,52 +83,58 @@ export const saveProject = async (
   const serializedBlocks = blocks ? JSON.stringify(blocks).slice(0, 100000) : "";
 
   const currentUid = auth?.currentUser?.uid || ownerId || "guest_user";
-  const cloudEnabled = isGoogleCloudReady() && currentUid !== "guest_user";
+  const cloudEnabled = isGoogleCloudReady() && currentUid !== "guest_user" && Boolean(auth?.currentUser?.uid);
+
+  const writeLocalProject = (pid: string | undefined, ownerForLocal: string): string => {
+    const lsData = localStorage.getItem("allvatronics_projects");
+    let projects: any[] = [];
+    try {
+      const parsed = lsData && lsData !== "undefined" ? JSON.parse(lsData) : [];
+      projects = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      projects = [];
+    }
+    const nowIso = new Date().toISOString();
+    const resolvedId = pid || uuidv4();
+    const entry = {
+      id: resolvedId,
+      ownerId: ownerForLocal,
+      name: safeName,
+      elements: serializedElements,
+      pcbElements: serializedPcb,
+      code: serializedCode,
+      blocks: serializedBlocks,
+      mode: mode || "beginner",
+      updateAt: nowIso,
+    };
+    const idx = projects.findIndex((x: any) => x && x.id === resolvedId);
+    if (idx >= 0) {
+      projects[idx] = entry;
+    } else {
+      projects.push(entry);
+    }
+    try {
+      localStorage.setItem("allvatronics_projects", JSON.stringify(projects));
+    } catch (storageErr) {
+      console.warn("localStorage quota exceeded while caching project:", storageErr);
+    }
+    return resolvedId;
+  };
 
   if (!cloudEnabled) {
-    const lsData = localStorage.getItem("allvatronics_projects");
-    const projects = lsData && lsData !== "undefined" ? JSON.parse(lsData) : [];
-    const nowIso = new Date().toISOString();
-    let pid = projectId;
-    if (pid) {
-      const p = projects.find((x: any) => x.id === pid);
-      if (p) {
-        p.name = safeName;
-        p.elements = serializedElements;
-        p.pcbElements = serializedPcb;
-        p.code = serializedCode;
-        p.blocks = serializedBlocks;
-        if (mode) p.mode = mode;
-        p.updateAt = nowIso;
-      } else {
-        projects.push({
-          id: pid,
-          ownerId: currentUid,
-          name: safeName,
-          elements: serializedElements,
-          pcbElements: serializedPcb,
-          code: serializedCode,
-          blocks: serializedBlocks,
-          mode: mode || "beginner",
-          updateAt: nowIso,
-        });
-      }
-    } else {
-      pid = uuidv4();
-      projects.push({
-        id: pid,
-        ownerId: currentUid,
-        name: safeName,
-        elements: serializedElements,
-        pcbElements: serializedPcb,
-        code: serializedCode,
-        blocks: serializedBlocks,
-        mode: mode || "beginner",
-        updateAt: nowIso,
-      });
-    }
-    localStorage.setItem("allvatronics_projects", JSON.stringify(projects));
-    return pid;
+    return writeLocalProject(projectId, currentUid);
+  }
+
+  // Firestore field size limit is ~1 MiB per document; guard cleanly at 850 KB total
+  const approxBytes =
+    serializedElements.length +
+    serializedPcb.length +
+    serializedCode.length +
+    serializedBlocks.length;
+  if (approxBytes > 850_000) {
+    const localId = writeLocalProject(projectId, auth.currentUser.uid);
+    console.warn(`[projects] Project exceeds cloud 850KB limit (${approxBytes} bytes); saved locally as ${localId}`);
+    return localId;
   }
 
   const projectsRef = collection(db, "projects");
@@ -139,9 +145,6 @@ export const saveProject = async (
     pcbElements: serializedPcb,
     code: serializedCode,
     blocks: serializedBlocks,
-  };
-  const localPayload = {
-    ...firestorePayload,
     mode: mode || "beginner",
   };
 
@@ -149,17 +152,23 @@ export const saveProject = async (
     let savedId = projectId;
     if (projectId && /^[a-zA-Z0-9_\-]+$/.test(projectId) && projectId.length <= 128) {
       const docRef = doc(db, "projects", projectId);
-      const existingSnap = await getDoc(docRef);
-      if (existingSnap.exists() && existingSnap.data()?.ownerId === auth.currentUser.uid) {
+      let existingSnap: any = null;
+      try {
+        existingSnap = await getDoc(docRef);
+      } catch {
+        existingSnap = null;
+      }
+      if (existingSnap?.exists() && existingSnap.data()?.ownerId === auth.currentUser.uid) {
         await updateDoc(docRef, {
           name: safeName,
           elements: serializedElements,
           pcbElements: serializedPcb,
           code: serializedCode,
           blocks: serializedBlocks,
+          mode: mode || "beginner",
           updateAt: serverTimestamp(),
         });
-      } else if (!existingSnap.exists()) {
+      } else if (existingSnap && !existingSnap.exists()) {
         await setDoc(docRef, {
           ...firestorePayload,
           createdAt: serverTimestamp(),
@@ -182,26 +191,13 @@ export const saveProject = async (
       savedId = createdRef.id;
     }
 
-    // Keep local cache synchronized with ISO timestamps and editor mode
-    try {
-      const lsData = localStorage.getItem("allvatronics_projects");
-      const lsProjects = lsData && lsData !== "undefined" ? JSON.parse(lsData) : [];
-      const pid = savedId!;
-      const nowIso = new Date().toISOString();
-      const existingIdx = lsProjects.findIndex((x: any) => x.id === pid);
-      const cachedItem = { ...localPayload, id: pid, updateAt: nowIso };
-      if (existingIdx >= 0) {
-        lsProjects[existingIdx] = cachedItem;
-      } else {
-        lsProjects.push(cachedItem);
-      }
-      localStorage.setItem("allvatronics_projects", JSON.stringify(lsProjects));
-    } catch {}
-
+    writeLocalProject(savedId!, auth.currentUser.uid);
     return savedId!;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, "projects");
-    throw error;
+    // Always preserve user's work locally if cloud write is denied (e.g., unverified email) or offline
+    console.warn("[projects] Cloud save failed, saving project locally instead:", error);
+    const localId = writeLocalProject(projectId, auth.currentUser.uid);
+    return localId;
   }
 };
 

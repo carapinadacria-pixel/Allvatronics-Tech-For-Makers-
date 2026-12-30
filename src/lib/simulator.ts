@@ -531,6 +531,21 @@ export function simulateDC(
       } else if (comp.componentType === "switch" || (comp.componentType as string) === "pushbutton") {
         const isClosed = comp.customProps?.closed;
         resistors.push({ node1: n1, node2: n2, g: isClosed ? 1 : 1e-9 }); // 1 ohm or 1000 Mohm
+      } else if (comp.componentType === "fuse") {
+        const blown = Boolean(comp.customProps?.blown);
+        resistors.push({ node1: n1, node2: n2, g: blown ? 1e-9 : 20 }); // 0.05Ω intact or open circuit
+      } else if ((comp.componentType as string) === "speaker") {
+        resistors.push({ node1: n1, node2: n2, g: 1 / 8 }); // 8Ω coil load
+      } else if (comp.componentType === "led_rgb" && pins.length >= 4) {
+        const nR = pointToNode.get(pins[0]);
+        const nCom = pointToNode.get(pins[1]);
+        const nG = pointToNode.get(pins[2]);
+        const nB = pointToNode.get(pins[3]);
+        if (nCom !== undefined) {
+          if (nR !== undefined) resistors.push({ node1: nR, node2: nCom, g: 1 / 220 });
+          if (nG !== undefined) resistors.push({ node1: nG, node2: nCom, g: 1 / 220 });
+          if (nB !== undefined) resistors.push({ node1: nB, node2: nCom, g: 1 / 220 });
+        }
       } else if (comp.componentType === "transistor") {
         const nC = pointToNode.get(pins[0]);
         const nB = pointToNode.get(pins[1]);
@@ -1030,6 +1045,35 @@ export function simulateDC(
             const angle = Math.max(0, Math.min(180, Math.round((vDiff / 5) * 180)));
             readings[comp.id] = `${angle}°`;
             active.add(comp.id);
+          }
+        } else if (comp.componentType === "led_rgb" && pins.length >= 4) {
+          const nR = pointToNode.get(pins[0]);
+          const nCom = pointToNode.get(pins[1]);
+          const nG = pointToNode.get(pins[2]);
+          const nB = pointToNode.get(pins[3]);
+          const vCom = nCom !== undefined ? x[nCom] || 0 : 0;
+          const rOn = nR !== undefined && Math.abs((x[nR] || 0) - vCom) > 1.5;
+          const gOn = nG !== undefined && Math.abs((x[nG] || 0) - vCom) > 1.5;
+          const bOn = nB !== undefined && Math.abs((x[nB] || 0) - vCom) > 1.5;
+          if (rOn || gOn || bOn) {
+            active.add(comp.id);
+            readings[comp.id] = `${rOn ? "R" : ""}${gOn ? "G" : ""}${bOn ? "B" : ""}`;
+          }
+        } else if (comp.componentType === "fuse") {
+          const vDiff = Math.abs((x[n1] || 0) - (x[n2] || 0));
+          const iEst = vDiff * 20;
+          const rating = parseFloat(String(comp.value || "2").replace(/[^0-9.]/g, "")) || 2;
+          if (iEst > rating) {
+            readings[comp.id] = "BROKEN!";
+          } else if (iEst > 0.01) {
+            readings[comp.id] = formatSimValue(iEst, "A");
+            active.add(comp.id);
+          }
+        } else if ((comp.componentType as string) === "speaker") {
+          const vDiff = Math.abs((x[n1] || 0) - (x[n2] || 0));
+          if (vDiff > 0.5) {
+            active.add(comp.id);
+            readings[comp.id] = `${formatSimValue(vDiff, "V")}`;
           }
         } else if (
           comp.componentType === "battery" || comp.componentType === "battery_9v" || comp.componentType === "cr2032" ||

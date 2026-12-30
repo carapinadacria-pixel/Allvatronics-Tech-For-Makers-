@@ -1,7 +1,24 @@
-import { Group, Rect, Circle, Line, Text, Path, Ellipse, Arc, Shape, Image as KonvaImage } from "react-konva";
+import { Group, Rect, Circle as KonvaCircle, Line, Text, Path, Ellipse, Arc, Shape, Image as KonvaImage } from "react-konva";
 import Konva from "konva";
 import React from "react";
 import { renderOledBufferToCanvas, OLED_WIDTH, OLED_HEIGHT } from "../lib/oledCanvas";
+import { ProtoboardPinContext } from "../lib/protoboardPinContext";
+
+const Circle: React.FC<any> = (props) => {
+  const { hidePinDots, pinCoords } = React.useContext(ProtoboardPinContext);
+  if (hidePinDots && pinCoords.length > 0) {
+    const r = Number(props.radius ?? 0);
+    if (r > 0 && r <= 5.0) {
+      const cx = Number(props.x ?? 0);
+      const cy = Number(props.y ?? 0);
+      const isPinDot = pinCoords.some(
+        (p) => Math.hypot(cx - p.x, cy - p.y) <= 6.2
+      );
+      if (isPinDot) return null;
+    }
+  }
+  return <KonvaCircle {...props} />;
+};
 
 export interface SymbolProps {
   onUpdate?: (updates: any) => void;
@@ -17,6 +34,7 @@ export interface SymbolProps {
   broken?: boolean;
   hasAC?: boolean;
   voltages?: Record<string, number> | number[];
+  probeSnapTargets?: Array<{ x: number; y: number; label?: string }>;
 }
 
 const color = "#840000";
@@ -5084,17 +5102,23 @@ export const MotorDriverSymbol = ({ x, y, rotation, selected }: SymbolProps) => 
   );
 };
 
-export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, customProps, onUpdate }: SymbolProps) => {
+export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, customProps, onUpdate, probeSnapTargets }: SymbolProps) => {
   const stroke = selected ? selectedColor : "transparent";
   
-  // Parse reading with accurate auto-unit & OL detection
+  // Parse reading with accurate auto-unit, continuity beep, & OL detection
   const mode = customProps?.dmmMode || "DCV";
-  let disp = mode === "RES" ? "OL" : "0.00";
-  let unitBadge = mode === "RES" ? "Ω" : mode === "DCA" ? "A" : mode === "ACA" ? "A~" : mode === "ACV" ? "V~" : "V";
+  let disp = mode === "RES" || mode === "CONT" ? "OL" : "0.00";
+  let unitBadge = mode === "RES" || mode === "CONT" ? "Ω" : mode === "DCA" ? "A" : mode === "ACA" ? "A~" : mode === "ACV" ? "V~" : "V";
+  let isBeep = false;
   if (reading === "OL") {
     disp = "OL";
   } else if (reading === "SHORT!" || reading === "BROKEN!") {
     disp = reading;
+  } else if (typeof reading === "string" && reading.startsWith("BEEP")) {
+    const ohmPart = reading.replace("BEEP", "").trim();
+    disp = ohmPart || "0.0";
+    unitBadge = "Ω•)))";
+    isBeep = true;
   } else if (reading !== undefined) {
     const rawVal = parseFloat(reading);
     if (!isNaN(rawVal)) {
@@ -5110,7 +5134,7 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
         disp = "OL";
       } else {
         const sign = rawVal < 0 && mode !== "RES" ? "-" : "";
-        if (mode === "RES") {
+        if (mode === "RES" || mode === "CONT") {
           if (absVal >= 1e6) { disp = `${(absVal / 1e6).toFixed(2)}`; unitBadge = "MΩ"; }
           else if (absVal >= 1e3) { disp = `${(absVal / 1e3).toFixed(2)}`; unitBadge = "kΩ"; }
           else { disp = `${absVal.toFixed(1)}`; unitBadge = "Ω"; }
@@ -5133,8 +5157,9 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
   if (mode === "ACA") dialRot = 90;
   if (mode === "DCA") dialRot = 135;
   if (mode === "RES") dialRot = -135;
-  const modeDisplay = mode === "ACA" ? "A~ RMS" : mode === "ACV" ? "V~ RMS" : mode;
-  const scaleLabel = (mode === "ACA" || mode === "ACV") ? `${customProps?.dmmScale || (mode === "ACV" ? "250" : "200m")}~` : (customProps?.dmmScale || "20");
+  if (mode === "CONT") dialRot = -100;
+  const modeDisplay = mode === "ACA" ? "A~ RMS" : mode === "ACV" ? "V~ RMS" : mode === "CONT" ? "CONT •)))" : mode;
+  const scaleLabel = (mode === "ACA" || mode === "ACV") ? `${customProps?.dmmScale || (mode === "ACV" ? "250" : "200m")}~` : mode === "CONT" ? "≤50Ω" : (customProps?.dmmScale || "20");
 
   const initialBlackX = customProps?.probeBlackX ?? -12;
   const initialBlackY = customProps?.probeBlackY ?? 128;
@@ -5143,6 +5168,31 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
 
   const [localBlack, setLocalBlack] = React.useState({ x: initialBlackX, y: initialBlackY });
   const [localRed, setLocalRed] = React.useState({ x: initialRedX, y: initialRedY });
+  const [blackSnap, setBlackSnap] = React.useState<{ x: number; y: number; label?: string } | null>(null);
+  const [redSnap, setRedSnap] = React.useState<{ x: number; y: number; label?: string } | null>(null);
+
+  const findNearestTarget = (px: number, py: number, threshold = 28) => {
+    if (!probeSnapTargets || probeSnapTargets.length === 0) return null;
+    let best: { x: number; y: number; label?: string } | null = null;
+    let bestD = threshold;
+    for (const t of probeSnapTargets) {
+      const d = Math.hypot(px - t.x, py - t.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  };
+
+  const blackInContact = React.useMemo(
+    () => Boolean(blackSnap || findNearestTarget(localBlack.x, localBlack.y, 10)),
+    [blackSnap, localBlack, probeSnapTargets]
+  );
+  const redInContact = React.useMemo(
+    () => Boolean(redSnap || findNearestTarget(localRed.x, localRed.y, 10)),
+    [redSnap, localRed, probeSnapTargets]
+  );
 
   React.useEffect(() => {
     setLocalBlack({ x: initialBlackX, y: initialBlackY });
@@ -5161,11 +5211,14 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
 
       {/* Larger Backlit LCD Display Frame */}
       <Rect x={-42} y={-66} width={84} height={44} fill="#334155" cornerRadius={5} />
-      <Rect x={-38} y={-62} width={76} height={36} fill="#a7f3d0" stroke="#064e3b" strokeWidth={0.9} cornerRadius={3} />
+      <Rect x={-38} y={-62} width={76} height={36} fill={isBeep ? "#bbf7d0" : "#a7f3d0"} stroke={isBeep ? "#15803d" : "#064e3b"} strokeWidth={isBeep ? 1.4 : 0.9} cornerRadius={3} />
       <Text text={disp} x={-35} y={-58} width={54} align="right" fill="#022c22" fontSize={18} fontStyle="bold" fontFamily="monospace" />
-      <Text text={unitBadge} x={21} y={-52} fill="#064e3b" fontSize={8.5} fontStyle="bold" fontFamily="monospace" />
-      <Text text={modeDisplay} x={-34} y={-36} fill="#064e3b" fontSize={7} fontStyle="bold" />
-      <Text text={scaleLabel} x={10} y={-36} width={25} align="right" fill="#064e3b" fontSize={6.8} fontStyle="bold" />
+      <Text text={unitBadge} x={19} y={-52} fill="#064e3b" fontSize={isBeep ? 6.5 : 8.5} fontStyle="bold" fontFamily="monospace" />
+      <Text text={modeDisplay} x={-34} y={-36} fill="#064e3b" fontSize={6.5} fontStyle="bold" />
+      <Text text={scaleLabel} x={8} y={-36} width={27} align="right" fill="#064e3b" fontSize={6.6} fontStyle="bold" />
+      {/* Probe contact status LEDs on bezel */}
+      <Circle x={-30} y={-28} radius={2.2} fill={blackInContact ? "#22c55e" : "#475569"} />
+      <Circle x={30} y={-28} radius={2.2} fill={redInContact ? "#22c55e" : "#475569"} />
 
       {/* Range Selector Dial with AC/DC Markings */}
       <Text text="DCV" x={-40} y={-12} fill="#f8fafc" fontSize={6} fontStyle="bold" />
@@ -5173,6 +5226,7 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
       <Text text="A~" x={31} y={15} fill="#facc15" fontSize={6.4} fontStyle="bold" />
       <Text text="DCA" x={18} y={39} fill="#38bdf8" fontSize={6} fontStyle="bold" />
       <Text text="Ω" x={-34} y={39} fill="#86efac" fontSize={7} fontStyle="bold" />
+      <Text text="•)))" x={-44} y={13} fill="#4ade80" fontSize={5.5} fontStyle="bold" />
 
       <Group x={0} y={17} rotation={dialRot}>
         <Circle x={0} y={0} radius={23} fill="#0f172a" stroke="#475569" strokeWidth={1.4} />
@@ -5189,56 +5243,98 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
       <Text text="COM" x={-24} y={46} fill="#e2e8f0" fontSize={5.5} fontStyle="bold" />
       <Text text="V/Ω/A~" x={5} y={46} fill="#fca5a5" fontSize={5.2} fontStyle="bold" />
 
-      {/* Black Probe Handle (Draggable) */}
+      {/* Black Probe Handle (Draggable + Magnetic Terminal Snap) */}
       <Group 
         x={localBlack.x} 
         y={localBlack.y} 
         draggable 
         onDragMove={(e) => {
-           setLocalBlack({ x: e.target.x(), y: e.target.y() });
+          const rx = e.target.x();
+          const ry = e.target.y();
+          const target = findNearestTarget(rx, ry, 28);
+          setBlackSnap(target);
+          if (target) {
+            e.target.position({ x: target.x, y: target.y });
+            setLocalBlack({ x: target.x, y: target.y });
+          } else {
+            setLocalBlack({ x: rx, y: ry });
+          }
         }}
         onDragEnd={(e) => {
           e.cancelBubble = true;
+          const rx = e.target.x();
+          const ry = e.target.y();
+          const target = findNearestTarget(rx, ry, 28);
+          const finalX = target ? target.x : rx;
+          const finalY = target ? target.y : ry;
+          e.target.position({ x: finalX, y: finalY });
+          setLocalBlack({ x: finalX, y: finalY });
+          setBlackSnap(null);
           if (onUpdate) {
             onUpdate({
               customProps: {
                 ...customProps,
-                probeBlackX: e.target.x(),
-                probeBlackY: e.target.y()
+                probeBlackX: finalX,
+                probeBlackY: finalY
               }
             });
           }
         }}
       >
-        <Rect x={-2} y={-25} width={4} height={15} fill="#111827" cornerRadius={1} />
-        <Line points={[0, -10, 0, 0]} stroke="#94a3b8" strokeWidth={1} />
-        <Rect x={-10} y={-30} width={20} height={40} fill="transparent" />
+        {blackInContact && (
+          <Circle x={0} y={0} radius={9} fill="rgba(34, 197, 94, 0.22)" stroke="#22c55e" strokeWidth={1.6} listening={false} />
+        )}
+        <Rect x={-3} y={-26} width={6} height={16} fill="#111827" stroke="#64748b" strokeWidth={0.6} cornerRadius={1.5} />
+        <Line points={[0, -10, 0, 0]} stroke={blackInContact ? "#4ade80" : "#cbd5e1"} strokeWidth={1.8} lineCap="round" />
+        <Circle x={0} y={0} radius={2.2} fill={blackInContact ? "#22c55e" : "#94a3b8"} />
+        <Rect x={-12} y={-32} width={24} height={44} fill="transparent" />
       </Group>
 
-      {/* Red Probe Handle (Draggable) */}
+      {/* Red Probe Handle (Draggable + Magnetic Terminal Snap) */}
       <Group 
         x={localRed.x} 
         y={localRed.y} 
         draggable 
         onDragMove={(e) => {
-           setLocalRed({ x: e.target.x(), y: e.target.y() });
+          const rx = e.target.x();
+          const ry = e.target.y();
+          const target = findNearestTarget(rx, ry, 28);
+          setRedSnap(target);
+          if (target) {
+            e.target.position({ x: target.x, y: target.y });
+            setLocalRed({ x: target.x, y: target.y });
+          } else {
+            setLocalRed({ x: rx, y: ry });
+          }
         }}
         onDragEnd={(e) => {
           e.cancelBubble = true;
+          const rx = e.target.x();
+          const ry = e.target.y();
+          const target = findNearestTarget(rx, ry, 28);
+          const finalX = target ? target.x : rx;
+          const finalY = target ? target.y : ry;
+          e.target.position({ x: finalX, y: finalY });
+          setLocalRed({ x: finalX, y: finalY });
+          setRedSnap(null);
           if (onUpdate) {
             onUpdate({
               customProps: {
                 ...customProps,
-                probeRedX: e.target.x(),
-                probeRedY: e.target.y()
+                probeRedX: finalX,
+                probeRedY: finalY
               }
             });
           }
         }}
       >
-        <Rect x={-2} y={-25} width={4} height={15} fill="#ef4444" cornerRadius={1} />
-        <Line points={[0, -10, 0, 0]} stroke="#94a3b8" strokeWidth={1} />
-        <Rect x={-10} y={-30} width={20} height={40} fill="transparent" />
+        {redInContact && (
+          <Circle x={0} y={0} radius={9} fill="rgba(34, 197, 94, 0.22)" stroke="#22c55e" strokeWidth={1.6} listening={false} />
+        )}
+        <Rect x={-3} y={-26} width={6} height={16} fill="#ef4444" stroke="#fca5a5" strokeWidth={0.6} cornerRadius={1.5} />
+        <Line points={[0, -10, 0, 0]} stroke={redInContact ? "#4ade80" : "#cbd5e1"} strokeWidth={1.8} lineCap="round" />
+        <Circle x={0} y={0} radius={2.2} fill={redInContact ? "#22c55e" : "#fca5a5"} />
+        <Rect x={-12} y={-32} width={24} height={44} fill="transparent" />
       </Group>
     </Group>
   );

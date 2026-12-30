@@ -243,19 +243,25 @@ export function StorePortal({
   const [cartBounce, setCartBounce] = useState(false);
 
   const loadCommunityInit = useCallback(async (force = false) => {
-    const fb = await loadCommunityFromFirestore(me.email, { force });
-    if (fb) {
-      setUserRole(fb.role);
-      if (fb.maintenance) setMaintenance(fb.maintenance);
-      setProductOverrides(fb.productOverrides);
-      setCustomProducts(fb.customProducts);
-      setFeeds(fb.feeds);
-      setChatGroups(fb.chatGroups);
-      setAffiliateCategoryCommissions(fb.affiliateCategoryCommissions);
-      setBankSettings(fb.bankSettings);
-      setProvinceDeliverySettings(fb.provinceDeliverySettings);
-    } else if (isSuperAdminEmail(me.email)) {
-      setUserRole('super_admin');
+    try {
+      const fb = await loadCommunityFromFirestore(me.email, { force });
+      if (fb) {
+        setUserRole(fb.role);
+        if (fb.maintenance) setMaintenance(fb.maintenance);
+        setProductOverrides(fb.productOverrides);
+        setCustomProducts(fb.customProducts);
+        setFeeds(fb.feeds);
+        setChatGroups(fb.chatGroups);
+        setAffiliateCategoryCommissions(fb.affiliateCategoryCommissions);
+        setBankSettings(fb.bankSettings);
+        setProvinceDeliverySettings(fb.provinceDeliverySettings);
+      } else if (isSuperAdminEmail(me.email)) {
+        setUserRole('super_admin');
+      }
+    } catch {
+      if (isSuperAdminEmail(me.email)) {
+        setUserRole('super_admin');
+      }
     }
   }, [me.email]);
 
@@ -286,7 +292,7 @@ export function StorePortal({
 
   // Bootstrap community & RBAC on mount + live real-time Firestore subscriptions
   useEffect(() => {
-    loadCommunityInit();
+    void loadCommunityInit().catch(() => {});
     const unsubFeeds = subscribeFeedsFromFirestore((liveFeeds) => {
       setFeeds(liveFeeds);
     });
@@ -374,9 +380,18 @@ export function StorePortal({
 
     const connect = async () => {
       if (closed) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/community`);
+      let ws: WebSocket;
+      try {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${protocol}//${window.location.host}/ws/community`);
+      } catch {
+        return;
+      }
       wsRef.current = ws;
+
+      ws.onerror = () => {
+        // Ignore transient WS errors cleanly (Firestore real-time listeners remain active)
+      };
 
       ws.onopen = async () => {
         let token = '';
@@ -386,17 +401,22 @@ export function StorePortal({
             token = await currentUser.getIdToken();
           }
         } catch {}
-        ws.send(
-          JSON.stringify({
-            type: 'auth',
-            token,
-            userId: userKey,
-            email: me.email,
-            displayName: profile.displayName || me.displayName,
-            photoDataUrl: profile.photoDataUrl || me.photoDataUrl,
-            groupId: activeGroupRef.current,
-          })
-        );
+        if (closed || ws.readyState !== WebSocket.OPEN) return;
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'auth',
+              token,
+              userId: userKey,
+              email: me.email,
+              displayName: profile.displayName || me.displayName,
+              photoDataUrl: profile.photoDataUrl || me.photoDataUrl,
+              groupId: activeGroupRef.current,
+            })
+          );
+        } catch {
+          return;
+        }
         if (pingTimer) window.clearInterval(pingTimer);
         pingTimer = window.setInterval(() => {
           try {
@@ -455,7 +475,7 @@ export function StorePortal({
           } else if (msg.type === 'groups:deleted' && msg.groupId) {
             setChatGroups((prev) => prev.filter((g) => g.id !== msg.groupId));
           } else if (msg.type === 'catalog:updated') {
-            loadCommunityInit();
+            void loadCommunityInit().catch(() => {});
           } else if (msg.type === 'maintenance:updated' && msg.maintenance) {
             setMaintenance(msg.maintenance);
           } else if (msg.type === 'settings:updated') {
@@ -487,7 +507,7 @@ export function StorePortal({
                 : `Nova venda de afiliado ${msg.sale.saleNumber} (${msg.sale.affiliateCode})`,
               'info'
             );
-            loadCommunityInit();
+            void loadCommunityInit().catch(() => {});
           } else if (msg.type === 'support:updated' || msg.type === 'support:settings') {
             window.dispatchEvent(new CustomEvent('allva:support-updated', { detail: msg }));
             if (msg.type === 'support:updated') {
@@ -517,12 +537,14 @@ export function StorePortal({
           pingTimer = null;
         }
         if (!closed) {
-          reconnectTimer = window.setTimeout(connect, 3500);
+          reconnectTimer = window.setTimeout(() => {
+            void connect().catch(() => {});
+          }, 3500);
         }
       };
     };
 
-    connect();
+    void connect().catch(() => {});
     return () => {
       closed = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
@@ -536,7 +558,9 @@ export function StorePortal({
   const handleSelectGroup = (groupId: string) => {
     setActiveGroupId(groupId);
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'join_group', groupId }));
+      try {
+        wsRef.current.send(JSON.stringify({ type: 'join_group', groupId }));
+      } catch {}
     }
   };
 
@@ -836,6 +860,7 @@ export function StorePortal({
           throw new Error(isEn ? 'Failed to register affiliate.' : 'Falha ao registar afiliado.');
         }
         setAffiliates((prev) => [fallbackRecord, ...prev]);
+        setActiveTab('affiliate_sales');
         showToast(isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!', 'success');
         return;
       }
@@ -847,6 +872,7 @@ export function StorePortal({
       }
       saveAffiliateToFirestore(data.record).catch(() => {});
       setAffiliates((prev) => [data.record, ...prev]);
+      setActiveTab('affiliate_sales');
       showToast(
         isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!',
         'success'
@@ -855,6 +881,7 @@ export function StorePortal({
       const ok = await saveAffiliateToFirestore(fallbackRecord);
       if (ok) {
         setAffiliates((prev) => [fallbackRecord, ...prev]);
+        setActiveTab('affiliate_sales');
         showToast(isEn ? 'Affiliate code activated!' : 'Código de afiliado activado!', 'success');
         return;
       }

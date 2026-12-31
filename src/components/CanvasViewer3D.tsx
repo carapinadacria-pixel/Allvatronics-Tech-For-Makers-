@@ -365,6 +365,7 @@ function CurvedWire({
   isJumperStart = false,
   isJumperEnd = false,
   wireIndex = 0,
+  flow,
 }: {
   pts: Point[];
   isAlive: boolean;
@@ -374,6 +375,7 @@ function CurvedWire({
   isJumperStart?: boolean;
   isJumperEnd?: boolean;
   wireIndex?: number;
+  flow?: { current: number; direction: 1 | -1 | 0; isAC: boolean; freqHz: number; phaseDeg: number };
 }) {
   if (!pts || pts.length < 2) return null;
 
@@ -438,10 +440,14 @@ function CurvedWire({
     return cp;
   }, [pts, startY, endY, isJumperStart, isJumperEnd, wireIndex]);
 
+  const curve = useMemo(
+    () => new THREE.CatmullRomCurve3(curvePts, false, "centripetal", 0.5),
+    [curvePts]
+  );
+
   const tubeGeom = useMemo(() => {
-    const curve = new THREE.CatmullRomCurve3(curvePts, false, "centripetal", 0.5);
     return new THREE.TubeGeometry(curve, Math.min(72, Math.max(36, curvePts.length * 12)), 0.78, 12, false);
-  }, [curvePts]);
+  }, [curve, curvePts]);
 
   useEffect(() => {
     return () => {
@@ -449,7 +455,35 @@ function CurvedWire({
     };
   }, [tubeGeom]);
 
-  const mainColor = isAlive ? "#facc15" : baseColor;
+  const beadRefs = React.useRef<Array<THREE.Mesh | null>>([]);
+  const hasFlow = Boolean(isAlive && flow && flow.current >= 1e-6 && flow.direction !== 0);
+  const isACFlow = Boolean(hasFlow && flow?.isAC);
+  const beadColor = isACFlow ? "#38bdf8" : "#fef08a";
+  const beadCount = 4;
+
+  useFrame((state) => {
+    if (!hasFlow || !flow) return;
+    const tNow = state.clock.elapsedTime;
+    const speed = Math.min(0.85, Math.max(0.22, 0.25 + (Math.log10(Math.max(1e-6, flow.current)) + 6) * 0.08));
+    const vFreq = flow.freqHz <= 5 ? Math.max(0.4, flow.freqHz) : 1.0;
+    const phaseRad = ((flow.phaseDeg || 0) * Math.PI) / 180;
+    for (let i = 0; i < beadCount; i++) {
+      const m = beadRefs.current[i];
+      if (!m) continue;
+      let u: number;
+      if (flow.isAC) {
+        const baseU = (i + 0.5) / beadCount;
+        u = Math.max(0.02, Math.min(0.98, baseU + Math.sin(2 * Math.PI * vFreq * tNow + phaseRad) * 0.14));
+      } else {
+        const rawU = (i / beadCount + flow.direction * tNow * speed) % 1;
+        u = rawU < 0 ? rawU + 1 : rawU;
+      }
+      const p = curve.getPointAt(u);
+      m.position.set(p.x, p.y, p.z);
+    }
+  });
+
+  const mainColor = hasFlow ? (isACFlow ? "#0ea5e9" : baseColor) : baseColor;
   const sPts = pts;
 
   return (
@@ -457,13 +491,30 @@ function CurvedWire({
       <mesh geometry={tubeGeom} castShadow>
         <meshPhysicalMaterial
           color={mainColor}
-          emissive={isAlive ? "#facc15" : "#000000"}
-          emissiveIntensity={isAlive ? 1.5 : 0}
+          emissive={hasFlow ? (isACFlow ? "#0284c7" : "#facc15") : "#000000"}
+          emissiveIntensity={hasFlow ? 0.35 : 0}
           roughness={0.34}
           metalness={0.08}
           clearcoat={0.55}
         />
       </mesh>
+      {hasFlow &&
+        Array.from({ length: beadCount }).map((_, idx) => (
+          <mesh
+            key={`bead-${idx}`}
+            ref={(el) => {
+              beadRefs.current[idx] = el;
+            }}
+          >
+            <sphereGeometry args={[1.38, 12, 12]} />
+            <meshStandardMaterial
+              color={beadColor}
+              emissive={beadColor}
+              emissiveIntensity={1.9}
+              roughness={0.2}
+            />
+          </mesh>
+        ))}
 
       {/* Start Dupont Connector Boot */}
       <group position={[Number(sPts[0].x), startY, Number(sPts[0].y)]}>
@@ -1324,7 +1375,8 @@ export function CanvasViewer3D() {
                           : snapEnd.onProtoboard
                             ? 2.0
                             : getPinSurfaceY(Number(snappedPts[snappedPts.length - 1].x), Number(snappedPts[snappedPts.length - 1].y));
-                        const isAlive = isSimulating && circuitState.active.has(el.id);
+                        const wireFlow = isSimulating ? (circuitState as any).wireFlows?.[el.id] : undefined;
+                        const isAlive = isSimulating && Boolean(circuitState.active.has(el.id) || (wireFlow && wireFlow.current >= 1e-6));
                         const baseColor = (el as any).color || "#15803d";
 
                         const wireHash = String(el.id || "").split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
@@ -1338,6 +1390,7 @@ export function CanvasViewer3D() {
                             isJumperStart={snapStart.onProtoboard || unoStart.matched}
                             isJumperEnd={snapEnd.onProtoboard || unoEnd.matched}
                             wireIndex={wireHash}
+                            flow={wireFlow}
                           />
                         );
                       })()}
@@ -1731,6 +1784,7 @@ export function CanvasViewer3D() {
                       rot={rot}
                       layer={el.layer as any}
                       compType={compType as any}
+                      schId={schNode ? schNode.id : el.id}
                       schType={schType}
                       schValue={schValue}
                       isActive={isActive}
@@ -1803,6 +1857,7 @@ export function PcbPcbComponentItem({
   rot,
   layer,
   compType,
+  schId,
   schType,
   schValue,
   isActive,
@@ -1964,7 +2019,7 @@ export function PcbPcbComponentItem({
 
       {/* Actual Component Mesh */}
       <HighQualityMesh
-        id={el.id}
+        id={schId || el.id}
         type={compType === "smd" && schType === "led" ? "smd_led" : compType}
         isActive={isActive}
         isBroken={isBroken}

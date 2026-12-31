@@ -42,7 +42,7 @@ export const pinMap: Record<string, Point[]> = {
   zener_diode: [{x:-15,y:0}, {x:15,y:0}],
   
   powersupply: [{x:-10,y:40}, {x:10,y:40}],
-  ac_source: [{x:0,y:-30}, {x:0,y:30}],
+  ac_source: [{x:0,y:-35}, {x:0,y:35}],
   inductor: [{x:-15,y:0}, {x:15,y:0}],
   
   ground: [{x:0,y:0}],
@@ -390,18 +390,18 @@ export const pcbPinMap: Record<string, Point[]> = {
 
 export function getComponentPins(comp: any): Point[] {
   const basePins = pinMap[comp.componentType] || [{ x: 0, y: 0 }];
-  if (comp.customProps && comp.customProps.pinOffsets) {
-     return basePins.map((p, i) => {
-        const offset = comp.customProps.pinOffsets[i];
-        return offset ? { x: p.x + offset.x, y: p.y + offset.y } : p;
-     });
-  }
   if (comp.componentType === "digital_multimeter") {
      const blackX = comp.customProps?.probeBlackX ?? basePins[0].x;
      const blackY = comp.customProps?.probeBlackY ?? basePins[0].y;
      const redX = comp.customProps?.probeRedX ?? basePins[1].x;
      const redY = comp.customProps?.probeRedY ?? basePins[1].y;
-     return [{x: blackX, y: blackY}, {x: redX, y: redY}];
+     return [{ x: blackX, y: blackY }, { x: redX, y: redY }];
+  }
+  if (comp.customProps && comp.customProps.pinOffsets && Object.keys(comp.customProps.pinOffsets).length > 0) {
+     return basePins.map((p, i) => {
+        const offset = comp.customProps.pinOffsets[i];
+        return offset ? { x: p.x + offset.x, y: p.y + offset.y } : p;
+     });
   }
   return basePins;
 }

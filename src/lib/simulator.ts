@@ -99,6 +99,14 @@ export function solveLinearSystem(A: number[][], B: number[]): number[] | null {
 
 const pointId = (x: number, y: number) => `${Math.round(x / 5) * 5},${Math.round(y / 5) * 5}`;
 
+export interface WireFlowInfo {
+  current: number;
+  direction: 1 | -1 | 0;
+  isAC: boolean;
+  freqHz: number;
+  phaseDeg: number;
+}
+
 export function simulateDC(
   elements: any[],
   pinMap: Record<string, Point[]>,
@@ -196,7 +204,7 @@ export function simulateDC(
 
   const numNodes = nodeIds.length;
   if (numNodes === 0)
-    return { readings: {}, active: new Set<string>(), hasShortCircuit: false };
+    return { readings: {}, active: new Set<string>(), hasShortCircuit: false, pointVoltages: {} as Record<string, number>, wireFlows: {} as Record<string, WireFlowInfo> };
 
   let gndNode = -1;
   for (const g of groundNodes) {
@@ -895,10 +903,148 @@ export function simulateDC(
   let hasShortCircuit = false;
 
   const pointVoltages: Record<string, number> = {};
+  const wireFlows: Record<string, WireFlowInfo> = {};
+  const acNodeInfo = new Map<number, { freqHz: number; phaseDeg: number }>();
+
   if (x) {
     for (const [pt, nodeIdx] of pointToNode.entries()) {
       pointVoltages[pt] = x[nodeIdx];
     }
+
+    // Build conducting node adjacency (only finite branches with g > 1e-6 or voltage sources)
+    const condAdj = new Map<number, Set<number>>();
+    const linkCond = (a: number, b: number) => {
+      if (a === b) return;
+      if (!condAdj.has(a)) condAdj.set(a, new Set());
+      if (!condAdj.has(b)) condAdj.set(b, new Set());
+      condAdj.get(a)!.add(b);
+      condAdj.get(b)!.add(a);
+    };
+    const nodeCurrentMag = new Float64Array(numNodes);
+    const pointCurrentSigned = new Map<string, number>();
+    const addPtCurrent = (ptId: string | undefined, signed: number) => {
+      if (!ptId) return;
+      pointCurrentSigned.set(ptId, (pointCurrentSigned.get(ptId) || 0) + signed);
+    };
+
+    resistors.forEach((r) => {
+      if (r.g > 1e-6) linkCond(r.node1, r.node2);
+      const iBranch = (x[r.node1] - x[r.node2]) * r.g;
+      const absI = Math.abs(iBranch);
+      if (absI > 1e-6) {
+        nodeCurrentMag[r.node1] = Math.max(nodeCurrentMag[r.node1], absI);
+        nodeCurrentMag[r.node2] = Math.max(nodeCurrentMag[r.node2], absI);
+      }
+    });
+    vSources.forEach((vs, idx) => {
+      linkCond(vs.node1, vs.node2);
+      const iVs = x[numNodes + idx];
+      const absI = Math.abs(iVs);
+      if (absI > 1e-6) {
+        nodeCurrentMag[vs.node1] = Math.max(nodeCurrentMag[vs.node1], absI);
+        nodeCurrentMag[vs.node2] = Math.max(nodeCurrentMag[vs.node2], absI);
+      }
+    });
+    iSources.forEach((is) => {
+      const absI = Math.abs(is.i);
+      if (absI > 1e-6) {
+        nodeCurrentMag[is.node1] = Math.max(nodeCurrentMag[is.node1], absI);
+        nodeCurrentMag[is.node2] = Math.max(nodeCurrentMag[is.node2], absI);
+      }
+    });
+
+    // Propagate AC source identity across electrically connected subgraphs (BFS)
+    elements.forEach((el) => {
+      if (el.type === "component" && (el as ComponentEntity).componentType === "ac_source") {
+        const comp = el as ComponentEntity;
+        const pins = compPins.get(comp.id);
+        if (!pins || pins.length < 2) return;
+        const freqHz = Math.max(0.1, parseFloat(String(comp.customProps?.frequency ?? 50)) || 50);
+        const phaseDeg = parseFloat(String(comp.customProps?.phase ?? 0)) || 0;
+        const info = { freqHz, phaseDeg };
+        const q: number[] = [];
+        for (const p of pins) {
+          const n = pointToNode.get(p);
+          if (n !== undefined && !acNodeInfo.has(n)) {
+            acNodeInfo.set(n, info);
+            q.push(n);
+          }
+        }
+        while (q.length > 0) {
+          const curr = q.shift()!;
+          const neigh = condAdj.get(curr);
+          if (!neigh) continue;
+          for (const nb of neigh) {
+            if (!acNodeInfo.has(nb)) {
+              acNodeInfo.set(nb, info);
+              q.push(nb);
+            }
+          }
+        }
+      }
+    });
+
+    // Track per-pin net current entering (+) / leaving (-) nodes for accurate wire flow direction
+    elements.forEach((el) => {
+      if (el.type !== "component") return;
+      const comp = el as ComponentEntity;
+      const pins = compPins.get(comp.id);
+      if (!pins || pins.length < 2) return;
+      const n1 = pointToNode.get(pins[0]);
+      const n2 = pointToNode.get(pins[1]);
+      if (n1 === undefined || n2 === undefined) return;
+      const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
+      if (vsIdx >= 0) {
+        const iVs = x[numNodes + vsIdx]; // positive leaves node1 (source +) into circuit? Stamp: A[n1,k]=+1 -> KCL leaves n1 = +iVs
+        // For voltage source sourcing current out of n1 into wire: positive current leaves source at n1
+        addPtCurrent(pins[0], -iVs);
+        addPtCurrent(pins[1], iVs);
+      } else if (
+        ["resistor", "lamp", "motor", "buzzer", "switch", "pushbutton", "fuse", "speaker", "led", "diode", "zener_diode", "ldr", "ntc"].includes(
+          comp.componentType
+        )
+      ) {
+        const vDrop = (x[n1] || 0) - (x[n2] || 0);
+        if (Math.abs(vDrop) > 1e-4) {
+          addPtCurrent(pins[0], vDrop > 0 ? 1e-3 : -1e-3);
+          addPtCurrent(pins[1], vDrop > 0 ? -1e-3 : 1e-3);
+        }
+      }
+    });
+
+    // Compute per-wire flow info for 2D/3D current visualization
+    elements.forEach((el) => {
+      if (el.type !== "wire") return;
+      const wire = el as WireEntity;
+      if (!Array.isArray(wire.points) || wire.points.length < 2) return;
+      const startPt = wire.points[0];
+      const endPt = wire.points[wire.points.length - 1];
+      const idStart = pointId(startPt.x, startPt.y);
+      const idEnd = pointId(endPt.x, endPt.y);
+      const node = pointToNode.get(idStart);
+      if (node === undefined) return;
+      const mag = nodeCurrentMag[node] || 0;
+      const acInfo = acNodeInfo.get(node);
+      if (mag < 1e-6) {
+        wireFlows[wire.id] = { current: 0, direction: 0, isAC: Boolean(acInfo), freqHz: acInfo?.freqHz || 0, phaseDeg: acInfo?.phaseDeg || 0 };
+        return;
+      }
+      const sStart = pointCurrentSigned.get(idStart) || 0;
+      const sEnd = pointCurrentSigned.get(idEnd) || 0;
+      let dir: 1 | -1 = 1;
+      if (sStart < -1e-9 || sEnd > 1e-9) dir = 1;
+      else if (sStart > 1e-9 || sEnd < -1e-9) dir = -1;
+      else if (node % 2 === 1) dir = -1;
+      wireFlows[wire.id] = {
+        current: mag,
+        direction: dir,
+        isAC: Boolean(acInfo),
+        freqHz: acInfo?.freqHz || 0,
+        phaseDeg: acInfo?.phaseDeg || 0,
+      };
+      active.add(wire.id);
+    });
+
     elements.forEach((el) => {
       if (el.type === "component") {
         const comp = el as ComponentEntity;
@@ -959,9 +1105,9 @@ export function simulateDC(
           if (vcc - gnd > 3.5 && vIn - gnd > 1.5) active.add(comp.id);
         } else if (comp.componentType === "digital_multimeter") {
           const mode = comp.customProps?.dmmMode || "DCV";
-          const hasAnyACSource = elements.some(
-            (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
-          );
+          // In pinmap: pins[0] = COM (Black), pins[1] = V/Ω/A~ (Red)
+          const dmmVDiff = (x[n2] || 0) - (x[n1] || 0);
+          const isACProbed = acNodeInfo.has(n1) || acNodeInfo.has(n2);
           const rmsBuf: Record<string, number[]> = ((window as any)._instrumentRmsBuf = (window as any)._instrumentRmsBuf || {});
           const pushTrueRms = (key: string, sample: number): number => {
             const arr = rmsBuf[key] || [];
@@ -975,15 +1121,24 @@ export function simulateDC(
           let val = 0;
           if (mode === "DCA") {
             const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
-            if (vsIdx >= 0) val = Math.abs(x[numNodes + vsIdx]) < 1e-9 ? 0 : x[numNodes + vsIdx];
+            // Current entering Red (n2) -> leaving Black (n1) = -i_vs
+            if (vsIdx >= 0) {
+              const rawI = -x[numNodes + vsIdx];
+              val = Math.abs(rawI) < 1e-8 ? 0 : rawI;
+            }
             readings[comp.id] = val.toString();
           } else if (mode === "ACA") {
             const vsIdx = vSources.findIndex((vs) => vs.compId === comp.id);
             if (vsIdx >= 0) {
-              const rawI = x[numNodes + vsIdx];
-              val = hasAnyACSource ? pushTrueRms(`${comp.id}_aca`, rawI) : Math.abs(rawI);
+              const rawI = -x[numNodes + vsIdx];
+              if (isACProbed) {
+                val = pushTrueRms(`${comp.id}_aca`, rawI);
+              } else {
+                rmsBuf[`${comp.id}_aca`] = [];
+                val = 0;
+              }
             }
-            readings[comp.id] = val.toString();
+            readings[comp.id] = (Math.abs(val) < 1e-8 ? 0 : val).toString();
           } else if (mode === "RES" || mode === "CONT") {
             const rEff = Math.abs(vDiff) / 1e-3;
             const rShunt = 1e7; // 10 MΩ parallel shunt compensation
@@ -999,10 +1154,29 @@ export function simulateDC(
               }
             }
           } else if (mode === "ACV") {
-            val = hasAnyACSource ? pushTrueRms(`${comp.id}_acv`, vDiff) : Math.abs(vDiff);
-            readings[comp.id] = val.toString();
+            if (isACProbed) {
+              const wfMap: Record<string, any> = (window as any)._circuitWaveforms || {};
+              const acSrcEl = elements.find((e) => {
+                if (e.type !== "component" || (e as ComponentEntity).componentType !== "ac_source") return false;
+                const sp = compPins.get(e.id);
+                if (!sp || sp.length < 2) return false;
+                const sn1 = pointToNode.get(sp[0]);
+                const sn2 = pointToNode.get(sp[1]);
+                return (sn1 === n1 && sn2 === n2) || (sn1 === n2 && sn2 === n1);
+              }) as ComponentEntity | undefined;
+              if (acSrcEl && wfMap[acSrcEl.id]?.vrms) {
+                val = Number(wfMap[acSrcEl.id].vrms);
+              } else {
+                val = pushTrueRms(`${comp.id}_acv`, dmmVDiff);
+              }
+            } else {
+              rmsBuf[`${comp.id}_acv`] = [];
+              val = 0;
+            }
+            readings[comp.id] = (Math.abs(val) < 1e-6 ? 0 : val).toString();
           } else {
-            val = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
+            // DCV: true signed polarity V_red - V_black
+            val = Math.abs(dmmVDiff) < 1e-6 ? 0 : dmmVDiff;
             readings[comp.id] = val.toString();
           }
           active.add(comp.id);
@@ -1145,16 +1319,21 @@ export function simulateDC(
             const maxI = comp.customProps?.currentLimit ?? (comp.componentType === "ac_source" ? 10 : 2);
             if (comp.componentType === "ac_source") {
               const rmsCache: Record<string, number> = ((window as any)._acRmsCache = (window as any)._acRmsCache || {});
-              const acSinMag = Math.abs(Math.sin(2 * Math.PI * 1 * t));
+              const freqHz = Math.max(0.1, parseFloat(String(comp.customProps?.frequency ?? 50)) || 50);
+              const visualFreq = freqHz <= 5 ? freqHz : 1.0;
+              const phaseRad = ((parseFloat(String(comp.customProps?.phase ?? 0)) || 0) * Math.PI) / 180;
+              const acSinMag = Math.abs(Math.sin(2 * Math.PI * visualFreq * t + phaseRad));
               if (acSinMag >= 0.25) {
                 rmsCache[comp.id + "_src"] = (rawCurrent / acSinMag) / Math.SQRT2;
               }
-              const iRms = rmsCache[comp.id + "_src"] ?? rawCurrent / Math.SQRT2;
+              let iRms = rmsCache[comp.id + "_src"] ?? rawCurrent / Math.SQRT2;
+              if (iRms < 1e-6) iRms = 0; // Suppress GMIN open-circuit leakage
               if (iRms > maxI) hasShortCircuit = true;
-              readings[comp.id] = `${formatSimValue(iRms, "A")} RMS`;
+              readings[comp.id] = iRms === 0 ? "0.00 A~" : `${formatSimValue(iRms, "A")}~`;
             } else {
-              if (rawCurrent > maxI) hasShortCircuit = true;
-              readings[comp.id] = formatSimValue(rawCurrent, "A");
+              const cleanDcI = rawCurrent < 1e-6 ? 0 : rawCurrent; // Suppress GMIN open-circuit leakage
+              if (cleanDcI > maxI) hasShortCircuit = true;
+              readings[comp.id] = formatSimValue(cleanDcI, "A");
             }
             active.add(comp.id);
           } else if (readings[comp.id] === "SHORT!") {
@@ -1239,5 +1418,6 @@ export function simulateDC(
 
   (window as any)._lastVoltages = pointVoltages;
   (window as any)._circuitReadings = readings;
-  return { readings, active, hasShortCircuit, pointVoltages };
+  (window as any)._wireFlows = wireFlows;
+  return { readings, active, hasShortCircuit, pointVoltages, wireFlows };
 }

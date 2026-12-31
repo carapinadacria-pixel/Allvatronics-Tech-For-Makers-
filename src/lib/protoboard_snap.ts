@@ -7,11 +7,11 @@ export function calculatePinOffsetsForProtoboard(
   newY: number,
   elements: any[]
 ): { pinOffsets: Record<number, Point>; onProtoboard: boolean; snappedBodyDelta?: Point } | null {
-  if (comp.componentType === 'protoboard' || comp.type !== 'component') return null;
+  if (comp.componentType === 'protoboard' || comp.componentType === 'digital_multimeter' || comp.type !== 'component') return null;
 
   // Find protoboards
   const pbs = elements.filter(e => e.componentType === 'protoboard');
-  if (pbs.length === 0) return { pinOffsets: {}, onProtoboard: false };
+  if (pbs.length === 0) return null;
 
   // Get base pins without offsets
   const basePins = pinMap[comp.componentType] || [{ x: 0, y: 0 }];

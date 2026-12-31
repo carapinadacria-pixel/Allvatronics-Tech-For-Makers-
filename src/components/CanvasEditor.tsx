@@ -1723,6 +1723,7 @@ export function CanvasEditor() {
         hasShortCircuit: false,
         readings: {} as Record<string, string>,
         pointVoltages: {} as Record<string, number>,
+        wireFlows: {} as Record<string, { current: number; direction: 1 | -1 | 0; isAC: boolean; freqHz: number; phaseDeg: number }>,
       };
 
     stepMcuSimulation(elements, isSimulating, (window as any)._globalAppCode);
@@ -1731,7 +1732,7 @@ export function CanvasEditor() {
       return simulateDC(elements, pinMap, simTime);
     } catch(err) {
       console.error("simulateDC error:", err);
-      return { elements: [], wires: [], readings: {}, hasShortCircuit: false, pointVoltages: {}, active: new Set<string>() };
+      return { elements: [], wires: [], readings: {}, hasShortCircuit: false, pointVoltages: {}, active: new Set<string>(), wireFlows: {} as Record<string, { current: number; direction: 1 | -1 | 0; isAC: boolean; freqHz: number; phaseDeg: number }> };
     }
   }, [elements, mode, isSimulating, simTime]);
 
@@ -2198,6 +2199,21 @@ export function CanvasEditor() {
                     : "#22c55e";
                 const baseWidth = (el as any).width || 2;
 
+                const wireFlow = isSimulating && mode === "schematic" ? (circuitState as any).wireFlows?.[el.id] : undefined;
+                const hasLiveFlow = Boolean(wireFlow && wireFlow.current >= 1e-6 && wireFlow.direction !== 0);
+                const flowSpeed = hasLiveFlow
+                  ? Math.min(95, Math.max(22, 24 + (Math.log10(Math.max(1e-6, wireFlow.current)) + 6) * 10))
+                  : 0;
+                const visualAcFreq = wireFlow?.isAC
+                  ? wireFlow.freqHz <= 5 ? Math.max(0.4, wireFlow.freqHz) : 1.0
+                  : 0;
+                const flowDashOffset = hasLiveFlow
+                  ? wireFlow.isAC
+                    ? -Math.sin(2 * Math.PI * visualAcFreq * simTime + ((wireFlow.phaseDeg || 0) * Math.PI) / 180) * 18
+                    : -wireFlow.direction * simTime * flowSpeed
+                  : 0;
+                const flowColor = wireFlow?.isAC ? "#38bdf8" : "#fef08a";
+
                 return (
                   <Group key={el.id}>
                     {isJumper && (
@@ -2244,6 +2260,20 @@ export function CanvasEditor() {
                         }
                       }}
                     />
+                    {hasLiveFlow && (
+                      <Line
+                        points={points}
+                        stroke={flowColor}
+                        strokeWidth={Math.max(1.8, baseWidth * 0.85)}
+                        dash={wireFlow?.isAC ? [6, 8] : [5, 10]}
+                        dashOffset={flowDashOffset}
+                        lineCap="round"
+                        lineJoin="round"
+                        tension={isJumper ? 0.28 : 0}
+                        opacity={0.92}
+                        listening={false}
+                      />
+                    )}
                     {isJumper && renderPts.length >= 2 && (
                       <>
                         {/* Dupont Jumper Plug Boots & Metallic Pins Seated on Exact Holes/Pins */}

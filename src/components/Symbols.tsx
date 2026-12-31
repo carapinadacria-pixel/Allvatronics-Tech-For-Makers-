@@ -1602,13 +1602,12 @@ export const LogicXorSymbol = ({
   selected,
   value,
   reading,
+  customProps,
 }: SymbolProps & { reading?: string }) => {
   const stroke = selected ? selectedColor : "#ccc";
-
-  let currentDisplay = "0.00 A";
-  if (reading) {
-    currentDisplay = reading;
-  }
+  const freqHz = customProps?.frequency ?? 50;
+  const vRaw = String(value || "220V").replace(/[^0-9.]/g, "") || "220";
+  const currentDisplay = reading || "0.00 A~";
 
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
@@ -1616,7 +1615,7 @@ export const LogicXorSymbol = ({
       <Circle
         x={0}
         y={0}
-        radius={22}
+        radius={24}
         fill="#2a2a2a"
         shadowColor="#000"
         shadowBlur={6}
@@ -1626,27 +1625,49 @@ export const LogicXorSymbol = ({
         stroke={stroke}
         strokeWidth={selected ? 2 : 1}
       />
-      <Circle x={0} y={0} radius={20} fill="#333" />
+      <Circle x={0} y={0} radius={22} fill="#333" />
       <Path
-        data="M -8 0 Q -4 -8 0 0 T 8 0"
-        stroke="#3b82f6"
+        data="M -8 -9 Q -4 -17 0 -9 T 8 -9"
+        stroke="#38bdf8"
         strokeWidth={2}
         fill="transparent"
       />
-      {/* Real-time Display */}
+      {/* Clean 2-line Real-time RMS Display (zero text overlap) */}
       <Rect
         x={-20}
-        y={4}
+        y={-1}
         width={40}
-        height={10}
+        height={17}
         fill="#064e3b"
-        cornerRadius={2}
+        stroke="#047857"
+        strokeWidth={0.6}
+        cornerRadius={2.5}
       />
-      <Text text={(value || "220V").replace("V", "") + "V"} x={-18} y={6} fontSize={6} fill="#34d399" fontStyle="bold" fontFamily="monospace" />
-      <Text text={currentDisplay} x={2} y={6} fontSize={6} fill="#34d399" fontStyle="bold" fontFamily="monospace" />
+      <Text
+        text={`${vRaw}V · ${freqHz}Hz`}
+        x={-19}
+        y={1}
+        width={38}
+        align="center"
+        fontSize={5.4}
+        fill="#a7f3d0"
+        fontStyle="bold"
+        fontFamily="monospace"
+      />
+      <Text
+        text={currentDisplay}
+        x={-19}
+        y={8.8}
+        width={38}
+        align="center"
+        fontSize={5.8}
+        fill="#34d399"
+        fontStyle="bold"
+        fontFamily="monospace"
+      />
 
-      <Line points={[0, -22, 0, -35]} stroke="#bcc2c2" strokeWidth={2} />
-      <Line points={[0, 22, 0, 35]} stroke="#bcc2c2" strokeWidth={2} />
+      <Line points={[0, -24, 0, -35]} stroke="#bcc2c2" strokeWidth={2} />
+      <Line points={[0, 24, 0, 35]} stroke="#bcc2c2" strokeWidth={2} />
       <Circle
         x={0}
         y={-35}
@@ -1663,8 +1684,8 @@ export const LogicXorSymbol = ({
         stroke={selected ? selectedColor : "#94a3b8"}
         strokeWidth={1.5}
       />
-      <Text text="L" x={4} y={-32} fontSize={6} fill="#ef4444" />
-      <Text text="N" x={4} y={28} fontSize={6} fill="#3b82f6" />
+      <Text text="L" x={6} y={-38} fontSize={6} fill="#ef4444" fontStyle="bold" />
+      <Text text="N" x={6} y={31} fontSize={6} fill="#3b82f6" fontStyle="bold" />
     </Group>
   );
 };
@@ -5168,6 +5189,8 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
 
   const [localBlack, setLocalBlack] = React.useState({ x: initialBlackX, y: initialBlackY });
   const [localRed, setLocalRed] = React.useState({ x: initialRedX, y: initialRedY });
+  const localBlackRef = React.useRef({ x: initialBlackX, y: initialBlackY });
+  const localRedRef = React.useRef({ x: initialRedX, y: initialRedY });
   const [blackSnap, setBlackSnap] = React.useState<{ x: number; y: number; label?: string } | null>(null);
   const [redSnap, setRedSnap] = React.useState<{ x: number; y: number; label?: string } | null>(null);
 
@@ -5196,8 +5219,12 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
 
   React.useEffect(() => {
     setLocalBlack({ x: initialBlackX, y: initialBlackY });
+    localBlackRef.current = { x: initialBlackX, y: initialBlackY };
     setLocalRed({ x: initialRedX, y: initialRedY });
+    localRedRef.current = { x: initialRedX, y: initialRedY };
   }, [initialBlackX, initialBlackY, initialRedX, initialRedY]);
+
+  const lcdFontSize = disp.length >= 6 ? 13 : disp.length === 5 ? 15.5 : 18;
 
   return (
     <Group x={x} y={y} rotation={rotation} draggable={false}>
@@ -5212,7 +5239,7 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
       {/* Larger Backlit LCD Display Frame */}
       <Rect x={-42} y={-66} width={84} height={44} fill="#334155" cornerRadius={5} />
       <Rect x={-38} y={-62} width={76} height={36} fill={isBeep ? "#bbf7d0" : "#a7f3d0"} stroke={isBeep ? "#15803d" : "#064e3b"} strokeWidth={isBeep ? 1.4 : 0.9} cornerRadius={3} />
-      <Text text={disp} x={-35} y={-58} width={54} align="right" fill="#022c22" fontSize={18} fontStyle="bold" fontFamily="monospace" />
+      <Text text={disp} x={-36} y={disp.length >= 6 ? -54 : -57} width={53} align="right" fill="#022c22" fontSize={lcdFontSize} fontStyle="bold" fontFamily="monospace" />
       <Text text={unitBadge} x={19} y={-52} fill="#064e3b" fontSize={isBeep ? 6.5 : 8.5} fontStyle="bold" fontFamily="monospace" />
       <Text text={modeDisplay} x={-34} y={-36} fill="#064e3b" fontSize={6.5} fontStyle="bold" />
       <Text text={scaleLabel} x={8} y={-36} width={27} align="right" fill="#064e3b" fontSize={6.6} fontStyle="bold" />
@@ -5268,16 +5295,19 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
           const finalX = target ? target.x : rx;
           const finalY = target ? target.y : ry;
           e.target.position({ x: finalX, y: finalY });
+          localBlackRef.current = { x: finalX, y: finalY };
           setLocalBlack({ x: finalX, y: finalY });
           setBlackSnap(null);
           if (onUpdate) {
-            onUpdate({
-              customProps: {
-                ...customProps,
-                probeBlackX: finalX,
-                probeBlackY: finalY
-              }
-            });
+            const nextProps = {
+              ...customProps,
+              probeBlackX: finalX,
+              probeBlackY: finalY,
+              probeRedX: localRedRef.current.x,
+              probeRedY: localRedRef.current.y,
+            };
+            delete nextProps.pinOffsets;
+            onUpdate({ customProps: nextProps });
           }
         }}
       >
@@ -5315,16 +5345,19 @@ export const DigitalMultimeterSymbol = ({ x, y, rotation, selected, reading, cus
           const finalX = target ? target.x : rx;
           const finalY = target ? target.y : ry;
           e.target.position({ x: finalX, y: finalY });
+          localRedRef.current = { x: finalX, y: finalY };
           setLocalRed({ x: finalX, y: finalY });
           setRedSnap(null);
           if (onUpdate) {
-            onUpdate({
-              customProps: {
-                ...customProps,
-                probeRedX: finalX,
-                probeRedY: finalY
-              }
-            });
+            const nextProps = {
+              ...customProps,
+              probeBlackX: localBlackRef.current.x,
+              probeBlackY: localBlackRef.current.y,
+              probeRedX: finalX,
+              probeRedY: finalY,
+            };
+            delete nextProps.pinOffsets;
+            onUpdate({ customProps: nextProps });
           }
         }}
       >

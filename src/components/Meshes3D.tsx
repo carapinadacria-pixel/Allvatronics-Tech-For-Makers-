@@ -683,16 +683,13 @@ const to92Shape = new THREE.Shape();
 })();
 
 
-function DMMScreen3D({ id, isActive, customProps }: { id?: string, isActive: boolean, customProps?: any }) {
+function DMMScreen3D({ id, isActive, customProps, readingProp }: { id?: string, isActive: boolean, customProps?: any, readingProp?: string }) {
   const [reading, setReading] = React.useState("0.00");
   React.useEffect(() => {
-    if (!isActive || !id) {
-      setReading("0.00");
-      return;
-    }
-    const interval = setInterval(() => {
-      const readings = (window as any)._circuitReadings || {};
-      let r = readings[id];
+    const computeDisp = () => {
+      if (!isActive) return customProps?.dmmMode === "RES" || customProps?.dmmMode === "CONT" ? "OL" : "0.00";
+      const readings = (typeof window !== "undefined" ? (window as any)._circuitReadings : null) || {};
+      const r = (id && readings[id] !== undefined) ? readings[id] : readingProp;
       const mode = customProps?.dmmMode || "DCV";
       let disp = mode === "RES" || mode === "CONT" ? "OL" : "0.00";
       if (r === "OL") {
@@ -731,10 +728,17 @@ function DMMScreen3D({ id, isActive, customProps }: { id?: string, isActive: boo
           }
         }
       }
-      setReading(disp);
+      return disp;
+    };
+    setReading(computeDisp());
+    if (!isActive || (!id && readingProp === undefined)) return;
+    const interval = setInterval(() => {
+      setReading(computeDisp());
     }, 100);
     return () => clearInterval(interval);
-  }, [isActive, id, customProps]);
+  }, [isActive, id, customProps, readingProp]);
+
+  const fSize = reading.length >= 8 ? 1.55 : reading.length >= 7 ? 1.75 : reading.length >= 6 ? 2.0 : 2.35;
 
   return (
     <group position={[0, 2.1, -6]}>
@@ -743,11 +747,11 @@ function DMMScreen3D({ id, isActive, customProps }: { id?: string, isActive: boo
         <meshBasicMaterial color="#a7f3d0" />
       </mesh>
       <Text
-        position={[-4, 0.1, 0]}
+        position={[4.1, 0.1, -0.1]}
         rotation={[-Math.PI / 2, 0, 0]}
-        fontSize={2.5}
-        color="#111827"
-        anchorX="left"
+        fontSize={fSize}
+        color="#022c22"
+        anchorX="right"
         anchorY="middle"
       >
         {reading}
@@ -764,7 +768,9 @@ function DMMScreen3D({ id, isActive, customProps }: { id?: string, isActive: boo
           ? "A~ RMS"
           : customProps?.dmmMode === "ACV"
             ? "V~ RMS"
-            : customProps?.dmmMode || "DCV"}
+            : customProps?.dmmMode === "CONT"
+              ? "CONT •)))"
+              : customProps?.dmmMode || "DCV"}
       </Text>
     </group>
   );
@@ -794,7 +800,7 @@ function DMMProbeWire({ start, end, color }: { start: [number, number, number], 
   );
 }
 
-function DigitalMultimeter3D({ id, isActive, customProps }: { id?: string, isActive: boolean, customProps?: any }) {
+function DigitalMultimeter3D({ id, isActive, customProps, reading }: { id?: string, isActive: boolean, customProps?: any, reading?: string }) {
   let dialRot = 0;
   const mode = customProps?.dmmMode || "DCV";
   if (mode === "DCV") dialRot = -Math.PI / 4;
@@ -802,6 +808,7 @@ function DigitalMultimeter3D({ id, isActive, customProps }: { id?: string, isAct
   if (mode === "ACA") dialRot = Math.PI / 2;
   if (mode === "DCA") dialRot = 3 * Math.PI / 4;
   if (mode === "RES") dialRot = -3 * Math.PI / 4;
+  if (mode === "CONT") dialRot = -Math.PI / 2;
 
   const parseCoord = (val: any, def: number) => {
     if (val === undefined || val === null || val === "") return def;
@@ -857,7 +864,7 @@ function DigitalMultimeter3D({ id, isActive, customProps }: { id?: string, isAct
         </mesh>
 
         <group position={[0, 0.1, 0.7]}>
-          <DMMScreen3D id={id} isActive={isActive} customProps={customProps} />
+          <DMMScreen3D id={id} isActive={isActive} customProps={customProps} readingProp={reading} />
         </group>
 
         {/* Dial Bezel & Markings */}
@@ -3503,7 +3510,7 @@ case "transistor":
           </group>
         );
       case "digital_multimeter":
-        return <DigitalMultimeter3D id={id} isActive={isActive} customProps={customProps} />;
+        return <DigitalMultimeter3D id={id} isActive={isActive} customProps={customProps} reading={reading} />;
       case "voltmeter":
       case "ammeter":
       case "multimeter":

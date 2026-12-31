@@ -1,11 +1,174 @@
-import React from "react";
+import React, { useRef } from "react";
+import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
 import { Text } from "@react-three/drei";
+
+function RgbLed3DMesh({ id, isActive, isBroken }: { id?: string; isActive?: boolean; isBroken?: boolean }) {
+  const bodyMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
+  const domeMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
+  const dieRRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const dieGRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const dieBRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const lightRef = useRef<THREE.PointLight | null>(null);
+
+  useFrame(() => {
+    const map = typeof window !== "undefined" ? (window as any)._rgbLedColors : undefined;
+    const data = id && map ? map[id] : undefined;
+    const broken = Boolean(isBroken);
+    const r = broken ? 0 : data ? data.r : isActive ? 0.65 : 0;
+    const g = broken ? 0 : data ? data.g : isActive ? 0.25 : 0;
+    const b = broken ? 0 : data ? data.b : isActive ? 0.95 : 0;
+    const anyOn = r > 0.01 || g > 0.01 || b > 0.01;
+    const mixColor = new THREE.Color(anyOn ? r : 0.92, anyOn ? g : 0.95, anyOn ? b : 0.98);
+    const emitColor = new THREE.Color(r, g, b);
+
+    if (bodyMatRef.current) {
+      bodyMatRef.current.color.copy(anyOn ? mixColor.clone().lerp(new THREE.Color("#ffffff"), 0.35) : new THREE.Color("#e2e8f0"));
+      bodyMatRef.current.emissive.copy(emitColor);
+      bodyMatRef.current.emissiveIntensity = anyOn ? 0.85 : 0;
+      bodyMatRef.current.opacity = anyOn ? 0.44 : 0.32;
+    }
+    if (domeMatRef.current) {
+      domeMatRef.current.color.copy(anyOn ? mixColor.clone().lerp(new THREE.Color("#ffffff"), 0.3) : new THREE.Color("#f1f5f9"));
+      domeMatRef.current.emissive.copy(emitColor);
+      domeMatRef.current.emissiveIntensity = anyOn ? 1.05 : 0;
+      domeMatRef.current.opacity = anyOn ? 0.46 : 0.32;
+    }
+    if (dieRRef.current) dieRRef.current.emissiveIntensity = r > 0.01 ? 1.6 + r * 1.4 : 0.15;
+    if (dieGRef.current) dieGRef.current.emissiveIntensity = g > 0.01 ? 1.6 + g * 1.4 : 0.15;
+    if (dieBRef.current) dieBRef.current.emissiveIntensity = b > 0.01 ? 1.6 + b * 1.4 : 0.15;
+    if (lightRef.current) {
+      lightRef.current.color.copy(emitColor);
+      lightRef.current.intensity = anyOn ? 2.2 : 0;
+    }
+  });
+
+  return (
+    <group position={[0, 14.5, 0]}>
+      {/* Internal metal posts cleanly INSIDE the glass dome */}
+      {/* R anode post */}
+      <mesh position={[-5.2, -3.2, 0.8]}>
+        <boxGeometry args={[0.8, 10.5, 0.6]} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.22} />
+      </mesh>
+      {/* Common Cathode (K/−) wider reflector anvil post inside dome */}
+      <mesh position={[-1.7, -2.5, -0.5]}>
+        <boxGeometry args={[1.6, 12.2, 0.7]} />
+        <meshStandardMaterial color="#f8fafc" metalness={0.92} roughness={0.2} />
+      </mesh>
+      {/* Curved silver reflector cup cradling the R,G,B dies inside the glass */}
+      <mesh position={[0, 1.2, 0]}>
+        <cylinderGeometry args={[5.4, 2.8, 3.2, 20]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.24} />
+      </mesh>
+      {/* G anode post */}
+      <mesh position={[1.7, -3.2, 0.8]}>
+        <boxGeometry args={[0.8, 10.5, 0.6]} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.22} />
+      </mesh>
+      {/* B anode post */}
+      <mesh position={[5.2, -3.2, 0.8]}>
+        <boxGeometry args={[0.8, 10.5, 0.6]} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.22} />
+      </mesh>
+
+      {/* Gold bond wires inside dome */}
+      <mesh position={[-3.6, 4.2, 0.8]} rotation={[0, 0, -0.45]}>
+        <cylinderGeometry args={[0.14, 0.14, 3.8, 6]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.95} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 4.9, -0.2]} rotation={[0.4, 0, 0]}>
+        <cylinderGeometry args={[0.14, 0.14, 3.2, 6]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.95} roughness={0.2} />
+      </mesh>
+      <mesh position={[3.6, 4.2, 0.8]} rotation={[0, 0, 0.45]}>
+        <cylinderGeometry args={[0.14, 0.14, 3.8, 6]} />
+        <meshStandardMaterial color="#fbbf24" metalness={0.95} roughness={0.2} />
+      </mesh>
+
+      {/* Individual R, G, B semiconductor dies seated in reflector cup inside dome */}
+      <mesh position={[-2.9, 3.2, 1.1]}>
+        <sphereGeometry args={[1.55, 16, 16]} />
+        <meshStandardMaterial ref={dieRRef} color="#ef4444" emissive="#ef4444" emissiveIntensity={0.15} />
+      </mesh>
+      <mesh position={[0, 3.9, -1.1]}>
+        <sphereGeometry args={[1.55, 16, 16]} />
+        <meshStandardMaterial ref={dieGRef} color="#22c55e" emissive="#22c55e" emissiveIntensity={0.15} />
+      </mesh>
+      <mesh position={[2.9, 3.2, 1.1]}>
+        <sphereGeometry args={[1.55, 16, 16]} />
+        <meshStandardMaterial ref={dieBRef} color="#3b82f6" emissive="#3b82f6" emissiveIntensity={0.15} />
+      </mesh>
+
+      {/* Base flange rim with flat side indicating Cathode (K/−) */}
+      <mesh position={[0, -8.2, 0]}>
+        <cylinderGeometry args={[11.2, 11.2, 2.0, 32]} />
+        <meshPhysicalMaterial color="#cbd5e1" transparent opacity={0.55} roughness={0.18} clearcoat={0.8} depthWrite={false} />
+      </mesh>
+      {/* Flat notch marker bar marking Cathode side */}
+      <mesh position={[-3.0, -8.1, 10.6]}>
+        <boxGeometry args={[5.5, 2.3, 1.2]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+      </mesh>
+
+      {/* Translucent iOS-safe glass cylindrical body (depthWrite=false so internal posts show clearly inside) */}
+      <mesh renderOrder={2}>
+        <cylinderGeometry args={[9.2, 9.8, 16.5, 32]} />
+        <meshPhysicalMaterial
+          ref={bodyMatRef}
+          color="#e2e8f0"
+          emissive="#000000"
+          emissiveIntensity={0}
+          transparent
+          opacity={0.32}
+          roughness={0.07}
+          metalness={0.05}
+          clearcoat={1}
+          depthWrite={false}
+        />
+      </mesh>
+      {/* Smooth rounded dome top */}
+      <mesh position={[0, 8.2, 0]} renderOrder={2}>
+        <sphereGeometry args={[9.2, 32, 18, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshPhysicalMaterial
+          ref={domeMatRef}
+          color="#f1f5f9"
+          emissive="#000000"
+          emissiveIntensity={0}
+          transparent
+          opacity={0.32}
+          roughness={0.06}
+          metalness={0.05}
+          clearcoat={1}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* 4 external metallic leads below flange (pin 1 = R, pin 2 = Common Cathode K/− LONGEST, pin 3 = G, pin 4 = B) */}
+      {[-9, -3, 3, 9].map((px, i) => (
+        <mesh key={px} position={[px, i === 1 ? -12.6 : -11.4, 0]} castShadow>
+          <cylinderGeometry args={[0.72, 0.72, i === 1 ? 10.2 : 7.8, 12]} />
+          <meshStandardMaterial
+            color={i === 1 ? "#f8fafc" : i === 0 ? "#fca5a5" : i === 2 ? "#86efac" : "#93c5fd"}
+            metalness={0.9}
+            roughness={0.22}
+          />
+        </mesh>
+      ))}
+      <Text position={[-3, -8.0, 12.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.4} color="#f8fafc" anchorX="center" anchorY="middle">
+        K−
+      </Text>
+      <pointLight ref={lightRef} color="#ffffff" intensity={0} distance={48} />
+    </group>
+  );
+}
 
 export function renderExtraMesh3D(
   type: string,
   value?: string,
   isActive?: boolean,
-  isBroken?: boolean
+  isBroken?: boolean,
+  id?: string
 ): React.ReactNode | null {
   switch (type) {
     case "audio_amp":
@@ -103,29 +266,37 @@ export function renderExtraMesh3D(
     case "phototransistor":
       return (
         <group position={[0, 10.5, 0]}>
-          {/* Clear optical epoxy dome */}
-          <mesh castShadow>
-            <cylinderGeometry args={[9, 9.6, 14, 32]} />
-            <meshPhysicalMaterial color="#dbeafe" transmission={0.86} opacity={0.8} transparent roughness={0.06} ior={1.5} clearcoat={1} />
-          </mesh>
-          <mesh position={[0, 7, 0]} castShadow>
-            <sphereGeometry args={[9, 32, 18, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshPhysicalMaterial color="#dbeafe" transmission={0.86} opacity={0.8} transparent roughness={0.06} ior={1.5} clearcoat={1} />
-          </mesh>
-          {/* Base flange */}
-          <mesh position={[0, -6.5, 0]}>
-            <cylinderGeometry args={[10.5, 10.5, 2, 32]} />
-            <meshPhysicalMaterial color="#e0f2fe" transmission={0.78} opacity={0.75} transparent roughness={0.12} />
-          </mesh>
-          {/* Internal silicon die & reflector cup */}
+          {/* Internal silicon die & reflector cup inside dome */}
           <mesh position={[0, -1.8, 0]}>
             <boxGeometry args={[6.2, 3.2, 2.2]} />
             <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.28} />
           </mesh>
+          <mesh position={[-2.2, -3.5, 0]}>
+            <cylinderGeometry args={[0.6, 0.6, 6.2, 10]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.22} />
+          </mesh>
+          <mesh position={[2.2, -3.5, 0]}>
+            <cylinderGeometry args={[0.6, 0.6, 6.2, 10]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.22} />
+          </mesh>
+          {/* Clear iOS-safe optical epoxy dome */}
+          <mesh renderOrder={2}>
+            <cylinderGeometry args={[9, 9.6, 14, 28]} />
+            <meshPhysicalMaterial color="#bfdbfe" opacity={0.34} transparent roughness={0.07} clearcoat={1} depthWrite={false} />
+          </mesh>
+          <mesh position={[0, 7, 0]} renderOrder={2}>
+            <sphereGeometry args={[9, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshPhysicalMaterial color="#dbeafe" opacity={0.34} transparent roughness={0.07} clearcoat={1} depthWrite={false} />
+          </mesh>
+          {/* Base flange */}
+          <mesh position={[0, -6.5, 0]}>
+            <cylinderGeometry args={[10.5, 10.5, 2, 28]} />
+            <meshPhysicalMaterial color="#93c5fd" opacity={0.45} transparent roughness={0.14} depthWrite={false} />
+          </mesh>
           {[-4, 4].map((px) => (
-            <mesh key={px} position={[px, -10, 0]} castShadow>
-              <cylinderGeometry args={[0.9, 0.9, 9, 10]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.95} roughness={0.18} />
+            <mesh key={px} position={[px, -9.8, 0]} castShadow>
+              <cylinderGeometry args={[0.85, 0.85, 6.5, 10]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
             </mesh>
           ))}
         </group>
@@ -240,16 +411,16 @@ export function renderExtraMesh3D(
     case "fuse":
       return (
         <group position={[0, 7, 0]}>
-          {/* Glass cartridge tube */}
-          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+          {/* Glass cartridge tube (iOS-safe transparency) */}
+          <mesh rotation={[0, 0, Math.PI / 2]} renderOrder={2}>
             <cylinderGeometry args={[6.6, 6.6, 28, 28]} />
-            <meshPhysicalMaterial color="#f8fafc" transmission={0.9} opacity={0.42} transparent roughness={0.04} ior={1.5} clearcoat={1} />
+            <meshPhysicalMaterial color="#e2e8f0" opacity={0.28} transparent roughness={0.06} clearcoat={1} depthWrite={false} />
           </mesh>
           {/* Nickel end caps */}
           {[-16, 16].map((px) => (
             <mesh key={px} position={[px, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
               <cylinderGeometry args={[7.4, 7.4, 8.2, 28]} />
-              <meshStandardMaterial color="#d1d5db" metalness={0.95} roughness={0.16} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.24} />
             </mesh>
           ))}
           {/* Internal fuse wire element */}
@@ -273,84 +444,8 @@ export function renderExtraMesh3D(
         </group>
       );
 
-    case "led_rgb": {
-      const active = Boolean(isActive && !isBroken);
-      return (
-        <group position={[0, 12.5, 0]}>
-          {/* Clear 5mm glass cylindrical body */}
-          <mesh castShadow>
-            <cylinderGeometry args={[9.2, 9.8, 16.5, 36]} />
-            <meshPhysicalMaterial
-              color={active ? "#f3e8ff" : "#f8fafc"}
-              emissive={active ? "#a855f7" : "#000000"}
-              emissiveIntensity={active ? 1.5 : 0}
-              transmission={0.86}
-              opacity={active ? 0.85 : 0.76}
-              transparent
-              roughness={0.05}
-              ior={1.52}
-              clearcoat={1}
-            />
-          </mesh>
-          {/* Smooth rounded dome top */}
-          <mesh position={[0, 8.2, 0]} castShadow>
-            <sphereGeometry args={[9.2, 36, 20, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshPhysicalMaterial
-              color={active ? "#fae8ff" : "#f8fafc"}
-              emissive={active ? "#c084fc" : "#000000"}
-              emissiveIntensity={active ? 1.7 : 0}
-              transmission={0.86}
-              opacity={active ? 0.85 : 0.76}
-              transparent
-              roughness={0.05}
-              ior={1.52}
-              clearcoat={1}
-            />
-          </mesh>
-          {/* Base flange rim */}
-          <mesh position={[0, -7.8, 0]}>
-            <cylinderGeometry args={[11.2, 11.2, 2.2, 36]} />
-            <meshPhysicalMaterial
-              color={active ? "#e879f9" : "#e2e8f0"}
-              transmission={0.78}
-              opacity={0.72}
-              transparent
-              roughness={0.1}
-            />
-          </mesh>
-          {/* Internal silver reflector cup */}
-          <mesh position={[0, -3.2, 0]}>
-            <cylinderGeometry args={[6.2, 3.8, 4.2, 20]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.22} />
-          </mesh>
-          {/* Individual R, G, B semiconductor dies */}
-          <mesh position={[-3.4, 0.2, 1.5]}>
-            <sphereGeometry args={[2.1, 16, 16]} />
-            <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={active ? 4.2 : 0.35} />
-          </mesh>
-          <mesh position={[0, 2.2, -1.6]}>
-            <sphereGeometry args={[2.1, 16, 16]} />
-            <meshStandardMaterial color="#22c55e" emissive="#22c55e" emissiveIntensity={active ? 4.2 : 0.35} />
-          </mesh>
-          <mesh position={[3.4, 0.2, 1.5]}>
-            <sphereGeometry args={[2.1, 16, 16]} />
-            <meshStandardMaterial color="#3b82f6" emissive="#3b82f6" emissiveIntensity={active ? 4.2 : 0.35} />
-          </mesh>
-          {/* 4 stepped metal leads (common cathode longest) */}
-          {[-9, -3, 3, 9].map((px, i) => (
-            <mesh key={px} position={[px, i === 1 ? -12.6 : -11.4, 0]} castShadow>
-              <cylinderGeometry args={[0.82, 0.82, i === 1 ? 13 : 10.5, 12]} />
-              <meshStandardMaterial
-                color={i === 1 ? "#f1f5f9" : i === 0 ? "#fca5a5" : i === 2 ? "#86efac" : "#93c5fd"}
-                metalness={0.95}
-                roughness={0.18}
-              />
-            </mesh>
-          ))}
-          {active && <pointLight color="#c084fc" intensity={2.8} distance={50} />}
-        </group>
-      );
-    }
+    case "led_rgb":
+      return <RgbLed3DMesh id={id} isActive={isActive} isBroken={isBroken} />;
 
     case "capacitor_var":
       return (

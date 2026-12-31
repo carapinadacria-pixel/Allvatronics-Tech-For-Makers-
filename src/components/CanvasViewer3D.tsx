@@ -14,7 +14,7 @@ import { EffectComposer, Bloom, N8AO } from "@react-three/postprocessing";
 import { useEditor } from "../store";
 import { Point } from "../types";
 import { simulateDC } from "../lib/simulator";
-import { pinMap, getPcbComponentPins, ARDUINO_UNO_3D_PINS } from "../lib/pinmap";
+import { pinMap, getPcbComponentPins, ARDUINO_UNO_3D_PINS, MCU_3D_PINS } from "../lib/pinmap";
 import { stepMcuSimulation, stopAllMcus } from "../lib/mcuRunner";
 import { getComponentPhysicalDimensions } from "../lib/dimensions3d";
 import { snapPointToProtoboardHole } from "../lib/protoboard_snap";
@@ -1777,9 +1777,9 @@ export function CanvasViewer3D() {
             far={20}
             color="#000000"
           />
-          <EffectComposer multisampling={4}>
-            <N8AO halfRes aoRadius={2} intensity={1} color="black" />
-            <Bloom luminanceThreshold={1} mipmapBlur luminanceSmoothing={0.5} intensity={1.5} />
+          <EffectComposer multisampling={0}>
+            <N8AO halfRes aoRadius={2} intensity={0.85} color="black" />
+            <Bloom luminanceThreshold={1.35} mipmapBlur luminanceSmoothing={0.75} intensity={0.38} />
           </EffectComposer>
           <OrbitControls
             makeDefault
@@ -1980,10 +1980,12 @@ export function PcbPcbComponentItem({
   );
 
   const absoluteY = layer === "bottom" ? -1.6 : 0;
-  // Generic Pads for PCB components (use exact 3D header coords for Arduino UNO)
-  const pins = compType === "arduino_uno"
-    ? ARDUINO_UNO_3D_PINS
+  // Exact 1:1 synchronized 3D header coordinates for ALL microcontrollers
+  const pins = MCU_3D_PINS[compType]
+    ? MCU_3D_PINS[compType]
     : getPcbComponentPins({ componentType: compType, name: el.name, customProps: (el as any).customProps });
+  const isDenseMCU = ["raspberry_pi", "esp32", "esp32s3", "esp32_cam", "stm32_bluepill"].includes(compType);
+  const isMCU = isDenseMCU || ["arduino_uno", "xiao_esp32_sense", "esp8266", "attiny85"].includes(compType);
   const isSMD = ["smd", "sot23", "sop", "soic", "cr2032", "gps_pcb", "accelerometer_pcb", "gas_sensor_pcb", "ldr_smd", "ntc_smd", "qfp", "bga"].includes(compType);
   const phys = getComponentPhysicalDimensions(compType, w || 20, d || 20);
   
@@ -2036,27 +2038,31 @@ export function PcbPcbComponentItem({
              </group>
            );
          } else {
+           const padR = isDenseMCU ? 1.12 : isMCU ? 1.28 : 1.8;
+           const holeR = isDenseMCU ? 0.5 : isMCU ? 0.56 : 0.8;
+           const filletTop = isDenseMCU ? 0.58 : isMCU ? 0.65 : 0.9;
+           const filletBot = isDenseMCU ? 0.88 : isMCU ? 0.96 : 1.32;
            return (
              <group key={'genpad_'+i} position={[px, 0, pz]}>
                {/* THT Top Copper Annular Ring Pad */}
-               <mesh castShadow receiveShadow position={[0, 0.04, 0]}>
-                 <cylinderGeometry args={[2.2, 2.2, 0.08, 16]} />
-                 <meshPhysicalMaterial color="#d4af37" metalness={0.95} roughness={0.25} />
+               <mesh receiveShadow position={[0, 0.04, 0]}>
+                 <cylinderGeometry args={[padR, padR, 0.08, 16]} />
+                 <meshStandardMaterial color="#c89d2a" metalness={0.82} roughness={0.32} />
                </mesh>
                {/* THT Bottom Copper Annular Ring Pad */}
-               <mesh castShadow receiveShadow position={[0, -1.64, 0]}>
-                 <cylinderGeometry args={[2.2, 2.2, 0.08, 16]} />
-                 <meshPhysicalMaterial color="#d4af37" metalness={0.95} roughness={0.25} />
+               <mesh receiveShadow position={[0, -1.64, 0]}>
+                 <cylinderGeometry args={[padR, padR, 0.08, 16]} />
+                 <meshStandardMaterial color="#c89d2a" metalness={0.82} roughness={0.32} />
                </mesh>
                {/* Plated Through Hole Barrel */}
-               <mesh castShadow receiveShadow position={[0, -0.8, 0]}>
-                 <cylinderGeometry args={[1.0, 1.0, 1.7, 16]} />
-                 <meshPhysicalMaterial color="#0f0f13" roughness={0.8} />
+               <mesh position={[0, -0.8, 0]}>
+                 <cylinderGeometry args={[holeR, holeR, 1.7, 12]} />
+                 <meshStandardMaterial color="#0f0f13" roughness={0.85} />
                </mesh>
                {/* Solder Fillet Ring at base of component lead */}
-               <mesh castShadow receiveShadow position={[0, 0.25, 0]}>
-                 <cylinderGeometry args={[1.1, 1.6, 0.4, 16]} />
-                 <meshPhysicalMaterial color="#cbd5e1" metalness={0.95} roughness={0.2} />
+               <mesh position={[0, 0.22, 0]}>
+                 <cylinderGeometry args={[filletTop, filletBot, 0.36, 12]} />
+                 <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.28} />
                </mesh>
              </group>
            );

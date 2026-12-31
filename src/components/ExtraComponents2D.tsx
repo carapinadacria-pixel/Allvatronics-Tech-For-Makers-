@@ -114,24 +114,29 @@ export const MicrophoneSymbol: React.FC<ExtraSymProps> = (props) => (
 
 export const PhotodiodeSymbol: React.FC<ExtraSymProps> = (props) => (
   <SymWrap {...props}>
-    <Line points={[-30, 0, -13, 0]} stroke="#cbd5e1" strokeWidth={2.4} />
-    <Line points={[13, 0, 30, 0]} stroke="#cbd5e1" strokeWidth={2.4} />
-    {/* Optical glass package */}
-    <Rect x={-14} y={-11} width={28} height={22} fill="#0b1120" stroke={selStroke(props.selected, "#60a5fa")} strokeWidth={1.6} cornerRadius={3} />
-    {/* Blue silicon active die */}
-    <Rect x={-8} y={-7} width={16} height={14} fill="#1d4ed8" opacity={0.7} cornerRadius={1.5} />
-    {/* Crisp diode symbol inside window */}
-    <Line points={[-6, -6, -6, 6, 5, 0, -6, -6]} closed fill="#93c5fd" opacity={0.9} />
-    <Line points={[6, -6, 6, 6]} stroke="#e0f2fe" strokeWidth={1.8} />
-    {/* Specular glass reflection */}
-    <Line points={[-11, -9, -3, -9]} stroke="#ffffff" strokeWidth={1.2} opacity={0.35} lineCap="round" />
+    {/* Tinned axial leads */}
+    <Line points={[-30, 0, -16, 0]} stroke="#cbd5e1" strokeWidth={2.5} lineCap="round" />
+    <Line points={[16, 0, 30, 0]} stroke="#93c5fd" strokeWidth={2.5} lineCap="round" />
+    {/* Flat molded epoxy optical housing with bevel */}
+    <Rect x={-16} y={-13} width={32} height={26} fill="#0b1120" stroke={selStroke(props.selected, "#60a5fa")} strokeWidth={1.6} cornerRadius={4} shadowColor="#000" shadowBlur={6} shadowOpacity={0.45} />
+    {/* Clear silicon photosensitive window */}
+    <Rect x={-12} y={-9} width={24} height={18} fill="#172554" stroke="#3b82f6" strokeWidth={0.9} cornerRadius={2.5} />
+    {/* Photovoltaic junction grid */}
+    <Line points={[-8, -5, -8, 5, 4, 0, -8, -5]} closed fill="#60a5fa" opacity={0.95} />
+    <Line points={[5.5, -6, 5.5, 6]} stroke="#e0f2fe" strokeWidth={2} lineCap="round" />
+    <Line points={[5.5, 0, 12, 0]} stroke="#bae6fd" strokeWidth={1.2} />
+    <Line points={[-12, 0, -8, 0]} stroke="#bae6fd" strokeWidth={1.2} />
+    {/* Subtle glass sheen */}
+    <Line points={[-10, -7, -2, -7]} stroke="#ffffff" strokeWidth={1.2} opacity={0.45} lineCap="round" />
     {/* Incoming photon arrows */}
-    <Line points={[-14, -23, -4, -13]} stroke="#facc15" strokeWidth={1.6} lineCap="round" />
-    <Line points={[-7, -13, -4, -13, -4, -16]} stroke="#facc15" strokeWidth={1.4} lineJoin="round" />
-    <Line points={[-3, -24, 7, -14]} stroke="#facc15" strokeWidth={1.6} lineCap="round" />
-    <Line points={[4, -14, 7, -14, 7, -17]} stroke="#facc15" strokeWidth={1.4} lineJoin="round" />
-    <Text text="K" x={10} y={13} fontSize={5.5} fill="#93c5fd" fontStyle="bold" />
-    <Text text="A" x={-15} y={13} fontSize={5.5} fill="#cbd5e1" fontStyle="bold" />
+    <Line points={[-15, -24, -6, -15]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
+    <Line points={[-9, -15, -6, -15, -6, -18]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
+    <Line points={[-4, -25, 5, -16]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
+    <Line points={[2, -16, 5, -16, 5, -19]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
+    {/* Cathode flat band & polarity marks */}
+    <Rect x={12.5} y={-12} width={2.2} height={24} fill="#93c5fd" opacity={0.75} cornerRadius={1} />
+    <Text text="A +" x={-22} y={16} fontSize={5.4} fill="#cbd5e1" fontStyle="bold" />
+    <Text text="K −" x={11} y={16} fontSize={5.4} fill="#93c5fd" fontStyle="bold" />
     <PinDot x={-30} y={0} selected={props.selected} />
     <PinDot x={30} y={0} selected={props.selected} />
   </SymWrap>
@@ -139,21 +144,28 @@ export const PhotodiodeSymbol: React.FC<ExtraSymProps> = (props) => (
 
 export const PhototransistorSymbol: React.FC<ExtraSymProps> = (props) => (
   <SymWrap {...props}>
-    {/* Clear translucent optical dome */}
-    <Circle x={0} y={0} radius={16} fill="#0c1929" stroke={selStroke(props.selected, "#93c5fd")} strokeWidth={1.6} shadowColor="#38bdf8" shadowBlur={props.isActive ? 10 : 0} />
-    <Arc x={0} y={0} innerRadius={12} outerRadius={14.5} angle={80} rotation={-140} fill="#ffffff" opacity={0.28} />
-    {/* Transistor bars */}
-    <Line points={[-5, -10, -5, 10]} stroke="#e2e8f0" strokeWidth={2.4} lineCap="round" />
-    <Line points={[-5, -5, 10, -14, 10, -20]} stroke="#cbd5e1" strokeWidth={1.9} lineJoin="round" />
-    <Line points={[-5, 5, 10, 14, 10, 20]} stroke="#cbd5e1" strokeWidth={1.9} lineJoin="round" />
-    <Line points={[4, 14, 10, 14, 7, 8]} stroke="#cbd5e1" strokeWidth={1.5} lineJoin="round" />
-    {/* Photon arrows */}
-    <Line points={[-24, -12, -13, -4]} stroke="#facc15" strokeWidth={1.5} lineCap="round" />
-    <Line points={[-16, -4, -13, -4, -14, -7]} stroke="#facc15" strokeWidth={1.3} lineJoin="round" />
-    <Line points={[-24, -2, -13, 6]} stroke="#facc15" strokeWidth={1.5} lineCap="round" />
-    <Line points={[-16, 6, -13, 6, -14, 3]} stroke="#facc15" strokeWidth={1.3} lineJoin="round" />
-    <Text text="C" x={13} y={-20} fontSize={5.5} fill="#cbd5e1" fontStyle="bold" />
-    <Text text="E" x={13} y={13} fontSize={5.5} fill="#cbd5e1" fontStyle="bold" />
+    {/* Clear glass dome housing with metallic bezel */}
+    <Circle x={0} y={0} radius={17} fill="#0a1628" stroke={selStroke(props.selected, "#60a5fa")} strokeWidth={1.8} shadowColor="#38bdf8" shadowBlur={props.isActive ? 12 : 4} shadowOpacity={props.isActive ? 0.65 : 0.35} />
+    <Circle x={0} y={0} radius={14.5} fill="#0f233f" stroke="#1e3a8a" strokeWidth={0.8} />
+    {/* Curved specular glass lens reflection */}
+    <Arc x={0} y={0} innerRadius={12.2} outerRadius={14.2} angle={68} rotation={-148} fill="#ffffff" opacity={0.34} />
+    {/* Collector & Emitter leads exiting cleanly */}
+    <Line points={[10, -14, 10, -20]} stroke="#cbd5e1" strokeWidth={2.2} lineCap="round" />
+    <Line points={[10, 14, 10, 20]} stroke="#cbd5e1" strokeWidth={2.2} lineCap="round" />
+    {/* Internal NPN phototransistor junction (floating light-sensitive base) */}
+    <Line points={[-4, -9, -4, 9]} stroke="#e0f2fe" strokeWidth={2.6} lineCap="round" />
+    <Line points={[-4, -4.5, 10, -14]} stroke="#cbd5e1" strokeWidth={2.0} lineCap="round" />
+    <Line points={[-4, 4.5, 10, 14]} stroke="#cbd5e1" strokeWidth={2.0} lineCap="round" />
+    {/* Crisp emitter arrowhead */}
+    <Line points={[4.2, 13.5, 9.8, 13.8, 7.6, 8.6]} closed fill="#e0f2fe" />
+    {/* Twin incoming light photon arrows */}
+    <Line points={[-26, -11, -14, -3]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
+    <Line points={[-17.5, -2.5, -14, -3, -15, -6.2]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
+    <Line points={[-26, -1, -14, 7]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
+    <Line points={[-17.5, 7.5, -14, 7, -15, 3.8]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
+    {/* Clean non-overlapping C / E labels */}
+    <Text text="C" x={15} y={-22} fontSize={6} fill="#93c5fd" fontStyle="bold" />
+    <Text text="E" x={15} y={14} fontSize={6} fill="#cbd5e1" fontStyle="bold" />
     <PinDot x={10} y={-20} selected={props.selected} />
     <PinDot x={10} y={20} selected={props.selected} />
   </SymWrap>
@@ -275,48 +287,60 @@ export const FuseSymbol: React.FC<ExtraSymProps> = (props) => (
 );
 
 export const LedRgbSymbol: React.FC<ExtraSymProps> = (props) => {
-  const active = Boolean(props.isActive && !props.isBroken);
+  const rgbMap = typeof window !== "undefined" ? (window as any)._rgbLedColors : undefined;
+  const rgb = props.id && rgbMap ? rgbMap[props.id] : undefined;
+  const broken = Boolean(props.isBroken);
+  const r = broken ? 0 : rgb ? rgb.r : props.isActive ? 0.7 : 0;
+  const g = broken ? 0 : rgb ? rgb.g : props.isActive ? 0.25 : 0;
+  const b = broken ? 0 : rgb ? rgb.b : props.isActive ? 0.95 : 0;
+  const active = r > 0.01 || g > 0.01 || b > 0.01;
+  const toHex = (c: number) => Math.round(Math.min(255, Math.max(0, c * 255))).toString(16).padStart(2, "0");
+  const mixedHex = rgb?.hex && active ? rgb.hex : active ? `#${toHex(r)}${toHex(g)}${toHex(b)}` : "#cbd5e1";
+
   return (
     <SymWrap {...props}>
-      {/* Active multi-color ambient halo */}
+      {/* Live mixed RGB ambient halo based on energized R/G/B pins relative to Cathode */}
       {active && (
         <Group x={0} y={-8}>
-          <Circle radius={34} fill="#a855f7" opacity={0.14} />
-          <Circle radius={24} fill="#ec4899" opacity={0.18} />
-          <Circle radius={16} fill="#38bdf8" opacity={0.22} />
+          <Circle radius={36} fill={mixedHex} opacity={0.14} />
+          <Circle radius={25} fill={mixedHex} opacity={0.22} />
+          <Circle radius={16} fill={mixedHex} opacity={0.28} />
         </Group>
       )}
 
-      {/* 4 Metallic Legs with stepped length (common cathode longest) */}
-      <Line points={[-15, 10, -15, 25]} stroke="#ef4444" strokeWidth={2.3} lineCap="round" />
-      <Line points={[-5, 10, -5, 25]} stroke="#e2e8f0" strokeWidth={2.7} lineCap="round" />
-      <Line points={[5, 10, 5, 25]} stroke="#22c55e" strokeWidth={2.3} lineCap="round" />
-      <Line points={[15, 10, 15, 25]} stroke="#3b82f6" strokeWidth={2.3} lineCap="round" />
+      {/* 4 Metallic Legs (pin 2 = Common Cathode K/− LONGEST) */}
+      <Line points={[-15, 10, -15, 25]} stroke={r > 0.01 ? "#ef4444" : "#f87171"} strokeWidth={2.3} lineCap="round" />
+      <Line points={[-5, 10, -5, 25]} stroke="#f8fafc" strokeWidth={3.1} lineCap="round" />
+      <Line points={[5, 10, 5, 25]} stroke={g > 0.01 ? "#22c55e" : "#4ade80"} strokeWidth={2.3} lineCap="round" />
+      <Line points={[15, 10, 15, 25]} stroke={b > 0.01 ? "#3b82f6" : "#60a5fa"} strokeWidth={2.3} lineCap="round" />
 
-      {/* Realistic translucent 5mm RGB glass dome body */}
+      {/* Realistic translucent 5mm RGB glass dome body tinted with exact mixed color */}
       <Path
         data="M -18 9 L -18 -9 A 18 18 0 0 1 18 -9 L 18 9 Z"
-        fill={active ? "rgba(216,180,254,0.38)" : "rgba(226,232,240,0.18)"}
-        stroke={selStroke(props.selected, active ? "#e879f9" : "#cbd5e1")}
+        fill={active ? mixedHex : "rgba(226,232,240,0.16)"}
+        opacity={active ? 0.55 : 1}
+        stroke={selStroke(props.selected, active ? mixedHex : "#cbd5e1")}
         strokeWidth={1.7}
-        shadowColor={active ? "#c084fc" : "#000"}
-        shadowBlur={active ? 16 : 5}
-        shadowOpacity={active ? 0.75 : 0.35}
+        shadowColor={active ? mixedHex : "#000"}
+        shadowBlur={active ? 18 : 5}
+        shadowOpacity={active ? 0.8 : 0.35}
       />
-      {/* Flat flange base rim */}
-      <Rect x={-21} y={6} width={42} height={6} fill={active ? "rgba(192,132,252,0.52)" : "rgba(148,163,184,0.35)"} stroke={selStroke(props.selected, "#cbd5e1")} strokeWidth={1.1} cornerRadius={2} />
+      {/* Flat flange base rim with cathode notch */}
+      <Rect x={-21} y={6} width={42} height={6} fill={active ? mixedHex : "rgba(148,163,184,0.38)"} opacity={active ? 0.55 : 1} stroke={selStroke(props.selected, "#cbd5e1")} strokeWidth={1.1} cornerRadius={2} />
+      {/* Cathode flat rim mark */}
+      <Rect x={-9} y={6} width={8} height={6} fill="#f8fafc" opacity={0.7} cornerRadius={1} />
 
-      {/* Internal silver reflector cup & anode posts */}
-      <Line points={[-15, 9, -11, -3]} stroke="#94a3b8" strokeWidth={1.6} />
-      <Line points={[-5, 9, -5, -1]} stroke="#cbd5e1" strokeWidth={2.2} />
+      {/* Internal silver reflector cup & anode/cathode posts cleanly INSIDE dome */}
+      <Line points={[-11, 8, -9, -3]} stroke="#94a3b8" strokeWidth={1.6} />
+      <Line points={[-5, 8, -5, -1]} stroke="#f8fafc" strokeWidth={2.2} />
       <Path data="M -10 -1 L 10 -1 L 7 4 L -7 4 Z" fill="#64748b" stroke="#cbd5e1" strokeWidth={0.6} />
-      <Line points={[5, 9, 5, -3]} stroke="#94a3b8" strokeWidth={1.6} />
-      <Line points={[15, 9, 11, -3]} stroke="#94a3b8" strokeWidth={1.6} />
+      <Line points={[5, 8, 5, -3]} stroke="#94a3b8" strokeWidth={1.6} />
+      <Line points={[11, 8, 9, -3]} stroke="#94a3b8" strokeWidth={1.6} />
 
-      {/* Three glowing silicon semiconductor dies (R, G, B) */}
-      <Circle x={-7.5} y={-5.5} radius={3.6} fill="#ef4444" opacity={active ? 1 : 0.75} shadowColor="#ef4444" shadowBlur={active ? 10 : 0} />
-      <Circle x={0} y={-10.5} radius={3.6} fill="#22c55e" opacity={active ? 1 : 0.75} shadowColor="#22c55e" shadowBlur={active ? 10 : 0} />
-      <Circle x={7.5} y={-5.5} radius={3.6} fill="#3b82f6" opacity={active ? 1 : 0.75} shadowColor="#3b82f6" shadowBlur={active ? 10 : 0} />
+      {/* Three semiconductor dies illuminated strictly by their individual pin voltage */}
+      <Circle x={-7.5} y={-5.5} radius={3.6} fill={r > 0.01 ? "#ef4444" : "#450a0a"} opacity={r > 0.01 ? 1 : 0.85} shadowColor="#ef4444" shadowBlur={r > 0.01 ? 12 : 0} />
+      <Circle x={0} y={-10.5} radius={3.6} fill={g > 0.01 ? "#22c55e" : "#052e16"} opacity={g > 0.01 ? 1 : 0.85} shadowColor="#22c55e" shadowBlur={g > 0.01 ? 12 : 0} />
+      <Circle x={7.5} y={-5.5} radius={3.6} fill={b > 0.01 ? "#3b82f6" : "#172554"} opacity={b > 0.01 ? 1 : 0.85} shadowColor="#3b82f6" shadowBlur={b > 0.01 ? 12 : 0} />
       {/* Gold wire bonds */}
       <Path data="M -7.5 -5.5 Q -6 -13 -3 -3" stroke="#fbbf24" strokeWidth={0.55} fill="transparent" />
       <Path data="M 7.5 -5.5 Q 6 -13 3 -3" stroke="#fbbf24" strokeWidth={0.55} fill="transparent" />
@@ -325,9 +349,9 @@ export const LedRgbSymbol: React.FC<ExtraSymProps> = (props) => {
       <Arc x={0} y={-9} innerRadius={12.5} outerRadius={14.8} angle={65} rotation={-155} fill="#ffffff" opacity={0.48} />
       <Line points={[-14, -7, -14, 3]} stroke="#ffffff" strokeWidth={1.5} opacity={0.28} lineCap="round" />
 
-      {/* Clean non-overlapping pin labels spaced below pads */}
+      {/* Clear pin labels with Cathode (K/−) highlighted */}
       <Text text="R" x={-19} y={30} width={8} align="center" fontSize={6.2} fill="#fca5a5" fontStyle="bold" />
-      <Text text="C" x={-9} y={30} width={8} align="center" fontSize={6.2} fill="#e2e8f0" fontStyle="bold" />
+      <Text text="K−" x={-10} y={30} width={10} align="center" fontSize={6.2} fill="#ffffff" fontStyle="bold" />
       <Text text="G" x={1} y={30} width={8} align="center" fontSize={6.2} fill="#86efac" fontStyle="bold" />
       <Text text="B" x={11} y={30} width={8} align="center" fontSize={6.2} fill="#93c5fd" fontStyle="bold" />
 

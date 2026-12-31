@@ -374,18 +374,20 @@ function EditorLayout() {
                     </motion.span>
                     <span>{isEn ? '3D View' : 'Vista 3D'}</span>
                   </motion.button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsCodePanelOpen(false);
-                      window.dispatchEvent(new CustomEvent('allva:open-oscilloscope'));
-                    }}
-                    className="ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 hover:text-white border-emerald-400/40 shadow-[0_0_10px_rgba(16,185,129,0.18)]"
-                    title={isEn ? 'Open Digital Oscilloscope' : 'Abrir Osciloscópio Digital'}
-                  >
-                    <Activity className="w-3.5 h-3.5" />
-                    <span>{isEn ? 'Open Oscilloscope' : 'Abrir Osciloscópio'}</span>
-                  </button>
+                  {elements.some((el) => el.type === 'component' && (el as any).componentType === 'oscilloscope') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCodePanelOpen(false);
+                        window.dispatchEvent(new CustomEvent('allva:open-oscilloscope'));
+                      }}
+                      className="ml-2 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 hover:text-white border-emerald-400/40 shadow-[0_0_10px_rgba(16,185,129,0.18)]"
+                      title={isEn ? 'Open Digital Oscilloscope' : 'Abrir Osciloscópio Digital'}
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Open Oscilloscope' : 'Abrir Osciloscópio'}</span>
+                    </button>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

@@ -1074,7 +1074,7 @@ export function CoursesTab({
                             allowFullScreen
                             className="w-full h-full border-0"
                           />
-                        ) : useExternalInPreview ? (
+                        ) : (
                           <a
                             href={activeWatchUrl}
                             target="_blank"
@@ -1116,41 +1116,6 @@ export function CoursesTab({
                               </div>
                             </div>
                           </a>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setIsPlayingFreeVideo(true)}
-                            aria-label={isEn ? `Play video: ${activeVideo.title}` : `Reproduzir vídeo: ${activeVideo.title}`}
-                            className="group relative w-full h-full block cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                          >
-                            <img
-                              src={thumbUrl}
-                              alt={activeVideo.title}
-                              onError={(e) => {
-                                const img = e.currentTarget;
-                                if (!img.dataset.fallback) {
-                                  img.dataset.fallback = '1';
-                                  img.src = `https://img.youtube.com/vi/${encodeURIComponent(activeVideo.id)}/mqdefault.jpg`;
-                                } else {
-                                  img.style.display = 'none';
-                                }
-                              }}
-                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/25 flex flex-col items-center justify-center p-4 gap-3">
-                              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-emerald-500/95 group-hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-2xl shadow-emerald-950/60 transition-transform duration-200 group-hover:scale-110">
-                                <PlayCircle className="w-9 h-9 sm:w-11 sm:h-11 fill-slate-950/15" />
-                              </div>
-                              <div className="text-center max-w-md">
-                                <div className="text-xs sm:text-sm font-bold text-white drop-shadow line-clamp-2">
-                                  {activeVideo.title}
-                                </div>
-                                <div className="text-[11px] font-medium text-emerald-300 mt-1">
-                                  {isEn ? 'Tap to play lesson here' : 'Toque para reproduzir a aula aqui'}
-                                </div>
-                              </div>
-                            </div>
-                          </button>
                         )}
                       </div>
                       <div className="p-5 space-y-2">

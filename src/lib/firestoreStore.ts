@@ -2035,22 +2035,14 @@ function deduplicateAndNormalizeProfiles(
     }
   }
 
-  // 2) Drop orphan legacy profiles without email when a verified profile shares the exact userId or displayName
+  // 2) Drop orphan legacy profiles without email ONLY when a verified profile shares the exact userId
   const verifiedUserIds = new Set(
     Array.from(byEmail.values()).map((p) => String(p.userId || '').trim()).filter(Boolean)
-  );
-  const verifiedNames = new Set(
-    Array.from(byEmail.values()).map((p) => normalizeText(p.displayName).trim()).filter(Boolean)
   );
   const keptNoEmailByUid = new Map<string, NormalizedProfile>();
   for (const orphan of withoutEmail) {
     const uidKey = String(orphan.userId || orphan.docId || '').trim();
-    const normName = normalizeText(orphan.displayName).trim();
     if (uidKey && verifiedUserIds.has(uidKey)) {
-      staleIds.push(orphan.docId);
-      continue;
-    }
-    if (normName && verifiedNames.has(normName)) {
       staleIds.push(orphan.docId);
       continue;
     }

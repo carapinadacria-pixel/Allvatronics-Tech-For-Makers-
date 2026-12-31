@@ -160,6 +160,51 @@ export const ARDUINO_UNO_3D_PINS: Point[] = [
   ...Array.from({ length: 6 }).map((_, i) => ({ x: 26 + (-10.5 + i * 4.2), y: 38 })),
 ];
 
+// Exact 1:1 3D header pin coordinates for ALL microcontrollers (matches Meshes3D.tsx exactly)
+export const MCU_3D_PINS: Record<string, Point[]> = {
+  arduino_uno: ARDUINO_UNO_3D_PINS,
+  // RaspberryPi3D: w=136, l=89.6 -> -l/2+5 = -39.8, -l/2+10 = -34.8
+  raspberry_pi: [
+    ...Array.from({ length: 20 }).map((_, i) => ({ x: -63 + i * 5, y: -39.8 })),
+    ...Array.from({ length: 20 }).map((_, i) => ({ x: -63 + i * 5, y: -34.8 })),
+  ],
+  // ESP32_3D (30-pin DevKit V1): x=±19.4, z=-28+i*4
+  esp32: [
+    ...Array.from({ length: 15 }).map((_, i) => ({ x: -19.4, y: -28 + i * 4 })),
+    ...Array.from({ length: 15 }).map((_, i) => ({ x: 19.4, y: -28 + i * 4 })),
+  ],
+  // ESP32_3D (44-pin S3): x=±19.4, z=-42+i*4
+  esp32s3: [
+    ...Array.from({ length: 22 }).map((_, i) => ({ x: -19.4, y: -42 + i * 4 })),
+    ...Array.from({ length: 22 }).map((_, i) => ({ x: 19.4, y: -42 + i * 4 })),
+  ],
+  // ESP32_CAM3D (16-pin): x=±19.4, z=-14+i*4
+  esp32_cam: [
+    ...Array.from({ length: 8 }).map((_, i) => ({ x: -19.4, y: -14 + i * 4 })),
+    ...Array.from({ length: 8 }).map((_, i) => ({ x: 19.4, y: -14 + i * 4 })),
+  ],
+  // STM32BluePill3D: w=35.2, l=84.8 -> -w/2+3 = -14.6, -l/2+5 = -37.4
+  stm32_bluepill: [
+    ...Array.from({ length: 20 }).map((_, i) => ({ x: -14.6, y: -37.4 + i * 4 })),
+    ...Array.from({ length: 20 }).map((_, i) => ({ x: 14.6, y: 38.6 - i * 4 })),
+  ],
+  // XIAO ESP32S3 Sense (14-pin): x=±17.5, z=-15+i*5
+  xiao_esp32_sense: [
+    ...Array.from({ length: 7 }).map((_, i) => ({ x: -17.5, y: -15 + i * 5 })),
+    ...Array.from({ length: 7 }).map((_, i) => ({ x: 17.5, y: -15 + i * 5 })),
+  ],
+  // ESP8266 ESP-12E (16-pin): x=±22, z=-17.5+i*5
+  esp8266: [
+    ...Array.from({ length: 8 }).map((_, i) => ({ x: -22, y: -17.5 + i * 5 })),
+    ...Array.from({ length: 8 }).map((_, i) => ({ x: 22, y: -17.5 + i * 5 })),
+  ],
+  // ATtiny85 DIP-8: x=-15,-5,5,15, z=±15
+  attiny85: [
+    { x: -15, y: -15 }, { x: -5, y: -15 }, { x: 5, y: -15 }, { x: 15, y: -15 },
+    { x: 15, y: 15 }, { x: 5, y: 15 }, { x: -5, y: 15 }, { x: -15, y: 15 },
+  ],
+};
+
 export const pcbPinMap: Record<string, Point[]> = {
   transistor: [{x: -10, y: 0}, {x: 0, y: 0}, {x: 10, y: 0}],
   transistor_pnp: [{x: -10, y: 0}, {x: 0, y: 0}, {x: 10, y: 0}],
@@ -280,40 +325,15 @@ export const pcbPinMap: Record<string, Point[]> = {
   dht11: [{x:-10, y:20}, {x:0, y:20}, {x:10, y:20}],
   hc05: [{x:-25, y:24}, {x:-15, y:24}, {x:-5, y:24}, {x:5, y:24}, {x:15, y:24}, {x:25, y:24}],
   ultrasonic: [{x:-15, y:18}, {x:-5, y:18}, {x:5, y:18}, {x:15, y:18}],
-  // Exact 3D header coordinates aligned 1:1 with ArduinoUno3DInner female headers
-  arduino_uno: [
-    ...Array.from({length: 14}).map((_, i) => ({x: -65 + i * 10, y: -52})),
-    ...Array.from({length: 6}).map((_, i) => ({x: -65 + i * 10, y: 52})),
-    ...Array.from({length: 6}).map((_, i) => ({x: 15 + i * 10, y: 52}))
-  ],
-  esp32: [
-    ...Array.from({length: 15}).map((_, i) => ({x: -36, y: -56 + i * 8})),
-    ...Array.from({length: 15}).map((_, i) => ({x: 36, y: -56 + i * 8}))
-  ],
-  esp32_cam: [
-    ...Array.from({length: 8}).map((_, i) => ({x: -30, y: -35 + i * 10})),
-    ...Array.from({length: 8}).map((_, i) => ({x: 30, y: -35 + i * 10}))
-  ],
-  esp8266: [
-    ...Array.from({length: 8}).map((_, i) => ({x: -30, y: -35 + i * 10})),
-    ...Array.from({length: 8}).map((_, i) => ({x: 30, y: -35 + i * 10}))
-  ],
-  xiao_esp32_sense: [
-    ...Array.from({length: 7}).map((_, i) => ({x: -28, y: -30 + i * 10})),
-    ...Array.from({length: 7}).map((_, i) => ({x: 28, y: -30 + i * 10}))
-  ],
-  esp32s3: [
-    ...Array.from({length: 22}).map((_, i) => ({x: -36, y: -84 + i * 8})),
-    ...Array.from({length: 22}).map((_, i) => ({x: 36, y: -84 + i * 8}))
-  ],
-  raspberry_pi: [
-    ...Array.from({length: 20}).map((_, i) => ({x: -76 + i * 8, y: -48})),
-    ...Array.from({length: 20}).map((_, i) => ({x: -76 + i * 8, y: -40}))
-  ],
-  stm32_bluepill: [
-    ...Array.from({length: 20}).map((_, i) => ({x: -28, y: -76 + i * 8})),
-    ...Array.from({length: 20}).map((_, i) => ({x: 28, y: 76 - i * 8}))
-  ],
+  // Exact 1:1 2D/3D synchronized header coordinates matching Meshes3D.tsx
+  arduino_uno: MCU_3D_PINS.arduino_uno,
+  esp32: MCU_3D_PINS.esp32,
+  esp32_cam: MCU_3D_PINS.esp32_cam,
+  esp8266: MCU_3D_PINS.esp8266,
+  xiao_esp32_sense: MCU_3D_PINS.xiao_esp32_sense,
+  esp32s3: MCU_3D_PINS.esp32s3,
+  raspberry_pi: MCU_3D_PINS.raspberry_pi,
+  stm32_bluepill: MCU_3D_PINS.stm32_bluepill,
   audio_amp: [
     {x: -20, y: -15}, {x: -20, y: -5}, {x: -20, y: 5}, {x: -20, y: 15},
     {x: 20, y: 15}, {x: 20, y: 5}, {x: 20, y: -5}, {x: 20, y: -15}

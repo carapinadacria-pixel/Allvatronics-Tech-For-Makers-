@@ -1088,17 +1088,33 @@ export function simulateDC(
             active.add(comp.id);
           }
         } else if (comp.componentType === "led_rgb" && pins.length >= 4) {
+          const rgbMap: Record<string, { r: number; g: number; b: number; hex: string; vR: number; vG: number; vB: number }> =
+            ((window as any)._rgbLedColors = (window as any)._rgbLedColors || {});
           const nR = pointToNode.get(pins[0]);
-          const nCom = pointToNode.get(pins[1]);
+          const nCom = pointToNode.get(pins[1]); // Pin 2 = Common Cathode (K / −)
           const nG = pointToNode.get(pins[2]);
           const nB = pointToNode.get(pins[3]);
           const vCom = nCom !== undefined ? x[nCom] || 0 : 0;
-          const rOn = nR !== undefined && Math.abs((x[nR] || 0) - vCom) > 1.5;
-          const gOn = nG !== undefined && Math.abs((x[nG] || 0) - vCom) > 1.5;
-          const bOn = nB !== undefined && Math.abs((x[nB] || 0) - vCom) > 1.5;
-          if (rOn || gOn || bOn) {
+          const vR = nR !== undefined ? (x[nR] || 0) - vCom : 0;
+          const vG = nG !== undefined ? (x[nG] || 0) - vCom : 0;
+          const vB = nB !== undefined ? (x[nB] || 0) - vCom : 0;
+          const channelLevel = (vDiff: number) =>
+            vDiff >= 1.5 ? Math.min(1, Math.max(0.25, (vDiff - 1.2) / 1.8)) : 0;
+          const r = channelLevel(vR);
+          const g = channelLevel(vG);
+          const b = channelLevel(vB);
+          const toHex = (c: number) => Math.round(Math.min(255, Math.max(0, c * 255))).toString(16).padStart(2, "0");
+          const hex = `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+          if (r > 0 || g > 0 || b > 0) {
             active.add(comp.id);
-            readings[comp.id] = `${rOn ? "R" : ""}${gOn ? "G" : ""}${bOn ? "B" : ""}`;
+            rgbMap[comp.id] = { r, g, b, hex, vR, vG, vB };
+            const label =
+              r > 0 && g > 0 && b > 0
+                ? "W"
+                : `${r > 0 ? "R" : ""}${g > 0 ? "G" : ""}${b > 0 ? "B" : ""}`;
+            readings[comp.id] = label;
+          } else {
+            delete rgbMap[comp.id];
           }
         } else if (comp.componentType === "fuse") {
           const vDiff = Math.abs((x[n1] || 0) - (x[n2] || 0));

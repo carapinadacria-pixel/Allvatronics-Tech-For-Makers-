@@ -1556,17 +1556,17 @@ function ESP32_CAM3D({ isPCB }: { isPCB?: boolean }) {
       </mesh>
 
       {/* Header Pins */}
-      {Array.from({length: 8}).map((_, i) => {
+      {!isPCB && Array.from({length: 8}).map((_, i) => {
         const z = -14 + i * 4;
         return (
           <group key={i}>
-            <mesh castShadow receiveShadow position={[-19.4, isPCB ? -1.5 : -6, z]}>
-               <cylinderGeometry args={[0.4, 0.4, isPCB ? 4 : 12]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
+            <mesh castShadow receiveShadow position={[-19.4, -6, z]}>
+               <cylinderGeometry args={[0.4, 0.4, 12]} />
+               <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} clearcoat={0.4} />
             </mesh>
-            <mesh castShadow receiveShadow position={[19.4, isPCB ? -1.5 : -6, z]}>
-               <cylinderGeometry args={[0.4, 0.4, isPCB ? 4 : 12]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
+            <mesh castShadow receiveShadow position={[19.4, -6, z]}>
+               <cylinderGeometry args={[0.4, 0.4, 12]} />
+               <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} clearcoat={0.4} />
             </mesh>
           </group>
         )
@@ -1747,14 +1747,18 @@ function RaspberryPi3D({ isPCB }: { isPCB?: boolean }) {
               <boxGeometry args={[0.72, 6.8, 0.72]} />
               <meshPhysicalMaterial color="#fbbf24" metalness={0.92} roughness={0.2} />
             </mesh>
-            <mesh castShadow position={[x, isPCB ? -4.5 : -6, -l / 2 + 5]}>
-              <cylinderGeometry args={[0.38, 0.38, isPCB ? 4 : 8, 8]} />
-              <meshPhysicalMaterial color="#fbbf24" metalness={0.92} roughness={0.22} />
-            </mesh>
-            <mesh castShadow position={[x, isPCB ? -4.5 : -6, -l / 2 + 10]}>
-              <cylinderGeometry args={[0.38, 0.38, isPCB ? 4 : 8, 8]} />
-              <meshPhysicalMaterial color="#fbbf24" metalness={0.92} roughness={0.22} />
-            </mesh>
+            {!isPCB && (
+              <>
+                <mesh castShadow position={[x, -6, -l / 2 + 5]}>
+                  <cylinderGeometry args={[0.38, 0.38, 8, 8]} />
+                  <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.26} />
+                </mesh>
+                <mesh castShadow position={[x, -6, -l / 2 + 10]}>
+                  <cylinderGeometry args={[0.38, 0.38, 8, 8]} />
+                  <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.26} />
+                </mesh>
+              </>
+            )}
           </group>
         );
       })}
@@ -1890,22 +1894,26 @@ function STM32BluePill3D({ isPCB }: { isPCB?: boolean }) {
           {/* Left Pins */}
           <mesh castShadow receiveShadow position={[-w/2 + 3, 4, -l/2 + 5 + i * 4]}>
              <cylinderGeometry args={[0.3, 0.3, 4]} />
-             <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} />
+             <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} />
           </mesh>
-          <mesh castShadow receiveShadow position={[-w/2 + 3, isPCB ? -4.5 : -6, -l/2 + 5 + i * 4]}>
-             <cylinderGeometry args={[0.3, 0.3, isPCB ? 4 : 8]} />
-             <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} />
-          </mesh>
+          {!isPCB && (
+            <mesh castShadow receiveShadow position={[-w/2 + 3, -6, -l/2 + 5 + i * 4]}>
+               <cylinderGeometry args={[0.3, 0.3, 8]} />
+               <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} />
+            </mesh>
+          )}
 
           {/* Right Pins */}
           <mesh castShadow receiveShadow position={[w/2 - 3, 4, -l/2 + 5 + i * 4]}>
              <cylinderGeometry args={[0.3, 0.3, 4]} />
-             <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} />
+             <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} />
           </mesh>
-          <mesh castShadow receiveShadow position={[w/2 - 3, isPCB ? -4.5 : -6, -l/2 + 5 + i * 4]}>
-             <cylinderGeometry args={[0.3, 0.3, isPCB ? 4 : 8]} />
-             <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} />
-          </mesh>
+          {!isPCB && (
+            <mesh castShadow receiveShadow position={[w/2 - 3, -6, -l/2 + 5 + i * 4]}>
+               <cylinderGeometry args={[0.3, 0.3, 8]} />
+               <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} />
+            </mesh>
+          )}
         </group>
       ))}
     </group>
@@ -1946,10 +1954,10 @@ function LDR3D({ isPCB }: { isPCB?: boolean }) {
          <meshPhysicalMaterial color="#fef08a" roughness={0.9} />
       </mesh>
       
-      {/* Clear Epoxy Coating */}
-      <mesh castShadow receiveShadow position={[0, 1, 0]}>
-         <cylinderGeometry args={[7.2, 7.2, 2.5, 32]} />
-         <meshPhysicalMaterial color="#ffffff" transmission={0.9} opacity={1} transparent roughness={0.1} clearcoat={1} />
+      {/* Clear Epoxy Coating (iOS WebGL-safe) */}
+      <mesh renderOrder={2} position={[0, 1, 0]}>
+         <cylinderGeometry args={[7.2, 7.2, 2.5, 28]} />
+         <meshPhysicalMaterial color="#ffffff" opacity={0.34} transparent roughness={0.08} clearcoat={1} depthWrite={false} />
       </mesh>
     </group>
   );
@@ -2117,18 +2125,22 @@ function ESP32_3D({ isPCB, isS3 = false }: { isPCB?: boolean, isS3?: boolean }) 
         
         return (
           <group key={i}>
-            <mesh castShadow receiveShadow position={[-19.4, isPCB ? -1.5 : -4, z]}>
-               <cylinderGeometry args={[0.4, 0.4, isPCB ? 4 : 10]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
-            </mesh>
+            {!isPCB && (
+              <mesh castShadow receiveShadow position={[-19.4, -4, z]}>
+                 <cylinderGeometry args={[0.4, 0.4, 10]} />
+                 <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} />
+              </mesh>
+            )}
             <Text position={[-w/2 + 8, 5, z]} rotation={[-Math.PI/2, 0, 0]} fontSize={2} color="#fff">
                {isS3 ? (mcuLabels.esp32s3 ? mcuLabels.esp32s3[i] : '') : (mcuLabels.esp32 ? mcuLabels.esp32[i] : '')}
             </Text>
             
-            <mesh castShadow receiveShadow position={[19.4, isPCB ? -1.5 : -4, z]}>
-               <cylinderGeometry args={[0.4, 0.4, isPCB ? 4 : 10]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
-            </mesh>
+            {!isPCB && (
+              <mesh castShadow receiveShadow position={[19.4, -4, z]}>
+                 <cylinderGeometry args={[0.4, 0.4, 10]} />
+                 <meshPhysicalMaterial color="#e2e8f0" metalness={0.9} roughness={0.25} />
+              </mesh>
+            )}
             <Text position={[w/2 - 8, 5, z]} rotation={[-Math.PI/2, 0, 0]} fontSize={2} color="#fff">
                {isS3 ? (mcuLabels.esp32s3 ? mcuLabels.esp32s3[i + 22] : '') : (mcuLabels.esp32 ? mcuLabels.esp32[i + 15] : '')}
             </Text>
@@ -2762,17 +2774,17 @@ export function HighQualityMesh({
               ESP-12E
             </Text>
             {/* 8 Left + 8 Right Gold Castellated Pads matching exact pinmap (±22, -17.5+i*5) */}
-            {Array.from({ length: 8 }).map((_, i) => {
+            {!isPCB && Array.from({ length: 8 }).map((_, i) => {
               const z = -17.5 + i * 5;
               return (
                 <group key={i}>
-                  <mesh castShadow receiveShadow position={[-22, isPCB ? -0.2 : -1.5, z]}>
-                    <cylinderGeometry args={[0.6, 0.6, isPCB ? 3.5 : 7, 10]} />
-                    <meshPhysicalMaterial color="#fbbf24" metalness={0.92} roughness={0.18} />
+                  <mesh castShadow receiveShadow position={[-22, -1.5, z]}>
+                    <cylinderGeometry args={[0.6, 0.6, 7, 10]} />
+                    <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.22} />
                   </mesh>
-                  <mesh castShadow receiveShadow position={[22, isPCB ? -0.2 : -1.5, z]}>
-                    <cylinderGeometry args={[0.6, 0.6, isPCB ? 3.5 : 7, 10]} />
-                    <meshPhysicalMaterial color="#fbbf24" metalness={0.92} roughness={0.18} />
+                  <mesh castShadow receiveShadow position={[22, -1.5, z]}>
+                    <cylinderGeometry args={[0.6, 0.6, 7, 10]} />
+                    <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.22} />
                   </mesh>
                 </group>
               );
@@ -3359,18 +3371,18 @@ case "protoboard": {
             </mesh>
 
             {/* Glass Body */}
-            <mesh castShadow receiveShadow position={[0, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[1.8, 1.8, 12, 32]} />
-              <meshPhysicalMaterial color="#f97316" transmission={0.8} opacity={1} transparent roughness={0.1} clearcoat={1} />
+            <mesh renderOrder={2} position={[0, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[1.8, 1.8, 12, 28]} />
+              <meshPhysicalMaterial color="#f97316" opacity={0.48} transparent roughness={0.1} clearcoat={1} depthWrite={false} />
             </mesh>
             {/* Rounded Glass Ends */}
-            <mesh castShadow receiveShadow position={[-6, 0, 0]}>
-              <sphereGeometry args={[1.8, 32, 16]} />
-              <meshPhysicalMaterial color="#f97316" transmission={0.8} opacity={1} transparent roughness={0.1} clearcoat={1} />
+            <mesh renderOrder={2} position={[-6, 0, 0]}>
+              <sphereGeometry args={[1.8, 24, 14]} />
+              <meshPhysicalMaterial color="#f97316" opacity={0.48} transparent roughness={0.1} clearcoat={1} depthWrite={false} />
             </mesh>
-            <mesh castShadow receiveShadow position={[6, 0, 0]}>
-              <sphereGeometry args={[1.8, 32, 16]} />
-              <meshPhysicalMaterial color="#f97316" transmission={0.8} opacity={1} transparent roughness={0.1} clearcoat={1} />
+            <mesh renderOrder={2} position={[6, 0, 0]}>
+              <sphereGeometry args={[1.8, 24, 14]} />
+              <meshPhysicalMaterial color="#f97316" opacity={0.48} transparent roughness={0.1} clearcoat={1} depthWrite={false} />
             </mesh>
 
             {/* Inner Core (Visible through glass) */}
@@ -3722,37 +3734,58 @@ case "transistor":
         const ledColor = customProps?.color?.toLowerCase() === "green" ? "#22c55e" :
                          customProps?.color?.toLowerCase() === "blue" ? "#3b82f6" :
                          customProps?.color?.toLowerCase() === "yellow" ? "#eab308" :
-                         customProps?.color?.toLowerCase() === "white" ? "#ffffff" : "#ef4444";
+                         customProps?.color?.toLowerCase() === "white" ? "#f8fafc" : "#ef4444";
         return (
-          <group position={[0, 5, 0]}>
-            <mesh castShadow receiveShadow position={[-5, -5, 0]}>
-               <cylinderGeometry args={[0.4, 0.4, 12]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.15} clearcoat={0.8} />
+          <group position={[0, 7.5, 0]}>
+            {/* External metal leads below glass flange (Anode + left longer, Cathode − right flat side) */}
+            <mesh castShadow receiveShadow position={[-5, -7.2, 0]}>
+               <cylinderGeometry args={[0.38, 0.38, 8.2, 10]} />
+               <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.22} />
             </mesh>
-            <mesh castShadow receiveShadow position={[5, -5, 0]}>
-               <cylinderGeometry args={[0.4, 0.4, 12]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.15} clearcoat={0.8} />
+            <mesh castShadow receiveShadow position={[5, -6.2, 0]}>
+               <cylinderGeometry args={[0.38, 0.38, 6.4, 10]} />
+               <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.24} />
             </mesh>
-            <mesh castShadow receiveShadow position={[0, 2, 0]}>
-               <cylinderGeometry args={[3.5, 3.5, 6]} />
-               <meshPhysicalMaterial color={ledColor} transparent opacity={0.6} emissive={ledColor} emissiveIntensity={isActive ? 2 : 0} roughness={0.1} clearcoat={1.0} />
+
+            {/* Internal Anode (+) & Cathode (−) metal posts + curved reflector cup + die + bond wire CLEANLY INSIDE glass dome */}
+            <mesh position={[-1.4, -0.2, 0]}>
+               <boxGeometry args={[0.65, 5.2, 0.45]} />
+               <meshStandardMaterial color="#e2e8f0" metalness={0.92} roughness={0.2} />
             </mesh>
-            <mesh castShadow receiveShadow position={[0, 4, 0]}>
-               <sphereGeometry args={[3.5, 32, 16, 0, Math.PI * 2, 0, Math.PI/2]} />
-               <meshPhysicalMaterial color={ledColor} transparent opacity={0.6} emissive={ledColor} emissiveIntensity={isActive ? 2 : 0} roughness={0.1} clearcoat={1.0} />
+            <mesh position={[1.4, -0.5, 0]}>
+               <boxGeometry args={[1.25, 4.8, 0.5]} />
+               <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.2} />
             </mesh>
-            {/* Internal Anode / Cathode posts */}
-            <mesh position={[1, 2, 0]}>
-               <cylinderGeometry args={[0.3, 0.3, 4]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
+            {/* Reflector anvil cup on cathode post */}
+            <mesh position={[1.1, 2.2, 0]}>
+               <cylinderGeometry args={[1.3, 0.7, 1.2, 12]} />
+               <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.22} />
             </mesh>
-            <mesh position={[-1, 1.5, 0]}>
-               <cylinderGeometry args={[0.3, 0.3, 3]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
+            {/* Semiconductor light-emitting die */}
+            <mesh position={[1.1, 2.9, 0]}>
+               <sphereGeometry args={[0.75, 12, 12]} />
+               <meshStandardMaterial color={ledColor} emissive={ledColor} emissiveIntensity={isActive ? 2.6 : 0.2} />
             </mesh>
-            <mesh position={[-1, 3, 0]}>
-               <boxGeometry args={[1.5, 1.2, 0.6]} />
-               <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} clearcoat={0.5} />
+            {/* Thin gold bond wire connecting anode to die */}
+            <mesh position={[-0.1, 3.0, 0]} rotation={[0, 0, -1.25]}>
+               <cylinderGeometry args={[0.09, 0.09, 2.6, 6]} />
+               <meshStandardMaterial color="#fbbf24" metalness={0.95} roughness={0.2} />
+            </mesh>
+
+            {/* Base glass flange with flat cathode bevel */}
+            <mesh position={[0, -3.1, 0]}>
+               <cylinderGeometry args={[4.4, 4.4, 1.0, 28]} />
+               <meshPhysicalMaterial color={ledColor} transparent opacity={0.5} roughness={0.14} clearcoat={0.9} depthWrite={false} />
+            </mesh>
+            {/* Translucent glass cylinder body (depthWrite=false reveals internal pins clearly inside) */}
+            <mesh renderOrder={2} position={[0, 0.8, 0]}>
+               <cylinderGeometry args={[3.7, 3.85, 6.8, 28]} />
+               <meshPhysicalMaterial color={ledColor} transparent opacity={isActive ? 0.48 : 0.36} emissive={ledColor} emissiveIntensity={isActive ? 1.15 : 0} roughness={0.08} clearcoat={1.0} depthWrite={false} />
+            </mesh>
+            {/* Rounded dome top */}
+            <mesh renderOrder={2} position={[0, 4.2, 0]}>
+               <sphereGeometry args={[3.7, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
+               <meshPhysicalMaterial color={ledColor} transparent opacity={isActive ? 0.5 : 0.36} emissive={ledColor} emissiveIntensity={isActive ? 1.25 : 0} roughness={0.07} clearcoat={1.0} depthWrite={false} />
             </mesh>
           </group>
         );
@@ -4187,17 +4220,17 @@ case "transistor":
               <meshStandardMaterial color="#22c55e" emissive="#22c55e" emissiveIntensity={1.0} />
             </mesh>
             {/* 7 Left + 7 Right gold castellated pins matching exact pinmap (±17.5, -15+i*5) */}
-            {Array.from({ length: 7 }).map((_, i) => {
+            {!isPCB && Array.from({ length: 7 }).map((_, i) => {
               const z = -15 + i * 5;
               return (
                 <group key={i}>
-                  <mesh castShadow receiveShadow position={[-17.5, isPCB ? -0.2 : -1.5, z]}>
-                    <cylinderGeometry args={[0.6, 0.6, isPCB ? 3.5 : 7, 10]} />
-                    <meshPhysicalMaterial color="#fbbf24" metalness={0.94} roughness={0.18} />
+                  <mesh castShadow receiveShadow position={[-17.5, -1.5, z]}>
+                    <cylinderGeometry args={[0.6, 0.6, 7, 10]} />
+                    <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.22} />
                   </mesh>
-                  <mesh castShadow receiveShadow position={[17.5, isPCB ? -0.2 : -1.5, z]}>
-                    <cylinderGeometry args={[0.6, 0.6, isPCB ? 3.5 : 7, 10]} />
-                    <meshPhysicalMaterial color="#fbbf24" metalness={0.94} roughness={0.18} />
+                  <mesh castShadow receiveShadow position={[17.5, -1.5, z]}>
+                    <cylinderGeometry args={[0.6, 0.6, 7, 10]} />
+                    <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.22} />
                   </mesh>
                 </group>
               );
@@ -4312,7 +4345,7 @@ case "transistor":
         );
 
       default: {
-        const extraMesh = renderExtraMesh3D(type, value, isActive, isBroken);
+        const extraMesh = renderExtraMesh3D(type, value, isActive, isBroken, id);
         if (extraMesh) return extraMesh;
         const bw = bounds?.w || 10;
         const bd = bounds?.d || 10;

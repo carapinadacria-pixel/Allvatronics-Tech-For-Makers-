@@ -3014,9 +3014,15 @@ export function CanvasEditor() {
 
                     <Group
                       x={
-                        comp.componentType === "led" || comp.componentType === "led_rgb"
-                          ? -14
-                          : 0
+                        comp.componentType === "led"
+                          ? -16
+                          : comp.componentType === "led_rgb"
+                            ? -18
+                            : comp.componentType === "phototransistor" || comp.componentType === "photodiode"
+                              ? -18
+                              : comp.componentType === "xiao_esp32_sense"
+                                ? -18
+                                : 0
                       }
                       y={
                         comp.componentType === "digital_multimeter"
@@ -3024,7 +3030,7 @@ export function CanvasEditor() {
                           : comp.componentType === "arduino_uno"
                             ? -106
                             : comp.componentType === "raspberry_pi"
-                              ? -64
+                              ? -66
                               : comp.componentType === "oled"
                                 ? -70
                                 : comp.componentType === "motor_driver"
@@ -3032,16 +3038,30 @@ export function CanvasEditor() {
                                   : comp.componentType === "led"
                                     ? -68
                                     : comp.componentType === "led_rgb"
-                                      ? -54
-                                      : comp.componentType === "transformer"
+                                      ? -60
+                                      : comp.componentType === "xiao_esp32_sense"
                                         ? -54
-                                        : comp.componentType === "bridge_rectifier" || comp.componentType === "audio_amp"
-                                          ? -48
-                                          : comp.componentType === "gps" || comp.componentType === "gas_sensor" || comp.componentType === "microphone" || comp.componentType === "temp_sensor" || comp.componentType === "voltage_reg" || comp.componentType === "optocoupler" || comp.componentType === "current_sensor"
-                                            ? -44
-                                            : comp.componentType === "ultrasonic" || comp.componentType === "servo_motor"
-                                              ? -38
-                                              : -30
+                                        : comp.componentType === "phototransistor"
+                                          ? -52
+                                          : comp.componentType === "photodiode"
+                                            ? -50
+                                            : comp.componentType === "esp32" || comp.componentType === "esp32s3"
+                                              ? -98
+                                              : comp.componentType === "esp32_cam" || comp.componentType === "stm32_bluepill"
+                                                ? -90
+                                                : comp.componentType === "esp8266"
+                                                  ? -56
+                                                  : comp.componentType === "transformer"
+                                                    ? -54
+                                                    : comp.componentType === "bridge_rectifier" || comp.componentType === "audio_amp"
+                                                      ? -48
+                                                      : comp.componentType === "gps" || comp.componentType === "gas_sensor" || comp.componentType === "microphone" || comp.componentType === "temp_sensor" || comp.componentType === "voltage_reg" || comp.componentType === "optocoupler" || comp.componentType === "current_sensor"
+                                                        ? -44
+                                                        : comp.componentType === "fuse"
+                                                          ? -40
+                                                          : comp.componentType === "ultrasonic" || comp.componentType === "servo_motor"
+                                                            ? -38
+                                                            : -30
                       }
                       rotation={-comp.rotation}
                     >
@@ -3263,13 +3283,13 @@ export function CanvasEditor() {
                           const isPi = componentType === "raspberry_pi";
 
                           if (isUno) {
-                              w = 188;
-                              h = 128;
-                              cx = -6;
+                              w = 112;
+                              h = 86;
+                              cx = 0;
                               cy = 0;
                           } else if (isPi) {
-                              w = 196;
-                              h = 128;
+                              w = 136;
+                              h = 90;
                               cx = 0;
                               cy = 0;
                           } else if (pins && pins.length > 0) {
@@ -3281,14 +3301,14 @@ export function CanvasEditor() {
                               const maxX = Math.max(...xs);
                               const minY = Math.min(...ys);
                               const maxY = Math.max(...ys);
-                              w = Math.max(28, (maxX - minX) + 22);
-                              h = Math.max(28, (maxY - minY) + 22);
+                              w = Math.max(28, (maxX - minX) + 18);
+                              h = Math.max(28, (maxY - minY) + 18);
                               cx = (minX + maxX) / 2;
                               cy = (minY + maxY) / 2;
                           }
 
-                          const unoTopLabels = ["GND", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
-                          const unoPwrLabels = ["RST", "3V3", "5V", "GND", "GND", "VIN"];
+                          const unoTopLabels = ["G", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
+                          const unoPwrLabels = ["R", "3V", "5V", "G", "G", "VI"];
                           const unoAnalogLabels = ["A0", "A1", "A2", "A3", "A4", "A5"];
                           const isLightBoard = boardTheme === "light";
                           const silkStroke = isLightBoard ? "#0f172a" : "#ffffff";
@@ -3306,33 +3326,33 @@ export function CanvasEditor() {
                                   fill={isUno ? (isLightBoard ? "rgba(0, 115, 120, 0.16)" : "rgba(0, 115, 120, 0.14)") : isPi ? "rgba(22, 101, 52, 0.14)" : isLightBoard ? "rgba(15,23,42,0.03)" : "rgba(255,255,255,0.02)"}
                                   stroke={silkStroke}
                                   strokeWidth={1.6}
-                                  cornerRadius={isUno || isPi ? 6 : 2}
+                                  cornerRadius={isUno || isPi ? 5 : 2}
                                 />
                                 {isUno && (
                                   <>
-                                    {/* Mounting holes */}
-                                    {[[-88, -52], [76, -52], [-88, 52], [76, 52]].map(([hx, hy], idx) => (
+                                    {/* Mounting holes matching 3D board corners */}
+                                    {[[-48, -36], [48, -36], [-48, 36], [48, 36]].map(([hx, hy], idx) => (
                                       <Group key={`mh-${idx}`} x={hx} y={hy}>
-                                        <Circle radius={4.5} stroke={silkStroke} strokeWidth={1.1} />
-                                        <Circle radius={2.4} fill="#0f0f13" />
+                                        <Circle radius={3.2} stroke={silkStroke} strokeWidth={0.9} />
+                                        <Circle radius={1.7} fill="#0f0f13" />
                                       </Group>
                                     ))}
                                     {/* USB-B & Barrel Jack outlines */}
-                                    <Rect x={-106} y={-34} width={28} height={26} stroke={silkSub} strokeWidth={1.2} fill={isLightBoard ? "rgba(71,85,105,0.16)" : "rgba(148,163,184,0.12)"} cornerRadius={2} />
-                                    <Text text="USB" x={-102} y={-24} fontSize={7} fill={silkText} />
-                                    <Rect x={-104} y={10} width={26} height={22} stroke={silkSub} strokeWidth={1.2} fill={isLightBoard ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.45)"} cornerRadius={2} />
-                                    <Text text="UNO R3" x={-18} y={-8} fontSize={10} fontStyle="bold" fill={silkText} />
-                                    <Text text="POWER" x={-64} y={32} fontSize={6} fontStyle="bold" fill={isLightBoard ? "#b91c1c" : "#fca5a5"} />
-                                    <Text text="ANALOG IN" x={18} y={32} fontSize={6} fontStyle="bold" fill={isLightBoard ? "#6d28d9" : "#c4b5fd"} />
-                                    {/* Pin labels */}
+                                    <Rect x={-60} y={-24} width={22} height={18} stroke={silkSub} strokeWidth={1.1} fill={isLightBoard ? "rgba(71,85,105,0.16)" : "rgba(148,163,184,0.12)"} cornerRadius={2} />
+                                    <Text text="USB" x={-57} y={-18} fontSize={5.5} fill={silkText} />
+                                    <Rect x={-58} y={10} width={20} height={16} stroke={silkSub} strokeWidth={1.1} fill={isLightBoard ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.45)"} cornerRadius={2} />
+                                    <Text text="UNO R3" x={-16} y={-5} fontSize={8.5} fontStyle="bold" fill={silkText} />
+                                    <Text text="POWER" x={-26} y={24} fontSize={4.8} fontStyle="bold" fill={isLightBoard ? "#b91c1c" : "#fca5a5"} />
+                                    <Text text="ANALOG" x={16} y={24} fontSize={4.8} fontStyle="bold" fill={isLightBoard ? "#6d28d9" : "#c4b5fd"} />
+                                    {/* Pin labels synced tightly to ARDUINO_UNO_3D_PINS */}
                                     {unoTopLabels.map((lbl, i) => (
-                                      <Text key={`ut-${i}`} text={lbl} x={-70 + i * 10} y={-44} fontSize={5.5} fill={lbl === "GND" ? (isLightBoard ? "#0369a1" : "#38bdf8") : silkText} rotation={0} width={10} align="center" />
+                                      <Text key={`ut-${i}`} text={lbl} x={4 + (-27 + i * 4.15) - 4} y={-33} fontSize={3.6} fill={lbl === "G" ? (isLightBoard ? "#0369a1" : "#38bdf8") : silkText} width={8} align="center" />
                                     ))}
                                     {unoPwrLabels.map((lbl, i) => (
-                                      <Text key={`up-${i}`} text={lbl} x={-70 + i * 10} y={40} fontSize={4.8} fill={lbl === "5V" || lbl === "VIN" ? (isLightBoard ? "#b91c1c" : "#fca5a5") : lbl === "3V3" ? (isLightBoard ? "#b45309" : "#fcd34d") : (isLightBoard ? "#0369a1" : "#7dd3fc")} width={11} align="center" />
+                                      <Text key={`up-${i}`} text={lbl} x={-14 + (-10.5 + i * 4.2) - 4} y={30.5} fontSize={3.2} fill={lbl === "5V" || lbl === "VI" ? (isLightBoard ? "#b91c1c" : "#fca5a5") : lbl === "3V" ? (isLightBoard ? "#b45309" : "#fcd34d") : (isLightBoard ? "#0369a1" : "#7dd3fc")} width={8} align="center" />
                                     ))}
                                     {unoAnalogLabels.map((lbl, i) => (
-                                      <Text key={`ua-${i}`} text={lbl} x={10 + i * 10} y={40} fontSize={5.5} fontStyle="bold" fill={isLightBoard ? "#5b21b6" : "#ddd6fe"} width={10} align="center" />
+                                      <Text key={`ua-${i}`} text={lbl} x={26 + (-10.5 + i * 4.2) - 4} y={30.5} fontSize={3.2} fontStyle="bold" fill={isLightBoard ? "#5b21b6" : "#ddd6fe"} width={8} align="center" />
                                     ))}
                                   </>
                                 )}
@@ -3343,11 +3363,13 @@ export function CanvasEditor() {
                                 {/* Crisp non-overlapping annular rings */}
                                 {pins && pins.map((p, i) => {
                                   const isUnoAnalog = isUno && i >= 20;
-                                  const ringRadius = isPi ? 2.6 : 3.2;
+                                  const isDenseMcu = ["raspberry_pi", "esp32", "esp32s3", "esp32_cam", "stm32_bluepill"].includes(componentType);
+                                  const isStdMcu = ["arduino_uno", "xiao_esp32_sense", "esp8266", "attiny85"].includes(componentType);
+                                  const ringRadius = isDenseMcu ? 1.75 : isStdMcu ? 2.05 : 2.9;
                                   return (
                                     <Group key={i} x={p.x} y={p.y}>
-                                      <Circle radius={ringRadius} fill={isUnoAnalog ? "#a78bfa" : padColor} stroke="#0f172a" strokeWidth={0.7} />
-                                      <Circle radius={ringRadius * 0.42} fill="#0f0f13" />
+                                      <Circle radius={ringRadius} fill={isUnoAnalog ? "#a78bfa" : padColor} stroke="#0f172a" strokeWidth={0.55} />
+                                      <Circle radius={ringRadius * 0.44} fill="#0f0f13" />
                                     </Group>
                                   );
                                 })}

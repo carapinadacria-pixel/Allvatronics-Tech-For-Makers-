@@ -1,4 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
+import {
+  extractActionJsonFromReply,
+  extractStreamingPartsFromText,
+  normalizeBuild3DParts,
+} from "../src/lib/creator3dUtils";
 
 function getGeminiApiKey(): string {
   return String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
@@ -17,149 +22,6 @@ function extractBase64Image(raw: string): { mimeType: string; base64Data: string
     return { mimeType: m[1], base64Data: m[2] };
   }
   return { mimeType: "image/jpeg", base64Data: String(raw || "").trim() };
-}
-
-function extractActionJsonFromReply(replyText: string): { fullMatch: string; data: any } | null {
-  if (!replyText) return null;
-  const fencedRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
-  let match: RegExpExecArray | null;
-  while ((match = fencedRegex.exec(replyText)) !== null) {
-    const candidate = match[1].trim();
-    if (!candidate.startsWith("{")) continue;
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === "object" && (parsed.action === "build_3d" || parsed.action === "autocomplete")) {
-        return { fullMatch: match[0], data: parsed };
-      }
-    } catch {
-      // Try next block or cleanup trailing commas
-      try {
-        const cleaned = candidate.replace(/,\s*([}\]])/g, "$1");
-        const parsed = JSON.parse(cleaned);
-        if (parsed && typeof parsed === "object" && (parsed.action === "build_3d" || parsed.action === "autocomplete")) {
-          return { fullMatch: match[0], data: parsed };
-        }
-      } catch {
-        // Ignore invalid block
-      }
-    }
-  }
-  return null;
-}
-
-function normalizeVec3(raw: any, fallback: [number, number, number]): [number, number, number] {
-  if (Array.isArray(raw) && raw.length >= 3) {
-    const x = Number(raw[0]);
-    const y = Number(raw[1]);
-    const z = Number(raw[2]);
-    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
-      return [x, y, z];
-    }
-  }
-  return fallback;
-}
-
-function normalizeBuild3DParts(parts: any[]): any[] {
-  return parts
-    .filter((p) => p && typeof p === "object")
-    .slice(0, 100)
-    .map((p, idx) => {
-      const position = normalizeVec3(p.position || p.transform?.position, [0, 0.5, 0]);
-      const rotation = normalizeVec3(p.rotation || p.transform?.rotation, [0, 0, 0]);
-      const scale = normalizeVec3(p.scale || p.transform?.scale, [1, 1, 1]);
-      return {
-        ...p,
-        id: String(p.id || `ai-part-${idx + 1}`),
-        name: String(p.name || `Peça ${idx + 1}`),
-        shapeType: String(p.shapeType || "subd_box"),
-        hexColor: String(p.hexColor || "#64748b"),
-        position,
-        rotation,
-        scale,
-        transform: { position, rotation, scale },
-      };
-    });
-}
-
-function extractStreamingPartsFromText(fullText: string): {
-  displayReply: string;
-  inJsonBlock: boolean;
-  parts: any[];
-  projectName?: string;
-  replace: boolean;
-} {
-  const fenceStart = fullText.search(/```(?:json)?/i);
-  if (fenceStart === -1) {
-    return {
-      displayReply: fullText.trim(),
-      inJsonBlock: false,
-      parts: [],
-      replace: true,
-    };
-  }
-
-  const displayReply = fullText.slice(0, fenceStart).trim();
-  const jsonSlice = fullText.slice(fenceStart);
-
-  let projectName: string | undefined;
-  const pnMatch = /"projectName"\s*:\s*"([^"]+)"/.exec(jsonSlice);
-  if (pnMatch) projectName = pnMatch[1];
-
-  const replaceMatch = /"replace"\s*:\s*(true|false)/.exec(jsonSlice);
-  const replace = replaceMatch ? replaceMatch[1] === "true" : true;
-
-  const partsKeyIdx = jsonSlice.indexOf('"parts"');
-  const extractedParts: any[] = [];
-  if (partsKeyIdx !== -1) {
-    const arrStart = jsonSlice.indexOf("[", partsKeyIdx);
-    if (arrStart !== -1) {
-      let depth = 0;
-      let objStart = -1;
-      let inStr = false;
-      let esc = false;
-      for (let i = arrStart + 1; i < jsonSlice.length; i++) {
-        const ch = jsonSlice[i];
-        if (esc) {
-          esc = false;
-          continue;
-        }
-        if (ch === "\\" && inStr) {
-          esc = true;
-          continue;
-        }
-        if (ch === '"') {
-          inStr = !inStr;
-          continue;
-        }
-        if (inStr) continue;
-        if (ch === "{") {
-          if (depth === 0) objStart = i;
-          depth++;
-        } else if (ch === "}") {
-          depth--;
-          if (depth === 0 && objStart !== -1) {
-            const rawObj = jsonSlice.slice(objStart, i + 1);
-            try {
-              extractedParts.push(JSON.parse(rawObj));
-            } catch {
-              // Skip incomplete object
-            }
-            objStart = -1;
-          }
-        } else if (ch === "]" && depth === 0) {
-          break;
-        }
-      }
-    }
-  }
-
-  return {
-    displayReply,
-    inJsonBlock: true,
-    parts: extractedParts.length > 0 ? normalizeBuild3DParts(extractedParts) : [],
-    projectName,
-    replace,
-  };
 }
 
 function formatGeminiError(err: any, fallback: string): { status: number; errorMsg: string } {
@@ -521,11 +383,14 @@ Assistant:`;
       let actionData: any = null;
       if (allvaCreatorMode) {
         const extracted = extractActionJsonFromReply(replyText);
-        if (extracted?.data?.action === "build_3d" && Array.isArray(extracted.data.parts)) {
-          extracted.data.parts = normalizeBuild3DParts(extracted.data.parts);
+        if (extracted?.data && Array.isArray(extracted.data.parts) && extracted.data.parts.length > 0) {
+          extracted.data.action = "build_3d";
+          extracted.data.parts = normalizeBuild3DParts(extracted.data.parts, extracted.data.replace !== false);
           actionData = extracted.data;
           const cleanBlock = "```json\n" + JSON.stringify(extracted.data, null, 2) + "\n```";
-          replyText = replyText.replace(extracted.fullMatch, cleanBlock);
+          replyText = extracted.fullMatch
+            ? replyText.replace(extracted.fullMatch, cleanBlock)
+            : `${replyText}\n\n${cleanBlock}`;
         }
       }
 
@@ -560,8 +425,9 @@ Assistant:`;
     let actionData: any = null;
     if (allvaCreatorMode) {
       const extracted = extractActionJsonFromReply(replyText);
-      if (extracted?.data?.action === "build_3d" && Array.isArray(extracted.data.parts)) {
-        extracted.data.parts = normalizeBuild3DParts(extracted.data.parts);
+      if (extracted?.data && Array.isArray(extracted.data.parts) && extracted.data.parts.length > 0) {
+        extracted.data.action = "build_3d";
+        extracted.data.parts = normalizeBuild3DParts(extracted.data.parts, extracted.data.replace !== false);
         actionData = extracted.data;
       }
     }

@@ -114,29 +114,47 @@ export const MicrophoneSymbol: React.FC<ExtraSymProps> = (props) => (
 
 export const PhotodiodeSymbol: React.FC<ExtraSymProps> = (props) => (
   <SymWrap {...props}>
-    {/* Tinned axial leads */}
-    <Line points={[-30, 0, -16, 0]} stroke="#cbd5e1" strokeWidth={2.5} lineCap="round" />
-    <Line points={[16, 0, 30, 0]} stroke="#93c5fd" strokeWidth={2.5} lineCap="round" />
-    {/* Flat molded epoxy optical housing with bevel */}
-    <Rect x={-16} y={-13} width={32} height={26} fill="#0b1120" stroke={selStroke(props.selected, "#60a5fa")} strokeWidth={1.6} cornerRadius={4} shadowColor="#000" shadowBlur={6} shadowOpacity={0.45} />
-    {/* Clear silicon photosensitive window */}
-    <Rect x={-12} y={-9} width={24} height={18} fill="#172554" stroke="#3b82f6" strokeWidth={0.9} cornerRadius={2.5} />
-    {/* Photovoltaic junction grid */}
-    <Line points={[-8, -5, -8, 5, 4, 0, -8, -5]} closed fill="#60a5fa" opacity={0.95} />
-    <Line points={[5.5, -6, 5.5, 6]} stroke="#e0f2fe" strokeWidth={2} lineCap="round" />
-    <Line points={[5.5, 0, 12, 0]} stroke="#bae6fd" strokeWidth={1.2} />
-    <Line points={[-12, 0, -8, 0]} stroke="#bae6fd" strokeWidth={1.2} />
-    {/* Subtle glass sheen */}
-    <Line points={[-10, -7, -2, -7]} stroke="#ffffff" strokeWidth={1.2} opacity={0.45} lineCap="round" />
-    {/* Incoming photon arrows */}
-    <Line points={[-15, -24, -6, -15]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
-    <Line points={[-9, -15, -6, -15, -6, -18]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
-    <Line points={[-4, -25, 5, -16]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
-    <Line points={[2, -16, 5, -16, 5, -19]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
-    {/* Cathode flat band & polarity marks */}
-    <Rect x={12.5} y={-12} width={2.2} height={24} fill="#93c5fd" opacity={0.75} cornerRadius={1} />
-    <Text text="A +" x={-22} y={16} fontSize={5.4} fill="#cbd5e1" fontStyle="bold" />
-    <Text text="K −" x={11} y={16} fontSize={5.4} fill="#93c5fd" fontStyle="bold" />
+    {/* Metallic axial leads with beveled crimp collars */}
+    <Line points={[-30, 0, -17, 0]} stroke="#cbd5e1" strokeWidth={2.6} lineCap="round" />
+    <Line points={[17, 0, 30, 0]} stroke="#93c5fd" strokeWidth={2.6} lineCap="round" />
+    <Rect x={-19} y={-2.8} width={3.2} height={5.6} fill="#94a3b8" stroke="#475569" strokeWidth={0.5} cornerRadius={0.8} />
+    <Rect x={15.8} y={-2.8} width={3.2} height={5.6} fill="#93c5fd" stroke="#3b82f6" strokeWidth={0.5} cornerRadius={0.8} />
+
+    {/* Realistic dark molded optical epoxy housing with chamfered frame */}
+    <Rect x={-17} y={-14} width={34} height={28} fill="#0c1220" stroke={selStroke(props.selected, "#60a5fa")} strokeWidth={1.7} cornerRadius={4.5} shadowColor="#000" shadowBlur={7} shadowOpacity={0.5} />
+    <Rect x={-15.2} y={-12.2} width={30.4} height={24.4} fill="#111b30" stroke="#1e293b" strokeWidth={0.8} cornerRadius={3.5} />
+
+    {/* Glossy sapphire/silicon optical window */}
+    <Rect x={-12.5} y={-9.5} width={25} height={19} fill="#102a5c" stroke="#3b82f6" strokeWidth={1.0} cornerRadius={2.5} />
+    {/* Subtle photovoltaic micro-grid inside silicon window */}
+    <Line points={[-11.5, -5, 11.5, -5]} stroke="#1d4ed8" strokeWidth={0.5} opacity={0.5} />
+    <Line points={[-11.5, 5, 11.5, 5]} stroke="#1d4ed8" strokeWidth={0.5} opacity={0.5} />
+    <Line points={[-6, -8.5, -6, 8.5]} stroke="#1d4ed8" strokeWidth={0.5} opacity={0.45} />
+    <Line points={[6, -8.5, 6, 8.5]} stroke="#1d4ed8" strokeWidth={0.5} opacity={0.45} />
+
+    {/* Crisp internal schematic diode symbol */}
+    <Line points={[-12, 0, -6.5, 0]} stroke="#e0f2fe" strokeWidth={1.4} lineCap="round" />
+    <Line points={[-6.5, -6, -6.5, 6, 5.2, 0, -6.5, -6]} closed fill="#38bdf8" stroke="#e0f2fe" strokeWidth={0.9} lineJoin="round" opacity={0.96} />
+    <Line points={[5.6, -6.2, 5.6, 6.2]} stroke="#f8fafc" strokeWidth={2.2} lineCap="round" />
+    <Line points={[5.6, 0, 12, 0]} stroke="#e0f2fe" strokeWidth={1.4} lineCap="round" />
+
+    {/* Cathode metallic orientation band on outer package */}
+    <Rect x={12.8} y={-13} width={2.8} height={26} fill="#93c5fd" opacity={0.82} cornerRadius={1} />
+    {/* Curved specular glass highlight */}
+    <Line points={[-10.5, -7.8, 0, -7.8]} stroke="#ffffff" strokeWidth={1.4} opacity={0.48} lineCap="round" />
+    <Line points={[-10.5, -7.8, -10.5, -3.5]} stroke="#ffffff" strokeWidth={1.0} opacity={0.28} lineCap="round" />
+
+    {/* Incoming ambient photon arrows */}
+    <Line points={[-14.5, -26, -5.5, -16.5]} stroke="#facc15" strokeWidth={1.8} lineCap="round" />
+    <Line points={[-9.2, -16.5, -5.5, -16.5, -5.5, -20.2]} stroke="#facc15" strokeWidth={1.6} lineJoin="round" />
+    <Line points={[-2.5, -26, 6.5, -16.5]} stroke="#facc15" strokeWidth={1.8} lineCap="round" />
+    <Line points={[2.8, -16.5, 6.5, -16.5, 6.5, -20.2]} stroke="#facc15" strokeWidth={1.6} lineJoin="round" />
+
+    {/* Clear non-overlapping polarity badges */}
+    <Text text="A +" x={-26} y={16.5} fontSize={5.8} fill="#e2e8f0" fontStyle="bold" />
+    <Text text="K −" x={11} y={16.5} fontSize={5.8} fill="#93c5fd" fontStyle="bold" />
+    <Text text="PD" x={-16} y={-12} width={32} align="left" fontSize={3.6} fill="#64748b" fontStyle="bold" />
+
     <PinDot x={-30} y={0} selected={props.selected} />
     <PinDot x={30} y={0} selected={props.selected} />
   </SymWrap>
@@ -144,28 +162,43 @@ export const PhotodiodeSymbol: React.FC<ExtraSymProps> = (props) => (
 
 export const PhototransistorSymbol: React.FC<ExtraSymProps> = (props) => (
   <SymWrap {...props}>
-    {/* Clear glass dome housing with metallic bezel */}
-    <Circle x={0} y={0} radius={17} fill="#0a1628" stroke={selStroke(props.selected, "#60a5fa")} strokeWidth={1.8} shadowColor="#38bdf8" shadowBlur={props.isActive ? 12 : 4} shadowOpacity={props.isActive ? 0.65 : 0.35} />
-    <Circle x={0} y={0} radius={14.5} fill="#0f233f" stroke="#1e3a8a" strokeWidth={0.8} />
-    {/* Curved specular glass lens reflection */}
-    <Arc x={0} y={0} innerRadius={12.2} outerRadius={14.2} angle={68} rotation={-148} fill="#ffffff" opacity={0.34} />
-    {/* Collector & Emitter leads exiting cleanly */}
-    <Line points={[10, -14, 10, -20]} stroke="#cbd5e1" strokeWidth={2.2} lineCap="round" />
-    <Line points={[10, 14, 10, 20]} stroke="#cbd5e1" strokeWidth={2.2} lineCap="round" />
-    {/* Internal NPN phototransistor junction (floating light-sensitive base) */}
-    <Line points={[-4, -9, -4, 9]} stroke="#e0f2fe" strokeWidth={2.6} lineCap="round" />
-    <Line points={[-4, -4.5, 10, -14]} stroke="#cbd5e1" strokeWidth={2.0} lineCap="round" />
-    <Line points={[-4, 4.5, 10, 14]} stroke="#cbd5e1" strokeWidth={2.0} lineCap="round" />
+    {/* Collector & Emitter metallic leads with flat tab indication */}
+    <Line points={[10, -14.5, 10, -20]} stroke="#93c5fd" strokeWidth={2.5} lineCap="round" />
+    <Line points={[10, 14.5, 10, 20]} stroke="#cbd5e1" strokeWidth={2.5} lineCap="round" />
+
+    {/* Realistic TO-18 / 5mm clear optical dome physical housing with brushed metal rim */}
+    <Circle x={0} y={0} radius={18.2} fill="#334155" stroke={selStroke(props.selected, "#94a3b8")} strokeWidth={1.4} shadowColor={props.isActive ? "#38bdf8" : "#000"} shadowBlur={props.isActive ? 14 : 6} shadowOpacity={props.isActive ? 0.65 : 0.45} />
+    {/* Flat metal emitter orientation tab on lower-right rim */}
+    <Rect x={14.5} y={8} width={4.8} height={3.6} rotation={32} fill="#94a3b8" stroke="#475569" strokeWidth={0.5} cornerRadius={0.6} />
+    {/* Translucent sapphire optical lens dome */}
+    <Circle x={0} y={0} radius={15.6} fill="#0c1d38" stroke="#38bdf8" strokeWidth={1.0} />
+    <Circle x={0} y={0} radius={12.8} fill="#10274c" stroke="#1e3a8a" strokeWidth={0.6} />
+    {/* Internal silicon die wafer pad subtly visible under symbol */}
+    <Rect x={-7} y={-7} width={14} height={14} fill="#0a162a" stroke="#1d4ed8" strokeWidth={0.7} cornerRadius={1.5} opacity={0.85} />
+
+    {/* Curved glass lens specular reflection */}
+    <Arc x={0} y={0} innerRadius={12.6} outerRadius={14.9} angle={72} rotation={-150} fill="#ffffff" opacity={0.38} />
+    <Arc x={0} y={0} innerRadius={10.2} outerRadius={11.1} angle={38} rotation={-142} fill="#bae6fd" opacity={0.3} />
+
+    {/* Crisp internal NPN phototransistor schematic symbol (floating light-sensitive base) */}
+    <Line points={[-4.5, -8.5, -4.5, 8.5]} stroke="#e0f2fe" strokeWidth={2.7} lineCap="round" />
+    <Line points={[-4.5, -4.2, 10, -14.2]} stroke="#bae6fd" strokeWidth={2.0} lineCap="round" />
+    <Line points={[-4.5, 4.2, 10, 14.2]} stroke="#e0f2fe" strokeWidth={2.0} lineCap="round" />
     {/* Crisp emitter arrowhead */}
-    <Line points={[4.2, 13.5, 9.8, 13.8, 7.6, 8.6]} closed fill="#e0f2fe" />
-    {/* Twin incoming light photon arrows */}
-    <Line points={[-26, -11, -14, -3]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
-    <Line points={[-17.5, -2.5, -14, -3, -15, -6.2]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
-    <Line points={[-26, -1, -14, 7]} stroke="#facc15" strokeWidth={1.7} lineCap="round" />
-    <Line points={[-17.5, 7.5, -14, 7, -15, 3.8]} stroke="#facc15" strokeWidth={1.5} lineJoin="round" />
-    {/* Clean non-overlapping C / E labels */}
-    <Text text="C" x={15} y={-22} fontSize={6} fill="#93c5fd" fontStyle="bold" />
-    <Text text="E" x={15} y={14} fontSize={6} fill="#cbd5e1" fontStyle="bold" />
+    <Line points={[3.8, 13.6, 9.8, 14.0, 7.6, 8.4]} closed fill="#e0f2fe" />
+    {/* Gold bond dot on silicon die */}
+    <Circle x={-4.5} y={0} radius={1.2} fill="#facc15" opacity={0.7} />
+
+    {/* Incoming ambient light photon arrows */}
+    <Line points={[-28, -10.5, -16, -2.5]} stroke="#facc15" strokeWidth={1.8} lineCap="round" />
+    <Line points={[-19.5, -2.1, -16, -2.5, -17.1, -5.8]} stroke="#facc15" strokeWidth={1.6} lineJoin="round" />
+    <Line points={[-28, 0.5, -16, 8.5]} stroke="#facc15" strokeWidth={1.8} lineCap="round" />
+    <Line points={[-19.5, 8.9, -16, 8.5, -17.1, 5.2]} stroke="#facc15" strokeWidth={1.6} lineJoin="round" />
+
+    {/* Clean non-overlapping C / E terminal labels */}
+    <Text text="C" x={15.5} y={-23} fontSize={6.2} fill="#93c5fd" fontStyle="bold" />
+    <Text text="E" x={15.5} y={15} fontSize={6.2} fill="#e2e8f0" fontStyle="bold" />
+
     <PinDot x={10} y={-20} selected={props.selected} />
     <PinDot x={10} y={20} selected={props.selected} />
   </SymWrap>

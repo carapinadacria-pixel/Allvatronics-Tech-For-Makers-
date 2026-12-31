@@ -289,7 +289,7 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
               <span className="text-xs font-medium">
                 {ctx === 'electronics'
                   ? (language === 'en' ? 'Responding...' : 'Respondendo...')
-                  : (language === 'en' ? 'Building 3D geometry in real time...' : 'Modelando em tempo real...')}
+                  : (language === 'en' ? 'Modeling...' : 'Modelando...')}
               </span>
             </div>
           </div>

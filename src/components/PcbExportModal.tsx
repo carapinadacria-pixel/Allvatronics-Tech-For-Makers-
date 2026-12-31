@@ -9,13 +9,18 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  Ruler,
+  Sun,
+  Moon,
   X,
 } from 'lucide-react';
 import {
   buildPcbSvgString,
   exportPcbProject,
+  getPcbBoardMetrics,
   type PcbExportFormat,
   type PcbExportLayer,
+  type PcbExportTheme,
 } from '../lib/pcbExport';
 
 interface PcbExportModalProps {
@@ -34,43 +39,58 @@ export function PcbExportModal({
   isEn = false,
 }: PcbExportModalProps) {
   const [projectName, setProjectName] = useState(defaultProjectName);
-  const [format, setFormat] = useState<PcbExportFormat>('gerber_zip');
+  const [format, setFormat] = useState<PcbExportFormat>('pdf');
   const [layer, setLayer] = useState<PcbExportLayer>('both');
   const [includeSilkscreen, setIncludeSilkscreen] = useState(true);
   const [includeDrills, setIncludeDrills] = useState(true);
   const [includeOutline, setIncludeOutline] = useState(true);
+  const [includeDimensions, setIncludeDimensions] = useState(true);
   const [mirrorBottom, setMirrorBottom] = useState(false);
+  const [theme, setTheme] = useState<PcbExportTheme>('dark');
   const [pngScale, setPngScale] = useState<2 | 3 | 4>(3);
   const [exporting, setExporting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const metrics = useMemo(() => {
+    if (!isOpen) return null;
+    try {
+      return getPcbBoardMetrics(pcbElements);
+    } catch {
+      return null;
+    }
+  }, [isOpen, pcbElements]);
 
   const previewUrl = useMemo(() => {
     if (!isOpen) return '';
     try {
       const { svg } = buildPcbSvgString(pcbElements, {
+        projectName: projectName.trim() || defaultProjectName,
         layer,
         includeSilkscreen,
         includeDrills,
         includeOutline,
+        includeDimensions,
         mirrorBottom,
+        theme,
+        showFrame: true,
       });
       return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     } catch {
       return '';
     }
-  }, [isOpen, pcbElements, layer, includeSilkscreen, includeDrills, includeOutline, mirrorBottom]);
-
-  const counts = useMemo(() => {
-    const tracesTop = pcbElements.filter(
-      (e) => e.type === 'trace' && String(e.layer || 'top').toLowerCase() !== 'bottom'
-    ).length;
-    const tracesBottom = pcbElements.filter(
-      (e) => e.type === 'trace' && String(e.layer || '').toLowerCase() === 'bottom'
-    ).length;
-    const comps = pcbElements.filter((e) => e.type === 'pcb_component').length;
-    const holes = pcbElements.filter((e) => e.type === 'pad' || e.type === 'via').length;
-    return { tracesTop, tracesBottom, comps, holes };
-  }, [pcbElements]);
+  }, [
+    isOpen,
+    pcbElements,
+    projectName,
+    defaultProjectName,
+    layer,
+    includeSilkscreen,
+    includeDrills,
+    includeOutline,
+    includeDimensions,
+    mirrorBottom,
+    theme,
+  ]);
 
   if (!isOpen) return null;
 
@@ -81,6 +101,12 @@ export function PcbExportModal({
     icon: React.ReactNode;
   }> = [
     {
+      id: 'pdf',
+      label: isEn ? 'Technical PDF' : 'PDF Técnico',
+      desc: isEn ? 'A4 sheet with mm dims, drills & BOM' : 'Folha A4 com cotas, furos e BOM',
+      icon: <FileText className="w-4 h-4 text-rose-400" />,
+    },
+    {
       id: 'gerber_zip',
       label: 'Gerber ZIP',
       desc: isEn ? 'RS-274X + Excellon DRL + BOM' : 'RS-274X + Furos DRL + BOM',
@@ -89,20 +115,14 @@ export function PcbExportModal({
     {
       id: 'svg',
       label: 'SVG Vector',
-      desc: isEn ? 'Scalable copper & silkscreen' : 'Vetorial escalável de trilhas',
+      desc: isEn ? 'CAD vector with title block & ruler' : 'Vetorial CAD com cotas e régua',
       icon: <FileCode2 className="w-4 h-4 text-emerald-400" />,
     },
     {
       id: 'png',
       label: 'PNG HD',
-      desc: isEn ? 'High-res image for printing' : 'Imagem de alta resolução',
+      desc: isEn ? 'High-res framed drawing' : 'Imagem HD com ficha técnica',
       icon: <ImageIcon className="w-4 h-4 text-sky-400" />,
-    },
-    {
-      id: 'pdf',
-      label: 'PDF Técnico',
-      desc: isEn ? 'A4 printable sheet with legend' : 'Folha A4 pronta a imprimir',
-      icon: <FileText className="w-4 h-4 text-rose-400" />,
     },
     {
       id: 'bom_csv',
@@ -123,7 +143,9 @@ export function PcbExportModal({
         includeSilkscreen,
         includeDrills,
         includeOutline,
+        includeDimensions,
         mirrorBottom,
+        theme,
         pngScale,
       });
       setStatusMsg({
@@ -150,7 +172,7 @@ export function PcbExportModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-[#13141c] border border-[#2a2c38] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        className="w-full max-w-4xl bg-[#13141c] border border-[#2a2c38] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-[#242632] flex items-center justify-between gap-3">
@@ -160,12 +182,12 @@ export function PcbExportModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                {isEn ? 'Export PCB Board' : 'Exportar Placa PCB'}
+                {isEn ? 'Professional PCB Export' : 'Exportação Profissional de PCB'}
               </h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                {isEn
-                  ? `${counts.comps} components · ${counts.tracesTop} Top / ${counts.tracesBottom} Bottom traces · ${counts.holes} vias/pads`
-                  : `${counts.comps} componentes · ${counts.tracesTop} trilhas topo / ${counts.tracesBottom} fundo · ${counts.holes} furos/pads`}
+              <p className="text-[11px] text-slate-400 truncate font-mono">
+                {metrics
+                  ? `${metrics.widthMm.toFixed(1)}×${metrics.heightMm.toFixed(1)} mm (${metrics.areaCm2.toFixed(1)} cm²) · ${metrics.compCount} cmp · ${metrics.topTraces}/${metrics.bottomTraces} tr · ${metrics.padCount} pads`
+                  : ''}
               </p>
             </div>
           </div>
@@ -180,10 +202,10 @@ export function PcbExportModal({
 
         <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-12 gap-5">
           {/* Controls Column */}
-          <div className="md:col-span-7 space-y-4">
+          <div className="md:col-span-6 space-y-4">
             <div>
               <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
-                {isEn ? 'File Name' : 'Nome do Ficheiro'}
+                {isEn ? 'Project / File Name' : 'Nome do Projeto / Ficheiro'}
               </label>
               <input
                 type="text"
@@ -222,34 +244,78 @@ export function PcbExportModal({
 
             {format !== 'bom_csv' && (
               <>
-                <div>
-                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 mb-1.5">
-                    <Layers className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{isEn ? 'Copper Layer(s)' : 'Camada(s) de Trilhas'}</span>
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {([
-                      { id: 'top', label: isEn ? 'Top (F.Cu)' : 'Cima (Topo)' },
-                      { id: 'bottom', label: isEn ? 'Bottom (B.Cu)' : 'Baixo (Fundo)' },
-                      { id: 'both', label: isEn ? 'Both Layers' : 'Ambas' },
-                    ] as const).map((opt) => (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 mb-1.5">
+                      <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{isEn ? 'Layer(s)' : 'Camada(s)'}</span>
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { id: 'top', label: 'Top' },
+                        { id: 'bottom', label: 'Bot' },
+                        { id: 'both', label: isEn ? 'Both' : 'Ambas' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setLayer(opt.id)}
+                          className={`py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                            layer === opt.id
+                              ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                              : 'bg-[#0b0c12] border-[#252734] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 mb-1.5">
+                      <Ruler className="w-3.5 h-3.5 text-sky-400" />
+                      <span>{isEn ? 'Sheet Theme' : 'Tema da Folha'}</span>
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setLayer(opt.id)}
-                        className={`py-2 px-2 rounded-xl border text-[11px] font-semibold transition cursor-pointer ${
-                          layer === opt.id
-                            ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                        onClick={() => setTheme('dark')}
+                        className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          theme === 'dark'
+                            ? 'bg-slate-700/60 border-sky-400 text-white'
                             : 'bg-[#0b0c12] border-[#252734] text-slate-400 hover:text-white'
                         }`}
                       >
-                        {opt.label}
+                        <Moon className="w-3 h-3" />
+                        <span>CAD</span>
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => setTheme('light')}
+                        className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          theme === 'light'
+                            ? 'bg-white text-slate-900 border-emerald-500'
+                            : 'bg-[#0b0c12] border-[#252734] text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Sun className="w-3 h-3" />
+                        <span>{isEn ? 'Print' : 'Claro'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <label className="flex items-center gap-2 text-xs text-slate-300 bg-[#0b0c12] border border-[#252734] rounded-lg px-3 py-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeDimensions}
+                      onChange={(e) => setIncludeDimensions(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    <span>{isEn ? 'Measurements (mm)' : 'Cotas / Medidas (mm)'}</span>
+                  </label>
                   <label className="flex items-center gap-2 text-xs text-slate-300 bg-[#0b0c12] border border-[#252734] rounded-lg px-3 py-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -277,14 +343,14 @@ export function PcbExportModal({
                     />
                     <span>{isEn ? 'Board outline' : 'Contorno placa'}</span>
                   </label>
-                  <label className="flex items-center gap-2 text-xs text-slate-300 bg-[#0b0c12] border border-[#252734] rounded-lg px-3 py-2 cursor-pointer">
+                  <label className="flex items-center gap-2 text-xs text-slate-300 bg-[#0b0c12] border border-[#252734] rounded-lg px-3 py-2 cursor-pointer col-span-2">
                     <input
                       type="checkbox"
                       checked={mirrorBottom}
                       onChange={(e) => setMirrorBottom(e.target.checked)}
                       className="accent-emerald-500"
                     />
-                    <span>{isEn ? 'Mirror bottom' : 'Espelhar fundo'}</span>
+                    <span>{isEn ? 'Mirror bottom layer (for toner transfer)' : 'Espelhar camada de fundo (ideal para transferência térmica)'}</span>
                   </label>
                 </div>
 
@@ -315,17 +381,26 @@ export function PcbExportModal({
             )}
           </div>
 
-          {/* Live Preview Column */}
-          <div className="md:col-span-5 flex flex-col gap-2">
-            <div className="text-[11px] font-semibold text-slate-300">
-              {isEn ? 'Live Trace Preview' : 'Pré-visualização das Trilhas'}
+          {/* Live Technical Preview Column */}
+          <div className="md:col-span-6 flex flex-col gap-2">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+              <span>{isEn ? 'Live Technical Sheet Preview' : 'Pré-visualização da Folha Técnica'}</span>
+              {metrics && (
+                <span className="font-mono text-emerald-400 text-[10px]">
+                  {metrics.widthMm.toFixed(1)} × {metrics.heightMm.toFixed(1)} mm
+                </span>
+              )}
             </div>
-            <div className="flex-1 min-h-[210px] rounded-xl bg-[#090a0f] border border-[#252734] flex items-center justify-center p-3 overflow-hidden">
+            <div
+              className={`flex-1 min-h-[260px] rounded-xl border border-[#252734] flex items-center justify-center p-2.5 overflow-hidden ${
+                theme === 'light' ? 'bg-slate-200' : 'bg-[#070a10]'
+              }`}
+            >
               {previewUrl ? (
                 <img
                   src={previewUrl}
                   alt="PCB Export Preview"
-                  className="max-w-full max-h-[260px] object-contain rounded"
+                  className="max-w-full max-h-[340px] object-contain rounded shadow"
                 />
               ) : (
                 <span className="text-xs text-slate-500">
@@ -333,11 +408,16 @@ export function PcbExportModal({
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-400 leading-relaxed">
-              {isEn
-                ? 'Only clean Top (F.Cu) and Bottom (B.Cu) copper traces are exported — no green ratsnest lines.'
-                : 'Apenas trilhas limpas de topo e fundo são exportadas — sem linhas verdes auxiliares.'}
-            </p>
+            {metrics && metrics.drillSchedule.length > 0 && (
+              <div className="rounded-lg bg-[#0b0c12] border border-[#252734] px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono text-slate-300">
+                <span className="text-emerald-400 font-bold">{isEn ? 'DRILLS:' : 'FUROS:'}</span>
+                {metrics.drillSchedule.map((d) => (
+                  <span key={d.tool}>
+                    {d.tool} Ø{d.drillMm}mm ({d.count}×)
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

@@ -845,40 +845,57 @@ export interface ExtractedActionJson {
 export function extractActionJsonFromReply(replyText: string): ExtractedActionJson | null {
   if (!replyText || typeof replyText !== "string") return null;
 
-  const fenceMatch = replyText.match(/```(?:json)?\s*([\s\S]*?)(?:```|$)/i);
-  let jsonStr = "";
-  let fullMatch: string | undefined;
-
-  if (fenceMatch && fenceMatch[1].trim().startsWith("{")) {
-    jsonStr = fenceMatch[1].trim();
-    fullMatch = fenceMatch[0];
-  } else {
-    const actionIdx = replyText.search(/\{\s*"(?:action|projectName|parts)"/);
-    if (actionIdx !== -1) {
-      jsonStr = replyText.slice(actionIdx).trim();
-      fullMatch = jsonStr;
-    }
-  }
-
-  if (!jsonStr) return null;
-
-  const cleaned = stripJsonNoise(jsonStr);
-  try {
-    return { data: JSON.parse(cleaned), fullMatch };
-  } catch {
-    const repaired = repairTruncatedPartsJson(cleaned);
-    if (repaired) {
-      return { data: repaired, fullMatch };
-    }
-    const lastBrace = cleaned.lastIndexOf("}");
-    if (lastBrace > 0) {
-      try {
-        return { data: JSON.parse(cleaned.slice(0, lastBrace + 1)), fullMatch };
-      } catch {
-        return null;
+  const tryParseCandidate = (raw: string): any | null => {
+    const cleaned = stripJsonNoise(raw.trim());
+    if (!cleaned) return null;
+    try {
+      return JSON.parse(cleaned);
+    } catch {
+      const repaired = repairTruncatedPartsJson(cleaned);
+      if (repaired) return repaired;
+      const lastBrace = cleaned.lastIndexOf("}");
+      if (lastBrace > 0) {
+        try {
+          return JSON.parse(cleaned.slice(0, lastBrace + 1));
+        } catch {
+          return null;
+        }
       }
+      return null;
+    }
+  };
+
+  // 1) Check ALL fenced blocks (closed or unclosed) and prioritize one with action/parts
+  const fenceRegex = /```(?:json)?\s*([\s\S]*?)(?:```|$)/gi;
+  let match: RegExpExecArray | null;
+  let firstParsed: ExtractedActionJson | null = null;
+  while ((match = fenceRegex.exec(replyText)) !== null) {
+    const inner = (match[1] || "").trim();
+    if (!inner.startsWith("{")) continue;
+    const data = tryParseCandidate(inner);
+    if (data && typeof data === "object") {
+      if (!data.action && Array.isArray(data.parts) && data.parts.length > 0) {
+        data.action = "build_3d";
+      }
+      if (data.action === "build_3d" || data.action === "autocomplete" || Array.isArray(data.parts)) {
+        return { data, fullMatch: match[0] };
+      }
+      if (!firstParsed) firstParsed = { data, fullMatch: match[0] };
     }
   }
 
-  return null;
+  // 2) Fallback: unfenced bare JSON starting with action/projectName/parts
+  const actionIdx = replyText.search(/\{\s*"(?:action|projectName|parts)"/);
+  if (actionIdx !== -1) {
+    const rawSlice = replyText.slice(actionIdx).trim();
+    const data = tryParseCandidate(rawSlice);
+    if (data && typeof data === "object") {
+      if (!data.action && Array.isArray(data.parts) && data.parts.length > 0) {
+        data.action = "build_3d";
+      }
+      return { data, fullMatch: rawSlice };
+    }
+  }
+
+  return firstParsed;
 }

@@ -378,6 +378,50 @@ export function FeedsAndChatTab({
     });
   };
 
+  const compressImageToDataUrl = (file: File, maxDataUrlBytes = 420_000): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(isEn ? 'Could not read image.' : 'Não foi possível ler a imagem.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error(isEn ? 'Invalid image file.' : 'Ficheiro de imagem inválido.'));
+        img.onload = () => {
+          const attempts: Array<{ maxDim: number; quality: number }> = [
+            { maxDim: 1024, quality: 0.8 },
+            { maxDim: 840, quality: 0.72 },
+            { maxDim: 680, quality: 0.64 },
+            { maxDim: 520, quality: 0.56 },
+          ];
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return reject(new Error('Canvas error'));
+
+          let dataUrl = '';
+          for (const { maxDim, quality } of attempts) {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const ratio = Math.min(maxDim / width, maxDim / height);
+              width = Math.max(1, Math.round(width * ratio));
+              height = Math.max(1, Math.round(height * ratio));
+            }
+            canvas.width = width;
+            canvas.height = height;
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            dataUrl = canvas.toDataURL('image/jpeg', quality);
+            if (dataUrl.length <= maxDataUrlBytes) {
+              return resolve(dataUrl);
+            }
+          }
+          resolve(dataUrl);
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleSelectChatImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -394,6 +438,9 @@ export function FeedsAndChatTab({
       return;
     }
     const reader = new FileReader();
+    reader.onerror = () => {
+      onNotify(isEn ? 'Could not preview selected image.' : 'Não foi possível pré-visualizar a imagem selecionada.', 'error');
+    };
     reader.onload = () => {
       setChatImageFile(file);
       setChatImagePreview(String(reader.result || ''));
@@ -418,22 +465,40 @@ export function FeedsAndChatTab({
       let uploadedImageUrl: string | undefined;
 
       if (chatImageFile) {
-        const compressedBlob = await compressImageToBlob(chatImageFile);
-        const uploadHeaders: Record<string, string> = {};
-        if (headers['Authorization']) {
-          uploadHeaders['Authorization'] = headers['Authorization'];
+        // Try server media upload first; seamlessly fall back to compact Firestore-safe JPEG data URL
+        // so image + caption works identically on Vercel production where /api/media/upload-image is unavailable.
+        try {
+          const compressedBlob = await compressImageToBlob(chatImageFile);
+          const uploadHeaders: Record<string, string> = {};
+          if (headers['Authorization']) {
+            uploadHeaders['Authorization'] = headers['Authorization'];
+          }
+          uploadHeaders['Content-Type'] = 'image/jpeg';
+          const uploadCtrl = new AbortController();
+          const uploadTimer = setTimeout(() => uploadCtrl.abort(), 8000);
+          try {
+            const uploadRes = await fetch('/api/media/upload-image', {
+              method: 'POST',
+              headers: uploadHeaders,
+              body: compressedBlob,
+              signal: uploadCtrl.signal,
+            });
+            if (uploadRes.ok) {
+              const uploadData = await uploadRes.json().catch(() => ({}));
+              if (uploadData?.imageUrl) {
+                uploadedImageUrl = String(uploadData.imageUrl);
+              }
+            }
+          } finally {
+            clearTimeout(uploadTimer);
+          }
+        } catch {
+          // Proceed directly to compact data URL fallback
         }
-        uploadHeaders['Content-Type'] = 'image/jpeg';
-        const uploadRes = await fetch('/api/media/upload-image', {
-          method: 'POST',
-          headers: uploadHeaders,
-          body: compressedBlob,
-        });
-        const uploadData = await uploadRes.json().catch(() => ({}));
-        if (!uploadRes.ok || !uploadData.imageUrl) {
-          throw new Error(uploadData.error || (isEn ? 'Failed to upload image.' : 'Falha ao carregar imagem.'));
+
+        if (!uploadedImageUrl) {
+          uploadedImageUrl = await compressImageToDataUrl(chatImageFile);
         }
-        uploadedImageUrl = uploadData.imageUrl;
       }
 
       const newMsg: ChatMessage = {

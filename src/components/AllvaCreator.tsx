@@ -4338,13 +4338,12 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                       <meshPhysicalMaterial
                         color={enclosure.color}
                         transparent={true}
-                        opacity={0.7}
-                        roughness={0.1}
-                        metalness={0.8}
+                        opacity={0.48}
+                        roughness={0.08}
+                        metalness={0.25}
                         clearcoat={1}
-                        clearcoatRoughness={0.1}
-                        transmission={0.4}
-                        thickness={1}
+                        clearcoatRoughness={0.08}
+                        depthWrite={false}
                       />
                       <Edges scale={1.001} threshold={15} color="black" />
                     </mesh>

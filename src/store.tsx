@@ -792,33 +792,57 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     setTargetMessages(prev => [...prev, newUserMsg]);
     setAiWorking(prev => ({ ...prev, [context]: true }));
 
-    const applyFinalReply = (rawReply: string, serverActionData?: any) => {
-      let replyText = rawReply || 'Desculpe, não consegui gerar uma resposta.';
+    const looksLike3DRequest = (prompt: string) => {
+      if (imageBase64) return true;
+      const p = prompt.toLowerCase();
+      return !/^(oi|olá|ola|bom dia|boa tarde|boa noite|obrigado|obrigada|hi|hello|thanks|tudo bem|como vai)\b/.test(p.trim());
+    };
+
+    const applyFinalReply = (
+      rawReply: string,
+      serverActionData?: any,
+      fallbackStreamParts?: { parts: any[]; projectName?: string; replace: boolean }
+    ): { text: string; hasParts: boolean } => {
+      let replyText = rawReply || (language === 'en' ? 'Sorry, I could not generate a response.' : 'Desculpe, não consegui gerar uma resposta.');
       const extracted = extractActionJsonFromReply(replyText);
-      const actionData = serverActionData || extracted?.data;
+      let actionData = serverActionData || extracted?.data;
+      let hasParts = false;
+
+      if (actionData && !actionData.action && Array.isArray(actionData.parts) && actionData.parts.length > 0 && context === 'creator') {
+        actionData = { ...actionData, action: 'build_3d' };
+      }
 
       if (actionData) {
         if (actionData.action === 'build_3d' && context === 'creator') {
           const shouldReplace = actionData.replace !== false;
-          const normalizedParts = Array.isArray(actionData.parts)
+          const normalizedParts = Array.isArray(actionData.parts) && actionData.parts.length > 0
             ? normalizeBuild3DParts(actionData.parts, shouldReplace)
-            : [];
-          if (extracted?.fullMatch) {
-            replyText = replyText.replace(
-              extracted.fullMatch,
-              `\n*(✨ Modelo 3D finalizado com ${normalizedParts.length} peças detalhadas na área de trabalho.)*\n`
-            );
-          } else {
-            replyText = `${replyText.replace(/```(?:json)?[\s\S]*?(?:```|$)/i, '').trim()}\n\n*(✨ Modelo 3D finalizado com ${normalizedParts.length} peças detalhadas na área de trabalho.)*`;
-          }
+            : fallbackStreamParts?.parts?.length
+              ? normalizeBuild3DParts(fallbackStreamParts.parts, fallbackStreamParts.replace)
+              : [];
           if (normalizedParts.length > 0) {
+            hasParts = true;
+            const summaryLine =
+              language === 'en'
+                ? `\n*(✨ 3D model ready with ${normalizedParts.length} detailed parts in the workspace.)*\n`
+                : `\n*(✨ Modelo 3D finalizado com ${normalizedParts.length} peças detalhadas na área de trabalho.)*\n`;
+            if (extracted?.fullMatch) {
+              replyText = replyText.replace(extracted.fullMatch, summaryLine);
+            } else {
+              replyText = `${replyText.replace(/```(?:json)?[\s\S]*?(?:```|$)/i, '').trim()}\n${summaryLine}`;
+            }
             if (creatorPartsHandlerRef.current) {
-              creatorPartsHandlerRef.current(normalizedParts, shouldReplace, actionData.projectName, false);
+              creatorPartsHandlerRef.current(
+                normalizedParts,
+                shouldReplace,
+                actionData.projectName || fallbackStreamParts?.projectName,
+                false
+              );
             } else {
               pendingCreatorPartsRef.current = {
                 parts: normalizedParts,
                 replace: shouldReplace,
-                projectName: actionData.projectName,
+                projectName: actionData.projectName || fallbackStreamParts?.projectName,
               };
             }
           }
@@ -848,6 +872,25 @@ export function EditorProvider({ children }: { children: ReactNode }) {
             });
           }
         }
+      } else if (context === 'creator' && fallbackStreamParts?.parts?.length) {
+        const normalizedParts = normalizeBuild3DParts(fallbackStreamParts.parts, fallbackStreamParts.replace);
+        if (normalizedParts.length > 0) {
+          hasParts = true;
+          const summaryLine =
+            language === 'en'
+              ? `\n*(✨ 3D model ready with ${normalizedParts.length} detailed parts in the workspace.)*\n`
+              : `\n*(✨ Modelo 3D finalizado com ${normalizedParts.length} peças detalhadas na área de trabalho.)*\n`;
+          replyText = `${replyText.replace(/```(?:json)?[\s\S]*?(?:```|$)/i, '').trim()}\n${summaryLine}`;
+          if (creatorPartsHandlerRef.current) {
+            creatorPartsHandlerRef.current(normalizedParts, fallbackStreamParts.replace, fallbackStreamParts.projectName, false);
+          } else {
+            pendingCreatorPartsRef.current = {
+              parts: normalizedParts,
+              replace: fallbackStreamParts.replace,
+              projectName: fallbackStreamParts.projectName,
+            };
+          }
+        }
       } else if (replyText.includes('build_3d') && replyText.includes('```')) {
         replyText = replyText.replace(
           /```(?:json)?[\s\S]*?(?:```|$)/i,
@@ -857,7 +900,37 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      return replyText.trim();
+      return { text: replyText.trim(), hasParts };
+    };
+
+    const runCreatorAutoRetry = async (previousReply: string, signal: AbortSignal) => {
+      const retryInstruction =
+        language === 'en'
+          ? `Your previous response described the 3D model without a valid build_3d JSON block. Output ONLY a valid fenced \`\`\`json block with {"action":"build_3d","projectName":"...","replace":true,"parts":[...]} modeling the exact requested object with realistic grounded sub-parts. Original request: "${userText}".`
+          : `A tua resposta anterior descreveu o modelo 3D mas não retornou um bloco JSON build_3d válido. Responda APENAS com um bloco \`\`\`json válido contendo {"action":"build_3d","projectName":"...","replace":true,"parts":[...]} modelando exatamente o pedido com peças realistas e bem acopladas. Pedido original: "${userText}".`;
+
+      const retryRes = await fetch('/api/ai-chat', {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          messages: [
+            ...currentHistory,
+            newUserMsg,
+            { id: `${Date.now()}-prev`, sender: 'ai', text: previousReply.slice(0, 1200) },
+            { id: `${Date.now()}-retry`, sender: 'user', text: retryInstruction },
+          ],
+          mode: modeRef.current,
+          circuit: [],
+          allvaCreatorMode: true,
+          creatorParts: creatorPartsRef.current,
+          language,
+          stream: false,
+        }),
+      });
+      if (!retryRes.ok) return null;
+      const retryJson = await retryRes.json().catch(() => null);
+      return retryJson;
     };
 
     const controller = new AbortController();
@@ -913,6 +986,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
         let lastRenderedText = '';
         let receivedDoneOrError = false;
+        let streamedParts: any[] = [];
+        let streamedProjectName: string | undefined;
+        let streamedReplace = true;
+
         const updateStreamBubble = (nextText: string) => {
           lastRenderedText = nextText;
           setTargetMessages(prev =>
@@ -956,18 +1033,25 @@ export function EditorProvider({ children }: { children: ReactNode }) {
             if (eventType === 'delta' && payload) {
               const baseText = (payload.displayReply || '').trim();
               const statusHint = payload.inJsonBlock
-                ? `\n\n*(⚡ Modelando geometria 3D em tempo real${payload.partCount ? `: ${payload.partCount} peças` : '...'})*`
+                ? language === 'en'
+                  ? `\n\n*(⚡ Modeling${payload.partCount ? `: ${payload.partCount} parts` : '...'})*`
+                  : `\n\n*(⚡ Modelando${payload.partCount ? `: ${payload.partCount} peças` : '...'})*`
                 : '';
               const combined = `${baseText}${statusHint}`.trim();
               if (combined) updateStreamBubble(combined);
             } else if (eventType === 'part' && payload && context === 'creator') {
-              if (Array.isArray(payload.parts) && payload.parts.length > 0 && creatorPartsHandlerRef.current) {
-                creatorPartsHandlerRef.current(
-                  payload.parts,
-                  payload.replace !== false,
-                  payload.projectName,
-                  true
-                );
+              if (Array.isArray(payload.parts) && payload.parts.length > 0) {
+                streamedParts = payload.parts;
+                if (payload.projectName) streamedProjectName = payload.projectName;
+                streamedReplace = payload.replace !== false;
+                if (creatorPartsHandlerRef.current) {
+                  creatorPartsHandlerRef.current(
+                    payload.parts,
+                    streamedReplace,
+                    streamedProjectName,
+                    true
+                  );
+                }
               }
             } else if (eventType === 'error' && payload) {
               receivedDoneOrError = true;
@@ -982,15 +1066,46 @@ export function EditorProvider({ children }: { children: ReactNode }) {
               showToast(errMsg, 'error');
             } else if (eventType === 'done' && payload) {
               receivedDoneOrError = true;
-              const finalReply = applyFinalReply(payload.reply, payload.actionData);
-              updateStreamBubble(finalReply);
+              const result = applyFinalReply(payload.reply, payload.actionData, {
+                parts: streamedParts,
+                projectName: streamedProjectName,
+                replace: streamedReplace,
+              });
+              let finalText = result.text;
+
+              // Auto-retry once if Allva AI described the model without valid 3D geometry
+              if (context === 'creator' && !result.hasParts && looksLike3DRequest(userText)) {
+                updateStreamBubble(
+                  `${finalText}\n\n*(⚡ ${language === 'en' ? 'Modeling...' : 'Modelando...'})*`.trim()
+                );
+                try {
+                  const retryJson = await runCreatorAutoRetry(payload.reply || finalText, controller.signal);
+                  if (retryJson) {
+                    const retryResult = applyFinalReply(retryJson.reply || '', retryJson.actionData);
+                    if (retryResult.hasParts) {
+                      finalText = `${finalText}\n${retryResult.text}`.trim();
+                    }
+                  }
+                } catch {
+                  // Keep original reply cleanly if retry fails or times out
+                }
+              }
+
+              updateStreamBubble(finalText);
               showToast(language === 'en' ? 'Allva AI finished responding!' : 'Allva AI concluiu a resposta!', 'success');
             }
           }
         }
         // Recover cleanly if stream ended without an explicit done/error event
         if (!receivedDoneOrError) {
-          if (lastRenderedText && lastRenderedText !== '...') {
+          if (context === 'creator' && streamedParts.length > 0) {
+            const recovered = applyFinalReply(lastRenderedText, undefined, {
+              parts: streamedParts,
+              projectName: streamedProjectName,
+              replace: streamedReplace,
+            });
+            updateStreamBubble(recovered.text);
+          } else if (lastRenderedText && lastRenderedText !== '...') {
             updateStreamBubble(lastRenderedText);
           } else {
             updateStreamBubble(
@@ -1004,7 +1119,21 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
 
       const data = await response.json();
-      const finalReply = applyFinalReply(data.reply, data.actionData);
+      const firstResult = applyFinalReply(data.reply, data.actionData);
+      let finalReply = firstResult.text;
+      if (context === 'creator' && !firstResult.hasParts && looksLike3DRequest(userText)) {
+        try {
+          const retryJson = await runCreatorAutoRetry(data.reply || finalReply, controller.signal);
+          if (retryJson) {
+            const retryResult = applyFinalReply(retryJson.reply || '', retryJson.actionData);
+            if (retryResult.hasParts) {
+              finalReply = `${finalReply}\n${retryResult.text}`.trim();
+            }
+          }
+        } catch {
+          // Keep original reply
+        }
+      }
       setTargetMessages(prev => [
         ...prev,
         { id: (Date.now() + 1).toString(), sender: 'ai', text: finalReply, createdAt: new Date().toISOString() },

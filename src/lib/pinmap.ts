@@ -205,6 +205,41 @@ export const MCU_3D_PINS: Record<string, Point[]> = {
   ],
 };
 
+// Exact 1:1 3D terminal coordinates for ALL 16 recently added components (matches ExtraComponents3D.tsx exactly)
+export const EXTRA_3D_PINS: Record<string, Point[]> = {
+  audio_amp: [
+    { x: -20, y: -15 }, { x: -20, y: -5 }, { x: -20, y: 5 }, { x: -20, y: 15 },
+    { x: 20, y: 15 }, { x: 20, y: 5 }, { x: 20, y: -5 }, { x: 20, y: -15 },
+  ],
+  microphone: [{ x: -8, y: 14 }, { x: 8, y: 14 }],
+  photodiode: [{ x: -20, y: 0 }, { x: 20, y: 0 }],
+  phototransistor: [{ x: -6, y: 0 }, { x: 6, y: 0 }],
+  audio_jack: [{ x: -15, y: 14 }, { x: 0, y: 14 }, { x: 15, y: 14 }],
+  dc_jack: [{ x: -15, y: 14 }, { x: 0, y: 14 }, { x: 15, y: 14 }],
+  terminal_block: [{ x: -10, y: 12 }, { x: 10, y: 12 }],
+  transformer: [
+    { x: -30, y: -16 }, { x: -30, y: 16 },
+    { x: 30, y: -16 }, { x: 30, y: 0 }, { x: 30, y: 16 },
+  ],
+  fuse: [{ x: -24, y: 0 }, { x: 24, y: 0 }],
+  led_rgb: [{ x: -12, y: 0 }, { x: -4, y: 0 }, { x: 4, y: 0 }, { x: 12, y: 0 }],
+  capacitor_var: [{ x: -18, y: 0 }, { x: 18, y: 0 }],
+  temp_sensor: [{ x: -8, y: 0 }, { x: 0, y: 0 }, { x: 8, y: 0 }],
+  current_sensor: [
+    { x: -24, y: -10 }, { x: -24, y: 10 },
+    { x: 24, y: -10 }, { x: 24, y: 0 }, { x: 24, y: 10 },
+  ],
+  voltage_reg: [{ x: -10, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 0 }],
+  bridge_rectifier: [
+    { x: -18, y: -12 }, { x: -18, y: 12 },
+    { x: 18, y: -12 }, { x: 18, y: 12 },
+  ],
+  optocoupler: [
+    { x: -20, y: -10 }, { x: -20, y: 10 },
+    { x: 20, y: -10 }, { x: 20, y: 10 },
+  ],
+};
+
 export const pcbPinMap: Record<string, Point[]> = {
   transistor: [{x: -10, y: 0}, {x: 0, y: 0}, {x: 10, y: 0}],
   transistor_pnp: [{x: -10, y: 0}, {x: 0, y: 0}, {x: 10, y: 0}],
@@ -226,7 +261,7 @@ export const pcbPinMap: Record<string, Point[]> = {
   speaker: [{x: -5, y: 0}, {x: 5, y: 0}],
   lamp: [{x: -9, y: 0}, {x: 9, y: 0}],
   motor: [{x: -4, y: -11}, {x: 4, y: -11}],
-  servo_motor: [{x: -11, y: -2}, {x: -11, y: 0}, {x: -11, y: 2}],
+  servo_motor: [{x: -11, y: -7}, {x: -11, y: 0}, {x: -11, y: 7}],
   stepper_motor: [{x: -15, y: 30}, {x: -5, y: 30}, {x: 5, y: 30}, {x: 15, y: 30}],
   pad: [{x: 0, y: 0}],
   via: [{x: 0, y: 0}],
@@ -334,25 +369,23 @@ export const pcbPinMap: Record<string, Point[]> = {
   esp32s3: MCU_3D_PINS.esp32s3,
   raspberry_pi: MCU_3D_PINS.raspberry_pi,
   stm32_bluepill: MCU_3D_PINS.stm32_bluepill,
-  audio_amp: [
-    {x: -20, y: -15}, {x: -20, y: -5}, {x: -20, y: 5}, {x: -20, y: 15},
-    {x: 20, y: 15}, {x: 20, y: 5}, {x: 20, y: -5}, {x: 20, y: -15}
-  ],
-  microphone: [{x: -10, y: 16}, {x: 10, y: 16}],
-  photodiode: [{x: -20, y: 0}, {x: 20, y: 0}],
-  phototransistor: [{x: -12, y: -12}, {x: -12, y: 12}],
-  audio_jack: [{x: -15, y: 18}, {x: 0, y: 18}, {x: 15, y: 18}],
-  dc_jack: [{x: -15, y: 18}, {x: 0, y: 18}, {x: 15, y: 18}],
-  terminal_block: [{x: -10, y: 16}, {x: 10, y: 16}],
-  transformer: [{x: -30, y: -18}, {x: -30, y: 18}, {x: 30, y: -18}, {x: 30, y: 0}, {x: 30, y: 18}],
-  fuse: [{x: -25, y: 0}, {x: 25, y: 0}],
-  led_rgb: [{x: -15, y: 20}, {x: -5, y: 20}, {x: 5, y: 20}, {x: 15, y: 20}],
-  capacitor_var: [{x: -20, y: 0}, {x: 20, y: 0}],
-  temp_sensor: [{x: -10, y: 20}, {x: 0, y: 20}, {x: 10, y: 20}],
-  current_sensor: [{x: -24, y: -15}, {x: -24, y: 15}, {x: 24, y: -15}, {x: 24, y: 0}, {x: 24, y: 15}],
-  voltage_reg: [{x: -12, y: 16}, {x: 0, y: 16}, {x: 12, y: 16}],
-  bridge_rectifier: [{x: -18, y: -16}, {x: -18, y: 16}, {x: 18, y: -16}, {x: 18, y: 16}],
-  optocoupler: [{x: -20, y: -10}, {x: -20, y: 10}, {x: 20, y: -10}, {x: 20, y: 10}],
+  // Exact 1:1 2D/3D synchronized terminal coordinates matching ExtraComponents3D.tsx
+  audio_amp: EXTRA_3D_PINS.audio_amp,
+  microphone: EXTRA_3D_PINS.microphone,
+  photodiode: EXTRA_3D_PINS.photodiode,
+  phototransistor: EXTRA_3D_PINS.phototransistor,
+  audio_jack: EXTRA_3D_PINS.audio_jack,
+  dc_jack: EXTRA_3D_PINS.dc_jack,
+  terminal_block: EXTRA_3D_PINS.terminal_block,
+  transformer: EXTRA_3D_PINS.transformer,
+  fuse: EXTRA_3D_PINS.fuse,
+  led_rgb: EXTRA_3D_PINS.led_rgb,
+  capacitor_var: EXTRA_3D_PINS.capacitor_var,
+  temp_sensor: EXTRA_3D_PINS.temp_sensor,
+  current_sensor: EXTRA_3D_PINS.current_sensor,
+  voltage_reg: EXTRA_3D_PINS.voltage_reg,
+  bridge_rectifier: EXTRA_3D_PINS.bridge_rectifier,
+  optocoupler: EXTRA_3D_PINS.optocoupler,
 };
 
 export function getComponentPins(comp: any): Point[] {

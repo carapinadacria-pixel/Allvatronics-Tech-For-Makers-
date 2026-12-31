@@ -2518,13 +2518,29 @@ export function HighQualityMesh({
               <boxGeometry args={[16, 1, 4]} />
               <meshPhysicalMaterial color="#f8fafc" roughness={0.8} />
             </mesh>
-            {/* Wires */}
-            <group position={[-11, 4, 0]}>
-              {["#b45309", "#ef4444", "#fbbf24"].map((c, i) => (
-                <mesh castShadow receiveShadow key={i} position={[0, -2, (i - 1) * 2]}>
-                  <cylinderGeometry args={[0.5, 0.5, 8, 8]} />
-                  <meshPhysicalMaterial color={c} />
-                </mesh>
+            {/* 3-pin servo DuPont strain relief & wide-spaced ribbon wires aligned 1:1 with PCB pads (z = -7, 0, +7) */}
+            <group position={[-11, 0, 0]}>
+              <mesh castShadow receiveShadow position={[0, 1.8, 0]}>
+                <boxGeometry args={[3.4, 3.6, 17.5]} />
+                <meshStandardMaterial color="#111827" roughness={0.62} />
+              </mesh>
+              {[
+                { color: "#92400e", z: -7, label: "−" },
+                { color: "#ef4444", z: 0, label: "+" },
+                { color: "#f59e0b", z: 7, label: "S" },
+              ].map((w, i) => (
+                <group key={i} position={[0, 0, w.z]}>
+                  {/* Insulated angled jumper lead from body into header */}
+                  <mesh castShadow position={[0.4, 4.1, -w.z * 0.25]} rotation={[w.z * 0.045, 0, 0]}>
+                    <cylinderGeometry args={[0.72, 0.72, 4.6, 10]} />
+                    <meshStandardMaterial color={w.color} roughness={0.48} />
+                  </mesh>
+                  {/* Tinned metallic pin descending straight into PCB pad center */}
+                  <mesh castShadow position={[0, -0.6, 0]}>
+                    <cylinderGeometry args={[0.62, 0.62, 4.8, 12]} />
+                    <meshStandardMaterial color="#e2e8f0" metalness={0.94} roughness={0.2} />
+                  </mesh>
+                </group>
               ))}
             </group>
           </group>
@@ -4345,7 +4361,7 @@ case "transistor":
         );
 
       default: {
-        const extraMesh = renderExtraMesh3D(type, value, isActive, isBroken, id);
+        const extraMesh = renderExtraMesh3D(type, value, isActive, isBroken, id, isPCB);
         if (extraMesh) return extraMesh;
         const bw = bounds?.w || 10;
         const bd = bounds?.d || 10;

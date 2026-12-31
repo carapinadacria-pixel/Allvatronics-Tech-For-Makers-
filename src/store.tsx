@@ -360,14 +360,29 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       unsubCreator();
       if (!isGoogleCloudReady()) return;
 
-      // 1. Assistente IA (Esquemático & PCB) -> user_chats/{uid}
+      // 1. Assistente IA (Esquemático & PCB) -> isolated schematic_pcb_ai_chats/{uid}
       unsubElectronics = onSnapshot(
-        doc(db, 'user_chats', uid),
+        doc(db, 'schematic_pcb_ai_chats', uid),
         (snap) => {
           if (!isMounted || activeUserUidRef.current !== uid) return;
           if (!snap.exists()) {
-            // Never wipe local chat history when Firestore doc doesn't exist yet
-            // (e.g., new user, unverified email, or before first save completes).
+            // One-time read fallback from legacy user_chats/{uid} so older history is preserved
+            import('firebase/firestore').then(({ getDoc }) => {
+              getDoc(doc(db, 'user_chats', uid))
+                .then((legacySnap) => {
+                  if (!isMounted || activeUserUidRef.current !== uid || !legacySnap.exists()) return;
+                  const legacyMsgs = Array.isArray(legacySnap.data()?.messages) ? legacySnap.data().messages : [];
+                  if (legacyMsgs.length === 0) return;
+                  setChatMessages((localPrev) => {
+                    if (localPrev.some((m) => m.sender === 'user')) return localPrev;
+                    try {
+                      localStorage.setItem(getElectronicsChatKey(uid), JSON.stringify(legacyMsgs.slice(-100)));
+                    } catch {}
+                    return legacyMsgs;
+                  });
+                })
+                .catch(() => {});
+            }).catch(() => {});
             return;
           }
           if (aiWorkingRef.current.electronics) return;
@@ -376,7 +391,6 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           setChatMessages((localPrev) => {
             const localHasUser = localPrev.some((m) => m.sender === 'user');
             const remoteHasUser = remoteMsgs.some((m: any) => m.sender === 'user');
-            // Protect newer unsaved local messages (e.g., unverified write failure or pending debounce)
             if (localHasUser && (!remoteHasUser || localPrev.length > remoteMsgs.length)) {
               return localPrev;
             }
@@ -394,16 +408,33 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           });
         },
         (err) => {
-          console.warn('Error loading electronics assistant chat (keeping local copy):', err);
+          console.warn('Error loading schematic/PCB AI chat (keeping local copy):', err);
         }
       );
 
-      // 2. Allva AI (AllvaCreator 3D) -> allvacreator_chats/{uid}
+      // 2. Allva AI (AllvaCreator 3D) -> isolated allvacreator_ai_chats/{uid}
       unsubCreator = onSnapshot(
-        doc(db, 'allvacreator_chats', uid),
+        doc(db, 'allvacreator_ai_chats', uid),
         (snap) => {
           if (!isMounted || activeUserUidRef.current !== uid) return;
           if (!snap.exists()) {
+            // One-time read fallback from legacy allvacreator_chats/{uid} so older history is preserved
+            import('firebase/firestore').then(({ getDoc }) => {
+              getDoc(doc(db, 'allvacreator_chats', uid))
+                .then((legacySnap) => {
+                  if (!isMounted || activeUserUidRef.current !== uid || !legacySnap.exists()) return;
+                  const legacyMsgs = Array.isArray(legacySnap.data()?.messages) ? legacySnap.data().messages : [];
+                  if (legacyMsgs.length === 0) return;
+                  setCreatorChatMessages((localPrev) => {
+                    if (localPrev.some((m) => m.sender === 'user')) return localPrev;
+                    try {
+                      localStorage.setItem(getCreatorChatKey(uid), JSON.stringify(legacyMsgs.slice(-100)));
+                    } catch {}
+                    return legacyMsgs;
+                  });
+                })
+                .catch(() => {});
+            }).catch(() => {});
             return;
           }
           if (aiWorkingRef.current.creator) return;
@@ -486,21 +517,22 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }));
 
       setDoc(
-        doc(db, 'user_chats', user.uid),
+        doc(db, 'schematic_pcb_ai_chats', user.uid),
         {
+          context: 'schematic_pcb',
           messages: sanitized,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       ).catch((err) => {
-        console.warn('Could not sync electronics chat to cloud (saved locally):', err?.message || err);
+        console.warn('Could not sync schematic/PCB AI chat to cloud (saved locally):', err?.message || err);
       });
     }, 350);
 
     return () => clearTimeout(timer);
   }, [chatMessages, activeUserUid]);
 
-  // Persist Allva AI (AllvaCreator 3D) strictly to allvacreator_chats/{uid}
+  // Persist Allva AI (AllvaCreator 3D) strictly to isolated allvacreator_ai_chats/{uid}
   useEffect(() => {
     const uid = activeUserUid;
     try {
@@ -525,14 +557,15 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }));
 
       setDoc(
-        doc(db, 'allvacreator_chats', user.uid),
+        doc(db, 'allvacreator_ai_chats', user.uid),
         {
+          context: 'allvacreator_3d',
           messages: sanitized,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       ).catch((err) => {
-        console.warn('Could not sync creator chat to cloud (saved locally):', err?.message || err);
+        console.warn('Could not sync creator AI chat to cloud (saved locally):', err?.message || err);
       });
     }, 350);
 
@@ -593,10 +626,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         localStorage.setItem(getCreatorChatKey(uid), JSON.stringify([initialMsg]));
       } catch {}
       if (user && user.uid === uid && isGoogleCloudReady()) {
-        setDoc(doc(db, 'allvacreator_chats', user.uid), {
+        setDoc(doc(db, 'allvacreator_ai_chats', user.uid), {
+          context: 'allvacreator_3d',
           messages: [initialMsg],
           updatedAt: serverTimestamp(),
-        }).catch(console.error);
+        }).catch(() => {});
       }
     } else {
       setChatMessages([initialMsg]);
@@ -604,10 +638,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         localStorage.setItem(getElectronicsChatKey(uid), JSON.stringify([initialMsg]));
       } catch {}
       if (user && user.uid === uid && isGoogleCloudReady()) {
-        setDoc(doc(db, 'user_chats', user.uid), {
+        setDoc(doc(db, 'schematic_pcb_ai_chats', user.uid), {
+          context: 'schematic_pcb',
           messages: [initialMsg],
           updatedAt: serverTimestamp(),
-        }).catch(console.error);
+        }).catch(() => {});
       }
     }
   }, []);

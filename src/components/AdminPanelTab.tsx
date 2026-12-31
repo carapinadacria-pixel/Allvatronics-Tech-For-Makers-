@@ -517,7 +517,7 @@ export function AdminPanelTab({
       if (data.bankSettings && typeof data.bankSettings === 'object') {
         setBankForm(data.bankSettings);
       }
-      if (Array.isArray(data.provinceDeliverySettings) && data.provinceDeliverySettings.length > 0) {
+      if (Array.isArray(data.provinceDeliverySettings)) {
         setProvincesForm(data.provinceDeliverySettings);
       }
     } catch (err: any) {

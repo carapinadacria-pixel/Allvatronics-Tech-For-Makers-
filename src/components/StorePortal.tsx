@@ -482,7 +482,7 @@ export function StorePortal({
             if (msg.bankSettings && typeof msg.bankSettings === 'object') {
               setBankSettings(msg.bankSettings);
             }
-            if (Array.isArray(msg.provinceDeliverySettings) && msg.provinceDeliverySettings.length > 0) {
+            if (Array.isArray(msg.provinceDeliverySettings)) {
               setProvinceDeliverySettings(msg.provinceDeliverySettings);
             }
           } else if (msg.type === 'courses:updated') {
@@ -1238,12 +1238,27 @@ export function StorePortal({
           {activeTab === 'help_partners' && (
             <StoreHelpPartnersTab
               language={language}
+              userId={me?.userId}
               userRole={userRole}
               partnerships={partnerships}
               affiliates={affiliates}
               provinceDeliverySettings={provinceDeliverySettings}
               onSubmitPartnership={handleSubmitPartnership}
               onSubmitAffiliate={handleSubmitAffiliate}
+              onNavigateRoute={(target) => {
+                if (target === 'store') setActiveTab('store');
+                else if (target === 'cart') setCartOpen(true);
+                else if (target === 'courses') setActiveTab('courses');
+                else if (target === 'feeds') {
+                  if (isGuest) setAuthPromptOpen(true);
+                  else setActiveTab('feeds_chat');
+                } else if (target === 'admin' && isAdmin) setActiveTab('admin');
+                else if (target === 'profile') setSettingsOpen(true);
+                else if (target === 'editor' || target === 'allvacreator') {
+                  if (isGuest) setAuthPromptOpen(true);
+                  else onOpenPrototyping();
+                }
+              }}
             />
           )}
 

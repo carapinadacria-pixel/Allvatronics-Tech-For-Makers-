@@ -260,11 +260,9 @@ export async function loadCommunityFromFirestore(
         ...(settingsData?.affiliateCategoryCommissions || {}),
       },
       bankSettings: settingsData?.bankSettings || DEFAULT_BANK_SETTINGS,
-      provinceDeliverySettings:
-        Array.isArray(settingsData?.provinceDeliverySettings) &&
-        settingsData.provinceDeliverySettings.length > 0
-          ? settingsData.provinceDeliverySettings
-          : DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+      provinceDeliverySettings: Array.isArray(settingsData?.provinceDeliverySettings)
+        ? settingsData.provinceDeliverySettings
+        : DEFAULT_PROVINCE_DELIVERY_SETTINGS,
       supportAiAutoReplyEnabled:
         typeof settingsData?.supportAiAutoReplyEnabled === 'boolean'
           ? settingsData.supportAiAutoReplyEnabled
@@ -1595,6 +1593,7 @@ export async function loadAdminOverviewFromFirestore(
       settingsSnap,
       catalogSnap,
       adminsSnap,
+      usersSnap,
       profilesSnap,
       ordersSnap,
       partnershipsSnap,
@@ -1613,6 +1612,7 @@ export async function loadAdminOverviewFromFirestore(
       getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
       getDoc(doc(db, 'allva_meta', 'catalog')).catch(() => null),
       getDocs(query(collection(db, 'admins'), limit(60))).catch(() => null),
+      getDocs(query(collection(db, 'users'), limit(500))).catch(() => null),
       getDocs(query(collection(db, 'store_profiles'), limit(500))).catch(() => null),
       getDocs(query(collection(db, 'store_orders'), orderBy('createdAt', 'desc'), limit(100))).catch(() => null),
       getDocs(query(collection(db, 'store_partnerships'), limit(80))).catch(() => null),
@@ -1689,6 +1689,29 @@ export async function loadAdminOverviewFromFirestore(
       discoveredLegacyProfiles.push(record);
       rawProfiles.push(record);
     };
+
+    const toIsoSafe = (val: any): string => {
+      if (!val) return '';
+      if (typeof val === 'string') return val;
+      if (typeof val?.toDate === 'function') {
+        try { return val.toDate().toISOString(); } catch { return ''; }
+      }
+      if (typeof val?.seconds === 'number') {
+        return new Date(val.seconds * 1000).toISOString();
+      }
+      return '';
+    };
+
+    usersSnap?.docs.forEach((d) => {
+      const data = d.data() as any;
+      pushDiscoveredUser({
+        userId: data.uid || d.id,
+        email: data.email,
+        displayName: data.name || data.displayName,
+        lastSeenAt: toIsoSafe(data.updatedAt) || toIsoSafe(data.createdAt),
+        createdAt: toIsoSafe(data.createdAt),
+      });
+    });
 
     presenceSnap?.docs.forEach((d) => {
       const data = d.data() as any;
@@ -1868,10 +1891,9 @@ export async function loadAdminOverviewFromFirestore(
         ...(settings.affiliateCategoryCommissions || {}),
       },
       bankSettings: settings.bankSettings || DEFAULT_BANK_SETTINGS,
-      provinceDeliverySettings:
-        Array.isArray(settings.provinceDeliverySettings) && settings.provinceDeliverySettings.length > 0
-          ? settings.provinceDeliverySettings
-          : DEFAULT_PROVINCE_DELIVERY_SETTINGS,
+      provinceDeliverySettings: Array.isArray(settings.provinceDeliverySettings)
+        ? settings.provinceDeliverySettings
+        : DEFAULT_PROVINCE_DELIVERY_SETTINGS,
       feeds,
       chatGroups,
       paidCourses,
@@ -2395,7 +2417,7 @@ export function subscribeSettingsFromFirestore(
               affiliateCategoryCommissions: nextCommissions,
               ...(d.maintenance ? { maintenance: d.maintenance } : {}),
               ...(d.bankSettings ? { bankSettings: d.bankSettings } : {}),
-              ...(Array.isArray(d.provinceDeliverySettings) && d.provinceDeliverySettings.length > 0
+              ...(Array.isArray(d.provinceDeliverySettings)
                 ? { provinceDeliverySettings: d.provinceDeliverySettings }
                 : {}),
             },
@@ -2783,3 +2805,87 @@ export function subscribeIncomingCallSignalsFromFirestore(
   }
 }
 
+/* ========================================================================== */
+/* Isolated Help & Partnerships AI Assistant chat (help_assistant_chats)      */
+/* ========================================================================== */
+
+export interface HelpAssistantMessage {
+  id: string;
+  sender: 'ai' | 'user';
+  text: string;
+  createdAt?: string;
+  routeTarget?: string;
+}
+
+const LS_HELP_ASSISTANT_PREFIX = 'allvatronics_help_ai_chat_';
+
+export function getHelpAssistantLocalKey(uid: string): string {
+  return `${LS_HELP_ASSISTANT_PREFIX}${uid || 'guest'}`;
+}
+
+export async function loadHelpAssistantChat(uid?: string): Promise<HelpAssistantMessage[]> {
+  const key = getHelpAssistantLocalKey(uid || auth?.currentUser?.uid || 'guest');
+  let localMsgs: HelpAssistantMessage[] = [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) localMsgs = parsed;
+    }
+  } catch {}
+
+  const activeUid = uid || auth?.currentUser?.uid;
+  if (!isFirestoreAvailable() || !activeUid || activeUid === 'guest' || !auth?.currentUser) {
+    return localMsgs;
+  }
+
+  try {
+    const snap = await getDoc(doc(db, 'help_assistant_chats', safeDocId(activeUid)));
+    if (snap.exists()) {
+      const remote = Array.isArray(snap.data()?.messages) ? snap.data().messages : [];
+      if (remote.length >= localMsgs.length && remote.length > 0) {
+        try {
+          localStorage.setItem(key, JSON.stringify(remote.slice(-100)));
+        } catch {}
+        return remote as HelpAssistantMessage[];
+      }
+    }
+  } catch {}
+  return localMsgs;
+}
+
+export async function saveHelpAssistantChat(
+  messages: HelpAssistantMessage[],
+  uid?: string
+): Promise<void> {
+  const activeUid = uid || auth?.currentUser?.uid || 'guest';
+  const key = getHelpAssistantLocalKey(activeUid);
+  const sanitized = messages.slice(-100).map((m) => ({
+    id: String(m.id || Date.now()),
+    sender: m.sender === 'user' ? 'user' : 'ai',
+    text: String(m.text || '').slice(0, 8000),
+    ...(m.createdAt ? { createdAt: String(m.createdAt).slice(0, 40) } : {}),
+    ...(m.routeTarget ? { routeTarget: String(m.routeTarget).slice(0, 60) } : {}),
+  }));
+  try {
+    localStorage.setItem(key, JSON.stringify(sanitized));
+  } catch {}
+
+  if (!isFirestoreAvailable() || !auth?.currentUser || activeUid === 'guest' || auth.currentUser.uid !== activeUid) {
+    return;
+  }
+
+  try {
+    await setDoc(
+      doc(db, 'help_assistant_chats', safeDocId(activeUid)),
+      {
+        context: 'help_partners',
+        messages: sanitized,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('[firestoreStore] saveHelpAssistantChat (saved locally):', err);
+  }
+}

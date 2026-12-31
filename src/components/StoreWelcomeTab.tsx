@@ -430,8 +430,8 @@ export function StoreWelcomeTab({
               </h2>
               <p className="mt-2 text-sm text-slate-400 leading-relaxed">
                 {isEn
-                  ? 'Companies, schools, and engineering labs gain continuous technical supply and custom invoicing; affiliates promote products and courses with unique codes and commissions; deliveries cover all 21 official provinces of Angola;'
-                  : 'Empresas, escolas e laboratórios contam com fornecimento técnico contínuo e faturação personalizada; afiliados promovem produtos e cursos com código próprio e comissões; entregas cobrem as 21 províncias oficiais de Angola;'}
+                  ? 'Companies, schools, and engineering labs gain continuous technical supply and custom invoicing; affiliates promote products and courses with unique codes and commissions; explore the provinces AllvaTronics already serves;'
+                  : 'Empresas, escolas e laboratórios contam com fornecimento técnico contínuo e faturação personalizada; afiliados promovem produtos e cursos com código próprio e comissões; conheça as províncias que o serviço AllvaTronics já chegou!;'}
               </p>
             </div>
             <div className="mt-4 pt-4 border-t border-[#2d2d33] flex items-center gap-4 text-xs font-medium">

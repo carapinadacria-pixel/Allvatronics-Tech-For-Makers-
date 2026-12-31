@@ -74,37 +74,71 @@ function useOledCanvasTexture(isActive: boolean, isBroken: boolean) {
 
 function OscilloscopeScreen3D({ id, isActive, customProps }: { id?: string, isActive: boolean, customProps?: any }) {
   const [data, setData] = React.useState<{time: number, value: number}[]>([]);
+  const [wfMeta, setWfMeta] = React.useState<any>(null);
   React.useEffect(() => {
     if (!isActive || !id) return;
     const interval = setInterval(() => {
       const readings = (window as any)._circuitReadings || {};
-      const readingStr = readings[id] || "0V";
-      const val = parseFloat(readingStr.replace(/[^\d.-]/g, ""));
+      const rawVoltages = (window as any)._circuitVoltagesRaw || {};
+      const wfMap = (window as any)._circuitWaveforms || {};
+      const readingStr = String(readings[id] || "0V");
+      let val = typeof rawVoltages[id] === "number" && Number.isFinite(rawVoltages[id])
+        ? rawVoltages[id]
+        : (() => {
+            const parsed = parseFloat(readingStr.replace(/[^\d.-]/g, ""));
+            if (!Number.isFinite(parsed)) return 0;
+            if (readingStr.includes("mV")) return parsed / 1000;
+            if (readingStr.includes("uV") || readingStr.includes("µV")) return parsed / 1e6;
+            if (readingStr.includes("kV")) return parsed * 1000;
+            return parsed;
+          })();
+      setWfMeta(wfMap[id] || null);
       const now = Date.now();
       setData(prev => {
         const filtered = prev.filter((p) => now - p.time < 3000);
-        return [...filtered, { time: now, value: isNaN(val) ? 0 : val }];
+        return [...filtered, { time: now, value: val }];
       });
     }, 50);
     return () => clearInterval(interval);
   }, [isActive, id]);
 
-  if (!isActive || !id || data.length < 2) return null;
+  if (!isActive || !id || (data.length < 2 && !wfMeta)) return null;
 
   const w = 400;
   const h = 260;
   const now = Date.now();
-  const scale = customProps?.scale || 20;
+  const scale = customProps?.scale || (wfMeta?.type === "ac" ? Math.max(10, Math.ceil((Math.abs(wfMeta.amplitude) + Math.abs(wfMeta.offsetV || 0)) * 1.25)) : 20);
   const mapY = (v: number) => h / 2 - (v / scale) * (h / 2);
   const mapX = (t: number) => w - ((now - t) / 3000) * w;
-  
-  const dPath = data.map((p, i) => `${i === 0 ? "M" : "L"} ${mapX(p.time)} ${mapY(p.value)}`).join(" ");
 
-  const values = data.map(p => p.value);
-  const max = values.length > 0 ? Math.max(...values) : 0;
-  const min = values.length > 0 ? Math.min(...values) : 0;
-  const vpp = max - min;
-  const amp = vpp / 2;
+  let dPath = "";
+  let vpp = 0;
+  let amp = 0;
+  let max = 0;
+  let min = 0;
+  if (wfMeta?.type === "ac" && wfMeta.amplitude > 0.05) {
+    const cycles = 3.5;
+    const phaseShift = (now / 1000) * 2.2;
+    const samples = 120;
+    const offsetV = wfMeta.offsetV || 0;
+    for (let i = 0; i <= samples; i++) {
+      const xPx = (i / samples) * w;
+      const theta = (i / samples) * cycles * Math.PI * 2 + phaseShift + ((wfMeta.phaseDeg || 0) * Math.PI) / 180;
+      const val = offsetV + wfMeta.amplitude * Math.sin(theta);
+      dPath += `${i === 0 ? "M" : "L"} ${xPx.toFixed(1)} ${mapY(val).toFixed(1)} `;
+    }
+    amp = wfMeta.amplitude;
+    vpp = amp * 2;
+    max = offsetV + amp;
+    min = offsetV - amp;
+  } else {
+    dPath = data.map((p, i) => `${i === 0 ? "M" : "L"} ${mapX(p.time)} ${mapY(p.value)}`).join(" ");
+    const values = data.map(p => p.value);
+    max = values.length > 0 ? Math.max(...values) : 0;
+    min = values.length > 0 ? Math.min(...values) : 0;
+    vpp = max - min;
+    amp = vpp / 2;
+  }
 
   return (
     <Html transform distanceFactor={1.5} position={[-15, 0, -32.2]} rotation={[0, Math.PI, 0]} scale={0.1}>
@@ -660,11 +694,14 @@ function DMMScreen3D({ id, isActive, customProps }: { id?: string, isActive: boo
       const readings = (window as any)._circuitReadings || {};
       let r = readings[id];
       const mode = customProps?.dmmMode || "DCV";
-      let disp = mode === "RES" ? "OL" : "0.00";
+      let disp = mode === "RES" || mode === "CONT" ? "OL" : "0.00";
       if (r === "OL") {
         disp = "OL";
       } else if (r === "SHORT!" || r === "BROKEN!") {
         disp = r;
+      } else if (typeof r === "string" && r.startsWith("BEEP")) {
+        const ohmPart = r.replace("BEEP", "").trim();
+        disp = `${ohmPart || "0.0"}Ω•`;
       } else if (r !== undefined) {
         const rawVal = parseFloat(r);
         if (!isNaN(rawVal)) {
@@ -680,7 +717,7 @@ function DMMScreen3D({ id, isActive, customProps }: { id?: string, isActive: boo
             disp = "OL";
           } else {
             const sign = rawVal < 0 && mode !== "RES" ? "-" : "";
-            if (mode === "RES") {
+            if (mode === "RES" || mode === "CONT") {
               if (absVal >= 1e6) disp = `${(absVal / 1e6).toFixed(2)}MΩ`;
               else if (absVal >= 1e3) disp = `${(absVal / 1e3).toFixed(2)}kΩ`;
               else disp = `${absVal.toFixed(1)}Ω`;
@@ -949,21 +986,37 @@ function MeterScreen3D({ id, isActive, type }: { id?: string, isActive: boolean,
     return () => clearInterval(interval);
   }, [isActive, id, type]);
   
+  const isAC = reading.includes("~");
+  const modeBadge =
+    type === "voltmeter"
+      ? (isAC ? "V~ RMS" : "VOLT DC")
+      : (isAC ? "A~ RMS" : "AMP DC");
+
   return (
     <group position={[0, 8.1, 8]}>
       <mesh castShadow receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[26, 12]} />
-        <meshBasicMaterial color="#a7f3d0" />
+        <planeGeometry args={[28, 13]} />
+        <meshBasicMaterial color="#0f172a" />
       </mesh>
       <Text
-        position={[-10, 0.1, 0]}
+        position={[0, 0.12, -1]}
         rotation={[-Math.PI / 2, 0, 0]}
-        fontSize={8}
-        color="#111827"
-        anchorX="left"
+        fontSize={5.2}
+        color={type === "voltmeter" ? "#4ade80" : "#38bdf8"}
+        anchorX="center"
         anchorY="middle"
       >
         {reading}
+      </Text>
+      <Text
+        position={[0, 0.12, 4.2]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        fontSize={2.3}
+        color="#cbd5e1"
+        anchorX="center"
+        anchorY="middle"
+      >
+        {modeBadge}
       </Text>
     </group>
   );
@@ -995,10 +1048,12 @@ function PowerSupplyDisplay3D({ id, isActive, defaultValue, defaultMaxCurrent }:
     return () => clearInterval(interval);
   }, [isActive, id, defaultValue]);
 
+  const cleanV = String(v || "5.0").replace(/V$/i, "");
   return (
     <group position={[0, 0, 0.2]}>
-      <Text position={[-5, 0, 0]} fontSize={5} color="#ef4444">{v}V</Text>
-      <Text position={[5, 0, 0]} fontSize={5} color="#3b82f6">{i}</Text>
+      <Text position={[-6, 1.0, 0]} fontSize={4.4} color="#ef4444" anchorX="center" anchorY="middle">{cleanV}V</Text>
+      <Text position={[6, 1.0, 0]} fontSize={4.4} color="#38bdf8" anchorX="center" anchorY="middle">{i}</Text>
+      <Text position={[0, -3.0, 0]} fontSize={1.7} color="#94a3b8" anchorX="center" anchorY="middle">DC CV/CC</Text>
     </group>
   );
 }
@@ -1286,10 +1341,12 @@ function ArduinoUno3D({ isPCB }: { isPCB?: boolean }) {
                 <cylinderGeometry args={[0.35, 0.35, 0.8, 8]} />
                 <meshPhysicalMaterial color="#fbbf24" metalness={0.9} roughness={0.22} />
               </mesh>
-              <mesh castShadow position={[hx, isPCB ? -4.5 : -6, 0]}>
-                <cylinderGeometry args={[0.38, 0.38, isPCB ? 4 : 8, 8]} />
-                <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
-              </mesh>
+              {!isPCB && (
+                <mesh castShadow position={[hx, -6, 0]}>
+                  <cylinderGeometry args={[0.38, 0.38, 8, 8]} />
+                  <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
+                </mesh>
+              )}
               {mcuLabels.arduino_uno[i] && (
                 <Text position={[hx, -2.7, 5.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={1.75} color="#e2e8f0" anchorX="center" anchorY="middle">
                   {mcuLabels.arduino_uno[i]}
@@ -1314,10 +1371,12 @@ function ArduinoUno3D({ isPCB }: { isPCB?: boolean }) {
                 <boxGeometry args={[1.7, 0.14, 1.7]} />
                 <meshPhysicalMaterial color="#020617" roughness={0.95} />
               </mesh>
-              <mesh castShadow position={[hx, isPCB ? -4.5 : -6, 0]}>
-                <cylinderGeometry args={[0.38, 0.38, isPCB ? 4 : 8, 8]} />
-                <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
-              </mesh>
+              {!isPCB && (
+                <mesh castShadow position={[hx, -6, 0]}>
+                  <cylinderGeometry args={[0.38, 0.38, 8, 8]} />
+                  <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
+                </mesh>
+              )}
               {mcuLabels.arduino_uno[14 + i] && (
                 <Text position={[hx, -2.7, -5.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={1.65} color="#fca5a5" anchorX="center" anchorY="middle">
                   {mcuLabels.arduino_uno[14 + i]}
@@ -1342,10 +1401,12 @@ function ArduinoUno3D({ isPCB }: { isPCB?: boolean }) {
                 <boxGeometry args={[1.7, 0.14, 1.7]} />
                 <meshPhysicalMaterial color="#020617" roughness={0.95} />
               </mesh>
-              <mesh castShadow position={[hx, isPCB ? -4.5 : -6, 0]}>
-                <cylinderGeometry args={[0.38, 0.38, isPCB ? 4 : 8, 8]} />
-                <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
-              </mesh>
+              {!isPCB && (
+                <mesh castShadow position={[hx, -6, 0]}>
+                  <cylinderGeometry args={[0.38, 0.38, 8, 8]} />
+                  <meshPhysicalMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
+                </mesh>
+              )}
               {mcuLabels.arduino_uno[20 + i] && (
                 <Text position={[hx, -2.7, -5.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={1.65} color="#93c5fd" anchorX="center" anchorY="middle">
                   {mcuLabels.arduino_uno[20 + i]}
@@ -3999,20 +4060,20 @@ case "transistor":
             </mesh>
             
             {/* Sine Wave Graphic */}
-            <Text position={[0, 4, 12.2]} fontSize={2} color="#f59e0b" anchorX="center">
-               ~ AC SOURCE ~
+            <Text position={[0, 4.4, 12.2]} fontSize={1.85} color="#f59e0b" anchorX="center">
+               ~ AC {customProps?.frequency ?? 50}Hz {customProps?.voltageMode === "Peak" ? "Vp" : "RMS"} ~
             </Text>
 
             {/* Display Screen */}
             <mesh castShadow receiveShadow position={[0, 0, 12.2]}>
-               <boxGeometry args={[16, 4, 0.2]} />
-               <meshPhysicalMaterial color="#000000" />
+               <boxGeometry args={[18, 4.6, 0.2]} />
+               <meshPhysicalMaterial color="#020617" />
             </mesh>
             {/* Real-time Display Value */}
-            <Text position={[-3.5, 0, 12.4]} fontSize={2.4} color="#fbbf24" anchorX="center" fontStyle="italic">
-               {value || "220"} V
+            <Text position={[-4.2, 0, 12.4]} fontSize={2.2} color="#fbbf24" anchorX="center" anchorY="middle">
+               {String(value || "220").replace(/V$/i, "")}V
             </Text>
-            <Text position={[3.5, 0, 12.4]} fontSize={2.4} color="#ef4444" anchorX="center" fontStyle="italic">
+            <Text position={[4.2, 0, 12.4]} fontSize={2.1} color="#34d399" anchorX="center" anchorY="middle">
                {acCurrent}
             </Text>
 

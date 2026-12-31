@@ -105,6 +105,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidIsolatedAiChat(data, expectedContext) {
+      return data.keys().hasAll(['messages', 'context', 'updatedAt'])
+        && data.keys().hasOnly(['messages', 'context', 'updatedAt'])
+        && data.context is string
+        && data.context == expectedContext
+        && data.messages is list
+        && data.messages.size() <= 200
+        && (data.messages.size() == 0 || data.messages[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserQuota(data) {
       return data.keys().hasAll(['uid', 'date', 'count', 'dailyLimit', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'date', 'count', 'dailyLimit', 'updatedAt'])
@@ -124,10 +135,10 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Users collection: strict PII isolation
+    // Users collection: strict PII isolation (owner or verified Store Admin audit)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
-      allow list: if false;
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isStoreAdmin());
+      allow list: if isStoreAdmin();
       allow create: if isValidId(userId)
         && isVerifiedUser()
         && request.auth.uid == userId
@@ -200,7 +211,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
     }
 
-    // Allva AI (AllvaCreator 3D CAD) chat history: separate database collection with strict owner isolation
+    // Allva AI (AllvaCreator 3D CAD) legacy chat history: strict owner isolation
     match /allvacreator_chats/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
       allow list: if false;
@@ -213,6 +224,63 @@ service cloud.firestore {
         && isVerifiedUser()
         && request.auth.uid == userId
         && isValidAllvaCreatorChat(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Isolated Collection 1: Assistente IA (Schematic & PCB)
+    match /schematic_pcb_ai_chats/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidIsolatedAiChat(incoming(), 'schematic_pcb')
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidIsolatedAiChat(incoming(), 'schematic_pcb')
+        && incoming().context == existing().context
+        && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Isolated Collection 2: Allva AI (AllvaCreator 3D)
+    match /allvacreator_ai_chats/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidIsolatedAiChat(incoming(), 'allvacreator_3d')
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidIsolatedAiChat(incoming(), 'allvacreator_3d')
+        && incoming().context == existing().context
+        && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Isolated Collection 3: Assistente IA (Ajuda & Parcerias)
+    match /help_assistant_chats/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidIsolatedAiChat(incoming(), 'help_partners')
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidIsolatedAiChat(incoming(), 'help_partners')
+        && incoming().context == existing().context
         && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;

@@ -1007,10 +1007,86 @@ export function PropertiesPanel() {
                 />
               </PropertyRow>
 
+              {(comp as ComponentEntity).componentType === "ac_source" && (
+                <>
+                  <PropertyRow label={isEn ? "Frequency (Hz)" : "Frequência (Hz)"}>
+                    <Input
+                      type="number"
+                      min="0.1"
+                      step="1"
+                      value={(comp as ComponentEntity).customProps?.frequency ?? 50}
+                      onChange={(e: any) =>
+                        updateElement(comp.id, {
+                          customProps: {
+                            ...(comp as ComponentEntity).customProps,
+                            frequency: Math.max(0.1, parseFloat(e.target.value) || 50),
+                          },
+                        })
+                      }
+                    />
+                  </PropertyRow>
+                  <PropertyRow label={isEn ? "Phase (°)" : "Fase (°)"}>
+                    <Input
+                      type="number"
+                      step="15"
+                      value={(comp as ComponentEntity).customProps?.phase ?? 0}
+                      onChange={(e: any) =>
+                        updateElement(comp.id, {
+                          customProps: {
+                            ...(comp as ComponentEntity).customProps,
+                            phase: parseFloat(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                  </PropertyRow>
+                  <PropertyRow label={isEn ? "DC Offset (V)" : "Offset DC (V)"}>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      value={(comp as ComponentEntity).customProps?.dcOffset ?? 0}
+                      onChange={(e: any) =>
+                        updateElement(comp.id, {
+                          customProps: {
+                            ...(comp as ComponentEntity).customProps,
+                            dcOffset: parseFloat(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                  </PropertyRow>
+                  <PropertyRow label={isEn ? "Spec Mode" : "Modo Tensão"}>
+                    <select
+                      value={(comp as ComponentEntity).customProps?.voltageMode || "RMS"}
+                      onChange={(e: any) =>
+                        updateElement(comp.id, {
+                          customProps: {
+                            ...(comp as ComponentEntity).customProps,
+                            voltageMode: e.target.value,
+                          },
+                        })
+                      }
+                      className="w-full bg-[#121215] border border-[#2d2d33] rounded px-2 py-1 text-xs text-white focus:border-blue-500 outline-none"
+                    >
+                      <option value="RMS">{isEn ? "Vrms (Effective)" : "Vrms (Eficaz)"}</option>
+                      <option value="Peak">{isEn ? "Vp (Peak)" : "Vp (Pico)"}</option>
+                    </select>
+                  </PropertyRow>
+                </>
+              )}
+
+              {(comp as ComponentEntity).componentType === "powersupply" && (
+                <PropertyRow label={isEn ? "Regulation" : "Regulação"}>
+                  <span className="text-[11px] font-mono text-emerald-400">
+                    {isEn ? "DC CV/CC · <5mV ripple" : "DC CV/CC · <5mV ripple"}
+                  </span>
+                </PropertyRow>
+              )}
+
               {userMode === 'pro' && ["powersupply", "battery", "ac_source"].includes(
                 (comp as ComponentEntity).componentType,
               ) && (
-                <PropertyRow label={isEn ? "Max Current" : "Corrente Max."}>
+                <PropertyRow label={isEn ? "Max Current (A)" : "Corrente Máx. (A)"}>
                   <Input
                     type="number"
                     min="0"

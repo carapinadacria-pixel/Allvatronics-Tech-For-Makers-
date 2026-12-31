@@ -2190,7 +2190,17 @@ MODO ENGENHARIA MECÂNICA COM PCB IMPORTADA (OBRIGATÓRIO QUANDO HOUVER ENVELOPE
 
 CABLAGEM INTERNA & ÓCULOS INTELIGENTES PROFISSIONAIS:
 - Utilize múltiplos fios/cabos curvos **"tube_curve"** (raios finos 0.04–0.09 em vermelho #dc2626, preto #111827, azul #2563eb, amarelo #eab308, cobre #d97706) conectando fisicamente PCB, bateria, câmeras, sensores, botões e altifalantes!
-- Para **óculos / óculos inteligentes**: modele aros curvos bilaterais + ponte nasal arqueada + almofadas nasais em silicone; **lentes óticas convexas translúcidas** (\`curved_glass\`, \`opacity: 0.34–0.46\`, \`clearcoat: 1.0\`, \`ior: 1.52\`, \`roughness: 0.06\`) perfeitamente embutidas nos aros; **suporte de haste (endpiece) e dobradiça curva** com pino cilíndrico metálico sem folga; **hastes ergonómicas ("tube_curve" com 6+ pontos suaves)** curvando suavemente atrás da orelha; micro-câmeras e LED embutidos nos cantos superiores frontais; **PCB interna, bateria LiPo, micro-altifalantes, superfície tátil e fios flexíveis internos** conectados dentro das hastes e pela ponte nasal sem nenhuma peça flutuante.
+- Para **óculos / óculos inteligentes**: construa TUDO como uma armação **contínua e fisicamente unida**, sem nenhuma peça flutuante!
+  1. **Aro esquerdo e aro direito**: \`torus\` ou \`tube_curve\` fechado no plano XY exatamente centrados em \`[-lensOffsetX, eyeY, frontZ]\` e \`[+lensOffsetX, eyeY, frontZ]\` (ex.: \`lensOffsetX = 3.2\`, \`eyeY = 3.0\`, \`frontZ = 4.0\`, \`outerRadius = 2.0\`, espessura >= 0.24).
+  2. **Lentes óticas**: encaixadas EXATAMENTE dentro dos dois aros nas MESMAS coordenadas X/Y/Z com raio = 96% do raio interno do aro (\`curved_glass\`, \`opacity: 0.34–0.44\`, \`clearcoat: 1.0\`, \`ior: 1.52\`, \`roughness: 0.06\`).
+  3. **Ponte nasal + almofadas**: arco \`tube_curve\` saindo de dentro do bordo interno esquerdo \`[-1.3, 3.25, 4.0]\` passando pelo topo do nariz \`[0, 3.55, 4.18]\` até o bordo interno direito \`[+1.3, 3.25, 4.0]\`, com hastes metálicas ligando às almofadas nasais em silicone.
+  4. **Endpieces e dobradiças**: blocos \`subd_box\`/cilindros metálicos atravessando a lateral externa de cada aro (\`[±5.15, 3.35, 3.85]\`) e unindo diretamente à primeira coordenada de cada haste!
+  5. **Hastes ergonómicas ("tube_curve" com 6+ pontos)**: começam EXATAMENTE dentro da dobradiça \`[±5.2, 3.35, 3.8]\`, seguem para trás e afinam/curvam atrás da orelha (\`[±5.35, 3.3, 0.5]\` → \`[±5.3, 3.25, -2.5]\` → \`[±5.0, 2.8, -4.6]\` → \`[±4.75, 2.15, -5.6]\`), com micro-câmeras, LED indicador, altifalantes, PCB interna e bateria LiPo **embutidos dentro do volume das hastes** (nunca soltos fora da haste!).
+  6. **Encaixe no plano**: nunca deixe pontas, hastes ou parafusos com folga maior que 0.02; toda peça filha deve intersectar sua peça mãe em 0.12–0.22 unidades!
+
+QUALIDADE E REALISMO MÁXIMO (ALLVA AI 3D):
+- Priorize **silhueta fiel ao objeto real**, espessuras realistas (nunca chapas finas de papel nem blocos inchados), contrastes de acabamento (metal escovado × plástico fosco × borracha macia × vidro limpo) e **micro-detalhes mecânicos** (parafusos nos cantos, chanfros, grelhas de ventilação, botões em relevo, molduras em volta de telas/lentes).
+- Se o utilizador pedir fios internos/elétricos, use **"tube_curve"** contínuos partindo de um terminal real até outro (eles serão exibidos organizadamente no modo **Engenharia Reversa**).
 
 FORMATO DE SAÍDA OBRIGATÓRIO (**45 a 100 peças** coesas e bem encaixadas; máximo absoluto 100 peças):
 Escreva apenas 1 frase curta em Português apresentando o modelo/ajuste criado, e imediatamente envie o bloco JSON válido (SEM comentários e SEM vírgulas extras):
@@ -2766,10 +2776,30 @@ OFFICIAL ALLVATRONICS CATALOG (EXACT PRICES IN AOA/KZ):
 - Professional Electronics Soldering Kit (10 pcs): 23.350 AOA
 - RJ45 & RJ11 Network Tool Kit (10 pcs): 27.500 AOA
 
-DELIVERY, AFFILIATES & PROTOTYPING:
-- Deliveries across all 18 provinces of Angola (dispatched from Lubango / national partner hubs).
-- Users can become an **AllvaTronics Affiliate (Afiliado AllvaTronics)** or submit institutional partnerships inside **Ajuda & Parcerias**.
+DELIVERY, AFFILIATES, ROUTING & PROTOTYPING:
+- **Delivery Locations** (Ajuda & Parcerias → Locais & Entrega): Always phrase as "conheça as províncias que o serviço AllvaTronics já chegou!" (EN: "explore the provinces AllvaTronics already serves!"). NEVER cite a fixed number like 18 or 21 provinces.
+- **Exact Tab Routing**: Tell users the exact tab name to visit: **Loja**, **Carrinho**, **Ajuda & Parcerias → Parcerias / Afiliado / Locais & Entrega**, **Cursos**, **Feeds & Chat**, **Laboratório → Editor Esquemático/PCB**, **AllvaCreator 3D** (fios visíveis somente quando Engenharia Reversa estiver ativa), **Perfil & Segurança**, or **Admin**.
 - Clicking **Prototipagem** opens the Study Hub, Schematic/PCB Editor & AllvaCreator 3D; exiting returns to **Boas-vindas**.`;
+
+      const lastUserText = Array.isArray(messages)
+        ? String([...messages].reverse().find((m: any) => m?.sender === "user")?.text || "")
+        : "";
+      const detectTarget = (txt: string): string | undefined => {
+        const s = txt.toLowerCase();
+        if (/(esquemat|pcb|gerber|bom|simula|multimet|osciloscop|editor|desenh|schematic)/.test(s)) return "editor";
+        if (/(allvacreator|creator|modela|antena|caixa|gabinete|engenharia\s*reversa)/.test(s)) return "allvacreator";
+        if (/(entreg|envio|provinc|shipping|delivery|lubango|luanda|frete|local)/.test(s)) return "locations";
+        if (/(parcer|escol|universid|forneced|partner|school|trainer|formador)/.test(s)) return "partners";
+        if (/(afiliad|comiss|codigo|affiliate|commission)/.test(s)) return "affiliate";
+        if (/(curso|aula|gratis|pago|video|chamada|conferencia|course|class)/.test(s)) return "courses";
+        if (/(feed|chat|comunidade|coment|community|forum)/.test(s)) return "feeds";
+        if (/(carrinho|pagament|express|iban|bai|atlantico|fatura|payment|cart|checkout)/.test(s)) return "cart";
+        if (/(loja|comprar|preco|produto|arduino|esp32|sensor|servo|store|buy|price)/.test(s)) return "store";
+        if (/(admin|painel|utilizador)/.test(s)) return "admin";
+        if (/(perfil|conta|2fa|seguranca|profile|account)/.test(s)) return "profile";
+        return undefined;
+      };
+      const routeTarget = detectTarget(lastUserText);
 
       const interaction = await generateWithFallback(null, {
         input: historyStr || "Olá, preciso de ajuda na loja AllvaTronics.",
@@ -2782,7 +2812,7 @@ DELIVERY, AFFILIATES & PROTOTYPING:
       });
 
       const reply = extractInteractionText(interaction);
-      res.json({ reply });
+      res.json({ reply, routeTarget: routeTarget || detectTarget(reply) });
     } catch (err: any) {
       handleGeminiRouteError(
         res,

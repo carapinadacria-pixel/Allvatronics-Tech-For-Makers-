@@ -132,7 +132,7 @@ function extractYoutubeId(rawUrl: string): string | null {
 function toYoutubeEmbedUrl(rawUrl: string): string | null {
   const id = extractYoutubeId(rawUrl);
   return id
-    ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0&modestbranding=1&playsinline=1&autoplay=1`
+    ? `https://www.youtube.com/embed/${encodeURIComponent(id)}?rel=0&playsinline=1`
     : null;
 }
 
@@ -1056,7 +1056,7 @@ export function CoursesTab({
                   ? activeFreeLevel.suggestedVideosEn || []
                   : activeFreeLevel.suggestedVideosPt || [];
                 const activeWatchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(activeVideo.id)}`;
-                const embedSrc = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeVideo.id)}?rel=0&modestbranding=1&playsinline=1&autoplay=1`;
+                const embedSrc = `https://www.youtube.com/embed/${encodeURIComponent(activeVideo.id)}?rel=0&playsinline=1`;
                 const thumbUrl = `https://img.youtube.com/vi/${encodeURIComponent(activeVideo.id)}/hqdefault.jpg`;
                 const useExternalInPreview = isPreviewIframeHost();
 
@@ -1064,13 +1064,13 @@ export function CoursesTab({
                   <div className="space-y-4">
                     <div className="rounded-2xl bg-[#16161a] border border-[#2d2d33] overflow-hidden">
                       <div className="aspect-video w-full bg-black relative overflow-hidden">
-                        {!useExternalInPreview && isPlayingFreeVideo ? (
+                        {!useExternalInPreview ? (
                           <iframe
-                            key={`${activeFreeLevel.id}-${activeVideo.id}-${language}-play`}
+                            key={`${activeFreeLevel.id}-${activeVideo.id}-${language}-embed`}
                             src={embedSrc}
                             title={activeVideo.title}
                             referrerPolicy="strict-origin-when-cross-origin"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                             allowFullScreen
                             className="w-full h-full border-0"
                           />
@@ -1701,12 +1701,12 @@ export function CoursesTab({
                             >
                               {ytEmbed && ytId ? (
                                 <div className="aspect-video w-full bg-black relative overflow-hidden">
-                                  {!useExternalInPreview && isPaidPlaying ? (
+                                  {!useExternalInPreview ? (
                                     <iframe
                                       src={ytEmbed}
                                       title={v.title}
                                       referrerPolicy="strict-origin-when-cross-origin"
-                                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                      allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                                       allowFullScreen
                                       className="w-full h-full border-0"
                                     />

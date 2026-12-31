@@ -723,8 +723,10 @@ export function FeedsAndChatTab({
                               return (
                                 <div className="aspect-video w-full">
                                   <iframe
-                                    src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}`}
+                                    src={`https://www.youtube.com/embed/${encodeURIComponent(ytId)}?rel=0&playsinline=1`}
                                     title={post.title}
+                                    referrerPolicy="strict-origin-when-cross-origin"
+                                    allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                                     allowFullScreen
                                     className="w-full h-full border-0"
                                   />

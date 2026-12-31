@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -27,6 +27,11 @@ import {
 } from '../data/storeCatalog';
 import { AppLanguage } from '../store';
 import { AdminRole, ProvinceDeliverySetting } from '../lib/communityTypes';
+import {
+  loadHelpAssistantChat,
+  saveHelpAssistantChat,
+} from '../lib/firestoreStore';
+import { formatChatDateTime } from '../lib/dateFormat';
 import { AllvaLogoConstellationBackdrop } from './AllvaLogoConstellationBackdrop';
 
 export interface PartnershipSubmission {
@@ -222,8 +227,8 @@ export function StoreAboutTab({
           </h3>
           <p className="text-sm text-slate-300 mt-1">
             {isEn
-              ? 'Collaborate with us across all 21 provinces of Angola or join our affiliate network.'
-              : 'Colabore connosco em qualquer província de Angola ou junte-se à rede de afiliados e divulgadores Tech for Makers.'}
+              ? 'Collaborate with us across the provinces AllvaTronics already serves or join our affiliate network.'
+              : 'Colabore connosco nas províncias que o serviço AllvaTronics já chegou ou junte-se à rede de afiliados e divulgadores Tech for Makers.'}
           </p>
         </div>
         <button
@@ -244,24 +249,60 @@ interface StoreChatMsg {
   id: string;
   sender: 'ai' | 'user';
   text: string;
+  createdAt?: string;
+  routeTarget?: string;
+}
+
+const ROUTE_LABELS: Record<string, { pt: string; en: string }> = {
+  store: { pt: 'Ir para Loja', en: 'Open Store' },
+  cart: { pt: 'Abrir Carrinho', en: 'Open Cart' },
+  locations: { pt: 'Ver Locais & Entrega', en: 'View Delivery Locations' },
+  partners: { pt: 'Ir para Parcerias', en: 'Open Partnerships' },
+  affiliate: { pt: 'Ir para Afiliados', en: 'Open Affiliates' },
+  courses: { pt: 'Ir para Cursos', en: 'Open Courses' },
+  feeds: { pt: 'Ir para Feeds & Chat', en: 'Open Feeds & Chat' },
+  editor: { pt: 'Abrir Editor / PCB / 3D', en: 'Open Editor / PCB / 3D' },
+  allvacreator: { pt: 'Abrir AllvaCreator 3D', en: 'Open AllvaCreator 3D' },
+  profile: { pt: 'Abrir Perfil & Segurança', en: 'Open Profile & Security' },
+  admin: { pt: 'Abrir Painel Admin', en: 'Open Admin Panel' },
+};
+
+function detectLocalRouteTarget(text: string): string | undefined {
+  const t = String(text || '').toLowerCase();
+  if (/(esquemat|pcb|gerber|bom|simula|multimet|osciloscop|editor|desenh|schematic)/.test(t)) return 'editor';
+  if (/(allvacreator|creator|modela|antena|caixa|gabinete|engenharia\s*reversa)/.test(t)) return 'allvacreator';
+  if (/(entreg|envio|provinc|shipping|delivery|lubango|luanda|frete|local)/.test(t)) return 'locations';
+  if (/(parcer|escol|universid|forneced|partner|school|trainer|formador)/.test(t)) return 'partners';
+  if (/(afiliad|comiss|codigo|affiliate|commission)/.test(t)) return 'affiliate';
+  if (/(curso|aula|gratis|pago|video|chamada|conferencia|course|class)/.test(t)) return 'courses';
+  if (/(feed|chat|comunidade|coment|community|forum)/.test(t)) return 'feeds';
+  if (/(carrinho|pagament|express|iban|bai|atlantico|fatura|payment|cart|checkout)/.test(t)) return 'cart';
+  if (/(loja|comprar|preco|produto|arduino|esp32|sensor|servo|store|buy|price)/.test(t)) return 'store';
+  if (/(admin|painel|utilizador)/.test(t)) return 'admin';
+  if (/(perfil|conta|2fa|seguranca|profile|account)/.test(t)) return 'profile';
+  return undefined;
 }
 
 export function StoreHelpPartnersTab({
   language,
+  userId,
   userRole = 'user',
   partnerships,
   affiliates,
   provinceDeliverySettings,
   onSubmitPartnership,
   onSubmitAffiliate,
+  onNavigateRoute,
 }: {
   language: AppLanguage;
+  userId?: string;
   userRole?: AdminRole;
   partnerships: PartnershipSubmission[];
   affiliates: AffiliateSubmission[];
   provinceDeliverySettings?: ProvinceDeliverySetting[];
   onSubmitPartnership: (entry: Omit<PartnershipSubmission, 'id' | 'createdAt'>) => Promise<void>;
   onSubmitAffiliate: (entry: Omit<AffiliateSubmission, 'id' | 'createdAt' | 'affiliateCode'>) => Promise<void>;
+  onNavigateRoute?: (target: string) => void;
 }) {
   const isEn = language === 'en';
   const isAdminUser = userRole === 'admin' || userRole === 'super_admin';
@@ -294,39 +335,92 @@ export function StoreHelpPartnersTab({
   const [provinceSearch, setProvinceSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState<'all' | 'Norte' | 'Centro' | 'Sul' | 'Leste'>('all');
 
-  // Floating Draggable Assistente IA state
+  // Floating Draggable Assistente IA state (isolated DB: help_assistant_chats/{uid})
   const [aiOpen, setAiOpen] = useState(false);
   const dragBoundsRef = useRef<HTMLDivElement>(null);
   const draggedRef = useRef(false);
-  const [chatMessages, setChatMessages] = useState<StoreChatMsg[]>(() => [
-    {
+  const helpHydratedRef = useRef(false);
+  const defaultWelcomeMsg = useMemo<StoreChatMsg>(
+    () => ({
       id: 'welcome-store-ai',
       sender: 'ai',
+      createdAt: new Date().toISOString(),
       text: isEn
-        ? 'Hello! I am the **AI Assistant**. Ask me about catalog items, nationwide shipping, payment methods, or becoming an Affiliate.'
-        : 'Olá! Sou o **Assistente IA**. Pergunte-me sobre produtos do catálogo, entregas nacionais, métodos de pagamentos ou como ser Afiliado AllvaTronics.',
-    },
-  ]);
+        ? 'Hello! I am the **AI Assistant**. Tell me what you need and I will guide you directly to the right tab: Store, Delivery Locations, Partnerships, Affiliates, Courses, Lab Editor, or AllvaCreator 3D.'
+        : 'Olá! Sou o **Assistente IA**. Diga o que procura e direciono-o diretamente para a aba certa: Loja, Locais & Entrega, Parcerias, Afiliados, Cursos, Editor ou AllvaCreator 3D.',
+    }),
+    [isEn]
+  );
+  const [chatMessages, setChatMessages] = useState<StoreChatMsg[]>([defaultWelcomeMsg]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    let active = true;
+    loadHelpAssistantChat(userId).then((loaded) => {
+      if (!active) return;
+      if (loaded.length > 0) {
+        setChatMessages(loaded);
+      } else {
+        setChatMessages([defaultWelcomeMsg]);
+      }
+      helpHydratedRef.current = true;
+    }).catch(() => {
+      helpHydratedRef.current = true;
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!helpHydratedRef.current) return;
+    if (chatMessages.some((m) => m.sender === 'user')) {
+      saveHelpAssistantChat(chatMessages, userId).catch(() => {});
+    }
+  }, [chatMessages, userId]);
+
+  const handleRouteClick = (target: string) => {
+    if (target === 'locations' || target === 'partners' || target === 'affiliate') {
+      setSubTab(target);
+      setAiOpen(false);
+      return;
+    }
+    if (onNavigateRoute) {
+      onNavigateRoute(target);
+      setAiOpen(false);
+    }
+  };
+
+  // Honor saved provinceDeliverySettings verbatim so Admin deletions immediately disappear!
   const mergedProvinces = useMemo(() => {
-    if (!provinceDeliverySettings || provinceDeliverySettings.length === 0) {
+    if (!Array.isArray(provinceDeliverySettings)) {
       return ANGOLA_PROVINCES;
     }
-    const overrideMap = new Map(provinceDeliverySettings.map((p) => [p.province, p]));
-    return ANGOLA_PROVINCES.map((base) => {
-      const ov = overrideMap.get(base.province);
-      if (!ov) return base;
+    const baseMap = new Map(ANGOLA_PROVINCES.map((p) => [p.province, p]));
+    return provinceDeliverySettings.map((ov) => {
+      const base = baseMap.get(ov.province);
+      if (base) {
+        return {
+          ...base,
+          hubCity: ov.hubCity || base.hubCity,
+          shippingKz: typeof ov.shippingKz === 'number' ? ov.shippingKz : base.shippingKz,
+          pickupSpotPt: ov.pickupSpotPt || base.pickupSpotPt,
+          pickupSpotEn: ov.pickupSpotPt || base.pickupSpotEn,
+          deliveryEtaPt: ov.deliveryEtaPt || base.deliveryEtaPt,
+          deliveryEtaEn: ov.deliveryEtaPt || base.deliveryEtaEn,
+        };
+      }
       return {
-        ...base,
-        hubCity: ov.hubCity || base.hubCity,
-        shippingKz: typeof ov.shippingKz === 'number' ? ov.shippingKz : base.shippingKz,
-        pickupSpotPt: ov.pickupSpotPt || base.pickupSpotPt,
-        pickupSpotEn: ov.pickupSpotPt || base.pickupSpotEn,
-        deliveryEtaPt: ov.deliveryEtaPt || base.deliveryEtaPt,
-        deliveryEtaEn: ov.deliveryEtaPt || base.deliveryEtaEn,
+        province: ov.province,
+        region: (ov.region || 'Sul') as 'Norte' | 'Centro' | 'Sul' | 'Leste',
+        hubCity: ov.hubCity || ov.province,
+        shippingKz: typeof ov.shippingKz === 'number' ? ov.shippingKz : 0,
+        pickupSpotPt: ov.pickupSpotPt || `Ponto de entrega em ${ov.province}`,
+        pickupSpotEn: ov.pickupSpotPt || `Delivery hub in ${ov.province}`,
+        deliveryEtaPt: ov.deliveryEtaPt || '2–5 dias úteis',
+        deliveryEtaEn: ov.deliveryEtaPt || '2–5 business days',
       };
     });
   }, [provinceDeliverySettings]);
@@ -443,6 +537,7 @@ export function StoreHelpPartnersTab({
       id: `${Date.now()}-u`,
       sender: 'user',
       text: question,
+      createdAt: new Date().toISOString(),
     };
     const nextHistory = [...chatMessages, userMsg];
     setChatMessages(nextHistory);
@@ -465,43 +560,51 @@ export function StoreHelpPartnersTab({
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.reply) {
         const lower = question.toLowerCase();
+        const routeTarget = detectLocalRouteTarget(lower);
         let fallbackReply = isEn
-          ? 'AllvaTronics Pro has: **Schematic/PCB Editor** (with new parts + OLED SSD1306/SH1106 + magnetic multimeter), **AllvaCreator 3D**, **Store** (21 Angola provinces, free Lubango pickup), **Courses** (Free & Paid live calls), **Affiliates (ALLVA-XXXX)**, **Partnerships**, **Feeds & Chat**, and **Admin**. Payments: Multicaixa Express (975 341 864), Atlântico/BAI IBAN.'
-          : 'A AllvaTronics Pro inclui: **Editor Esquemático/PCB** (com novos componentes + OLED SSD1306/SH1106 + multímetro magnético), **AllvaCreator 3D**, **Loja** (21 províncias de Angola, levantamento gratuito em Lubango), **Cursos** (Grátis e Pagos ao vivo), **Afiliados (ALLVA-XXXX)**, **Parcerias**, **Feeds & Chat** e **Admin**. Pagamentos: Multicaixa Express (975 341 864), IBAN Atlântico/BAI.';
-        if (/(esquemat|pcb|gerber|bom|multimet|editor|schematic)/.test(lower)) {
+          ? 'AllvaTronics Pro includes: **Schematic/PCB Editor**, **AllvaCreator 3D**, **Store** (explore the provinces AllvaTronics already serves!), **Courses** (Free & Paid), **Affiliates (ALLVA-XXXX)**, **Partnerships**, **Feeds & Chat**, and **Admin**.'
+          : 'A AllvaTronics Pro inclui: **Editor Esquemático/PCB**, **AllvaCreator 3D**, **Loja** (conheça as províncias que o serviço AllvaTronics já chegou!), **Cursos** (Grátis e Pagos), **Afiliados (ALLVA-XXXX)**, **Parcerias**, **Feeds & Chat** e **Admin**.';
+        if (routeTarget === 'editor') {
           fallbackReply = isEn
-            ? 'Go to the **Editor** tab to design schematics, run live simulation with the magnetic **Digital Multimeter**, switch to **PCB 2D / 3D**, and export **Gerber, SVG, PNG, PDF or BOM**.'
-            : 'Aceda ao **Editor** para desenhar esquemáticos, simular em tempo real com o **Multímetro Digital** magnético, alternar para **PCB 2D / 3D** e exportar **Gerber, SVG, PNG, PDF ou BOM**.';
-        } else if (/(allvacreator|creator|3d|antena)/.test(lower)) {
+            ? 'Go to the **Editor** tab to design schematics, use live **Multimeter / Ammeter / Voltmeter / Oscilloscope** displays, switch to **PCB 2D / 3D**, and export **Gerber / BOM**.'
+            : 'Aceda ao **Editor** para desenhar esquemáticos, usar **Multímetro / Amperímetro / Voltímetro / Osciloscópio**, alternar para **PCB 2D / 3D** e exportar **Gerber / BOM**.';
+        } else if (routeTarget === 'allvacreator') {
           fallbackReply = isEn
-            ? 'Open **AllvaCreator** for real-scale 3D modeling with automatic camera framing, detailed +/−/signal wire breakdowns, and multi-angle 3D labels.'
-            : 'Abra o **AllvaCreator** para modelagem 3D em dimensões reais com enquadramento automático da câmara, fios detalhados (+/−/sinal) e legendas visíveis em vários ângulos.';
-        } else if (/(parcer|escol|forneced|partner|school|formador|trainer)/.test(lower)) {
+            ? 'Open **AllvaCreator 3D** for realistic grounded modeling. Turn on **Reverse Engineering** to show wiring connections and pin-to-pin guidance.'
+            : 'Abra o **AllvaCreator 3D** para modelagem realista. Ative **Engenharia Reversa** para mostrar os fios e orientações pino-a-pino.';
+        } else if (routeTarget === 'locations') {
           fallbackReply = isEn
-            ? 'We partner with schools, universities, component suppliers, provincial hubs, and course trainers. Submit your details in **Store → Partnerships**!'
-            : 'Fazemos parcerias com escolas, universidades, fornecedores, pontos provinciais e formadores. Envie os seus dados em **Loja → Parcerias**!';
-        } else if (/(afiliad|comiss|affiliate|commission)/.test(lower)) {
+            ? 'Explore the provinces AllvaTronics already serves in **Help & Partnerships → Delivery Locations**!'
+            : 'Conheça as províncias que o serviço AllvaTronics já chegou em **Ajuda & Parcerias → Locais & Entrega**!';
+        } else if (routeTarget === 'partners') {
           fallbackReply = isEn
-            ? 'Our Affiliate Program gives you a unique code (**ALLVA-XXXX**) and automatic commissions based on category/product rates. Creating an account redirects you directly to the **Affiliates** tab!'
-            : 'O Programa de Afiliados atribui um código único (**ALLVA-XXXX**) e comissões automáticas por categoria/produto. Ao criar conta é redirecionado diretamente para a aba **Afiliados**!';
-        } else if (/(curso|aula|video|chamada|course|call)/.test(lower)) {
+            ? 'Submit your school, supplier, hub, or trainer proposal in **Help & Partnerships → Partnerships**!'
+            : 'Envie a sua proposta de escola, fornecedor, ponto ou formador em **Ajuda & Parcerias → Parcerias**!';
+        } else if (routeTarget === 'affiliate') {
           fallbackReply = isEn
-            ? 'Open **Courses** for Free embedded video lessons (auto-language PT/EN suggestions) and Paid trainer-led courses with live voice/video/conference rooms.'
-            : 'Abra **Cursos** para aulas grátis com vídeo embutido (sugestões automáticas no idioma selecionado) e cursos pagos com chamadas ao vivo de voz/vídeo/conferência.';
+            ? 'Our Affiliate Program gives you code **ALLVA-XXXX** and category commissions. Open **Help & Partnerships → Affiliate**!'
+            : 'O Programa de Afiliados gera o seu código **ALLVA-XXXX** e comissões por categoria. Abra **Ajuda & Parcerias → Afiliado**!';
+        } else if (routeTarget === 'courses') {
+          fallbackReply = isEn
+            ? 'Open **Courses** for Free video lessons and Paid trainer-led courses with live rooms.'
+            : 'Abra **Cursos** para aulas grátis em vídeo e cursos pagos com chamadas ao vivo.';
         }
         setChatMessages((prev) => [
           ...prev,
-          { id: `${Date.now()}-a`, sender: 'ai', text: fallbackReply },
+          { id: `${Date.now()}-a`, sender: 'ai', text: fallbackReply, createdAt: new Date().toISOString(), routeTarget },
         ]);
         return;
       }
 
+      const detectedTarget = data.routeTarget || detectLocalRouteTarget(`${question} ${data.reply}`);
       setChatMessages((prev) => [
         ...prev,
         {
           id: `${Date.now()}-a`,
           sender: 'ai',
           text: String(data.reply),
+          createdAt: new Date().toISOString(),
+          routeTarget: detectedTarget,
         },
       ]);
     } catch (err: any) {
@@ -510,6 +613,7 @@ export function StoreHelpPartnersTab({
         {
           id: `${Date.now()}-err`,
           sender: 'ai',
+          createdAt: new Date().toISOString(),
           text:
             err?.name === 'AbortError'
               ? isEn
@@ -530,26 +634,42 @@ export function StoreHelpPartnersTab({
     }
   };
 
-  const preparedAnswers: Record<string, string> = isEn
+  const preparedAnswers: Record<string, { text: string; routeTarget: string }> = isEn
     ? {
-        'How much are Arduino UNO, ESP32 & Servo SG90?':
-          'Official AllvaTronics prices:\n• Arduino UNO Compatible: 13.500 AOA\n• ESP32 DevKit WROOM-32: 15.850 AOA\n• Servo Motor SG90: 7.000 AOA\nYou can add them directly from the **Loja** tab.',
-        'What are the AllvaTronics Lubango HQ contacts?':
-          'Headquarters: **Lubango, Huíla, Angola**\n• Phone / WhatsApp: +244 946 644 558 | +244 954 847 832\n• Email: allvatronics@gmail.com\n• Social: @allvatronics',
-        'How does delivery work across Angola?':
-          'We deliver across all **21 provinces of Angola**, dispatched from Lubango and partner hubs. Huíla deliveries are free; neighboring southern provinces and national destinations show exact fees at checkout.',
-        'How can I join as an AllvaTronics Affiliate?':
-          'Open the **Afiliados** form right inside **Ajuda & Parcerias**, fill in your details and submit. You receive your personal referral code immediately to earn commissions on every sale by category.',
+        'How much are Arduino UNO, ESP32 & Servo SG90?': {
+          routeTarget: 'store',
+          text: 'Official AllvaTronics prices:\n• Arduino UNO Compatible: 13.500 AOA\n• ESP32 DevKit WROOM-32: 15.850 AOA\n• Servo Motor SG90: 7.000 AOA\nUse the button below to browse the **Store**.',
+        },
+        'What are the AllvaTronics Lubango HQ contacts?': {
+          routeTarget: 'locations',
+          text: 'Headquarters: **Lubango, Huíla, Angola**\n• Phone / WhatsApp: +244 946 644 558 | +244 954 847 832\n• Email: allvatronics@gmail.com\n• Social: @allvatronics',
+        },
+        'Which provinces does AllvaTronics already serve?': {
+          routeTarget: 'locations',
+          text: 'Explore the provinces AllvaTronics already serves! The list below is updated live by the Admin with exact pickup spots, fees, and ETAs.',
+        },
+        'How can I join as an AllvaTronics Affiliate?': {
+          routeTarget: 'affiliate',
+          text: 'Open the **Affiliate** form inside **Help & Partnerships**, fill in your details and submit to receive your personal referral code immediately.',
+        },
       }
     : {
-        'Quanto custam o Arduino UNO, ESP32 e Servo SG90?':
-          'Preços oficiais da AllvaTronics:\n• Arduino UNO Compatível: 13.500 AOA\n• ESP32 DevKit WROOM-32: 15.850 AOA\n• Servo Motor SG90: 7.000 AOA\nPode adicionar qualquer um diretamente na aba **Loja**.',
-        'Quais são os contactos e sede da AllvaTronics?':
-          'Sede: **Lubango, Huíla, Angola**\n• Telefone / WhatsApp: +244 946 644 558 | +244 954 847 832\n• E-mail: allvatronics@gmail.com\n• Redes sociais: @allvatronics',
-        'Como funcionam as entregas nas 21 províncias?':
-          'Fazemos entregas em todas as **21 províncias de Angola** a partir de Lubango e parceiros nacionais. Na Huíla a entrega é gratuita e para as restantes províncias o valor exato aparece no carrinho ao finalizar a encomenda.',
-        'Como funciona o programa Afiliado AllvaTronics?':
-          'Preencha o formulário **Afiliados** nesta aba de **Ajuda & Parcerias**. Ao submeter, recebe imediatamente o seu código pessoal para divulgar e ganhar comissão por categoria em cada venda confirmada.',
+        'Quanto custam o Arduino UNO, ESP32 e Servo SG90?': {
+          routeTarget: 'store',
+          text: 'Preços oficiais da AllvaTronics:\n• Arduino UNO Compatível: 13.500 AOA\n• ESP32 DevKit WROOM-32: 15.850 AOA\n• Servo Motor SG90: 7.000 AOA\nClique abaixo para abrir diretamente a **Loja**.',
+        },
+        'Quais são os contactos e sede da AllvaTronics?': {
+          routeTarget: 'locations',
+          text: 'Sede: **Lubango, Huíla, Angola**\n• Telefone / WhatsApp: +244 946 644 558 | +244 954 847 832\n• E-mail: allvatronics@gmail.com\n• Redes sociais: @allvatronics',
+        },
+        'Em quais províncias a AllvaTronics já chegou?': {
+          routeTarget: 'locations',
+          text: 'Conheça as províncias que o serviço AllvaTronics já chegou! A lista em **Locais & Entrega** é atualizada em tempo real pelo Admin.',
+        },
+        'Como funciona o programa Afiliado AllvaTronics?': {
+          routeTarget: 'affiliate',
+          text: 'Preencha o formulário **Afiliado** nesta aba de **Ajuda & Parcerias**. Ao submeter, recebe imediatamente o seu código pessoal para ganhar comissão em cada venda confirmada.',
+        },
       };
 
   const quickPrompts = Object.keys(preparedAnswers);
@@ -560,10 +680,11 @@ export function StoreHelpPartnersTab({
     const prepared = preparedAnswers[question];
     if (prepared) {
       const now = Date.now();
+      const nowIso = new Date().toISOString();
       setChatMessages((prev) => [
         ...prev,
-        { id: `${now}-u`, sender: 'user', text: question },
-        { id: `${now + 1}-a`, sender: 'ai', text: prepared },
+        { id: `${now}-u`, sender: 'user', text: question, createdAt: nowIso },
+        { id: `${now + 1}-a`, sender: 'ai', text: prepared.text, routeTarget: prepared.routeTarget, createdAt: nowIso },
       ]);
       if (!overrideText) setChatInput('');
       window.setTimeout(() => {
@@ -687,6 +808,21 @@ export function StoreHelpPartnersTab({
                       <div className="prose prose-invert prose-sm max-w-none">
                         <Markdown>{msg.text}</Markdown>
                       </div>
+                      {msg.sender === 'ai' && msg.routeTarget && ROUTE_LABELS[msg.routeTarget] && (
+                        <button
+                          type="button"
+                          onClick={() => handleRouteClick(msg.routeTarget!)}
+                          className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                        >
+                          <span>{isEn ? ROUTE_LABELS[msg.routeTarget].en : ROUTE_LABELS[msg.routeTarget].pt}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
+                      {msg.createdAt && (
+                        <div className={`mt-1 text-[9px] font-mono ${msg.sender === 'user' ? 'text-white/75 text-right' : 'text-slate-500'}`}>
+                          {formatChatDateTime(msg.createdAt)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1158,13 +1294,13 @@ export function StoreHelpPartnersTab({
               <div>
                 <h2 className="text-base font-semibold text-white">
                   {isEn
-                    ? 'Deliveries Across All 21 Provinces of Angola'
-                    : 'Entregas em Todo o Território Nacional (21 Províncias)'}
+                    ? 'Explore the provinces AllvaTronics already serves!'
+                    : 'Conheça as províncias que o serviço AllvaTronics já chegou!'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {isEn
-                    ? 'Dispatched from our Lubango headquarters with partner support across every province.'
-                    : 'Expedição a partir da sede no Lubango (Huíla) para todas as províncias de Angola.'}
+                    ? 'Dispatched from our Lubango headquarters to the active provinces listed below.'
+                    : 'Expedição a partir da sede no Lubango (Huíla) para as províncias ativas listadas abaixo.'}
                 </p>
               </div>
             </div>

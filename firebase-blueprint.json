@@ -133,7 +133,7 @@
     },
     "AllvaCreatorChat": {
       "title": "AllvaCreatorChat",
-      "description": "Allva AI (AllvaCreator 3D CAD) chat history per user",
+      "description": "Legacy Allva AI (AllvaCreator 3D CAD) chat history per user",
       "type": "object",
       "properties": {
         "messages": {
@@ -145,6 +145,63 @@
         }
       },
       "required": ["messages", "updatedAt"]
+    },
+    "SchematicPcbAiChat": {
+      "title": "SchematicPcbAiChat",
+      "description": "Isolated Schematic & PCB AI Assistant conversation history per user",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array"
+        },
+        "context": {
+          "type": "string",
+          "enum": ["schematic_pcb"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["messages", "context", "updatedAt"]
+    },
+    "AllvaCreatorAiChat": {
+      "title": "AllvaCreatorAiChat",
+      "description": "Isolated Allva AI (AllvaCreator 3D) conversation history per user",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array"
+        },
+        "context": {
+          "type": "string",
+          "enum": ["allvacreator_3d"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["messages", "context", "updatedAt"]
+    },
+    "HelpAssistantChat": {
+      "title": "HelpAssistantChat",
+      "description": "Isolated Help & Partnerships AI Assistant conversation history per user",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array"
+        },
+        "context": {
+          "type": "string",
+          "enum": ["help_partners"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["messages", "context", "updatedAt"]
     },
     "UserQuota": {
       "title": "UserQuota",
@@ -435,7 +492,19 @@
     },
     "/allvacreator_chats/{userId}": {
       "schema": "AllvaCreatorChat",
-      "description": "Allva AI (AllvaCreator 3D) conversation histories per user"
+      "description": "Legacy Allva AI (AllvaCreator 3D) conversation histories per user"
+    },
+    "/schematic_pcb_ai_chats/{userId}": {
+      "schema": "SchematicPcbAiChat",
+      "description": "Isolated Schematic & PCB AI Assistant conversation histories per user"
+    },
+    "/allvacreator_ai_chats/{userId}": {
+      "schema": "AllvaCreatorAiChat",
+      "description": "Isolated Allva AI (AllvaCreator 3D) conversation histories per user"
+    },
+    "/help_assistant_chats/{userId}": {
+      "schema": "HelpAssistantChat",
+      "description": "Isolated Help & Partnerships AI Assistant conversation histories per user"
     },
     "/user_quotas/{userId}": {
       "schema": "UserQuota",

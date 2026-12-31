@@ -3013,10 +3013,14 @@ export function CanvasEditor() {
                     </ProtoboardPinContext.Provider>
 
                     <Group
-                      x={0}
+                      x={
+                        comp.componentType === "led" || comp.componentType === "led_rgb"
+                          ? -14
+                          : 0
+                      }
                       y={
                         comp.componentType === "digital_multimeter"
-                          ? -90
+                          ? -106
                           : comp.componentType === "arduino_uno"
                             ? -106
                             : comp.componentType === "raspberry_pi"
@@ -3025,31 +3029,36 @@ export function CanvasEditor() {
                                 ? -70
                                 : comp.componentType === "motor_driver"
                                   ? -62
-                                  : comp.componentType === "gps"
-                                    ? -44
-                                    : comp.componentType === "gas_sensor"
-                                      ? -44
-                                      : comp.componentType === "ultrasonic"
-                                        ? -38
-                                        : comp.componentType === "servo_motor"
-                                          ? -38
-                                          : -30
+                                  : comp.componentType === "led"
+                                    ? -68
+                                    : comp.componentType === "led_rgb"
+                                      ? -54
+                                      : comp.componentType === "transformer"
+                                        ? -54
+                                        : comp.componentType === "bridge_rectifier" || comp.componentType === "audio_amp"
+                                          ? -48
+                                          : comp.componentType === "gps" || comp.componentType === "gas_sensor" || comp.componentType === "microphone" || comp.componentType === "temp_sensor" || comp.componentType === "voltage_reg" || comp.componentType === "optocoupler" || comp.componentType === "current_sensor"
+                                            ? -44
+                                            : comp.componentType === "ultrasonic" || comp.componentType === "servo_motor"
+                                              ? -38
+                                              : -30
                       }
                       rotation={-comp.rotation}
                     >
                       <Text
                         text={comp.name || ""}
-                        fill="#9ca3af"
-                        fontSize={12}
+                        fill="#cbd5e1"
+                        fontSize={11.5}
                         fontFamily="monospace"
+                        fontStyle="bold"
                         align="center"
                       />
                       {!!comp.value && (
                         <Text
                           text={comp.value}
-                          y={14}
+                          y={13}
                           fill="#4ade80"
-                          fontSize={12}
+                          fontSize={10.5}
                           fontFamily="monospace"
                         />
                       )}
@@ -3281,6 +3290,10 @@ export function CanvasEditor() {
                           const unoTopLabels = ["GND", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
                           const unoPwrLabels = ["RST", "3V3", "5V", "GND", "GND", "VIN"];
                           const unoAnalogLabels = ["A0", "A1", "A2", "A3", "A4", "A5"];
+                          const isLightBoard = boardTheme === "light";
+                          const silkStroke = isLightBoard ? "#0f172a" : "#ffffff";
+                          const silkText = isLightBoard ? "#0f172a" : "#e2e8f0";
+                          const silkSub = isLightBoard ? "#334155" : "#94a3b8";
                           const padColor = layer === "bottom" ? "#60a5fa" : "#d4af37";
                           return (
                              <Group x={x} y={y} rotation={rotation} draggable={false}>
@@ -3290,8 +3303,8 @@ export function CanvasEditor() {
                                   y={cy - h/2}
                                   width={w}
                                   height={h}
-                                  fill={isUno ? "rgba(0, 115, 120, 0.14)" : isPi ? "rgba(22, 101, 52, 0.14)" : "rgba(255,255,255,0.02)"}
-                                  stroke="white"
+                                  fill={isUno ? (isLightBoard ? "rgba(0, 115, 120, 0.16)" : "rgba(0, 115, 120, 0.14)") : isPi ? "rgba(22, 101, 52, 0.14)" : isLightBoard ? "rgba(15,23,42,0.03)" : "rgba(255,255,255,0.02)"}
+                                  stroke={silkStroke}
                                   strokeWidth={1.6}
                                   cornerRadius={isUno || isPi ? 6 : 2}
                                 />
@@ -3300,32 +3313,32 @@ export function CanvasEditor() {
                                     {/* Mounting holes */}
                                     {[[-88, -52], [76, -52], [-88, 52], [76, 52]].map(([hx, hy], idx) => (
                                       <Group key={`mh-${idx}`} x={hx} y={hy}>
-                                        <Circle radius={4.5} stroke="#e2e8f0" strokeWidth={1.1} />
+                                        <Circle radius={4.5} stroke={silkStroke} strokeWidth={1.1} />
                                         <Circle radius={2.4} fill="#0f0f13" />
                                       </Group>
                                     ))}
                                     {/* USB-B & Barrel Jack outlines */}
-                                    <Rect x={-106} y={-34} width={28} height={26} stroke="#cbd5e1" strokeWidth={1.2} fill="rgba(148,163,184,0.12)" cornerRadius={2} />
-                                    <Text text="USB" x={-102} y={-24} fontSize={7} fill="#cbd5e1" />
-                                    <Rect x={-104} y={10} width={26} height={22} stroke="#cbd5e1" strokeWidth={1.2} fill="rgba(15,23,42,0.45)" cornerRadius={2} />
-                                    <Text text="UNO R3" x={-18} y={-8} fontSize={10} fontStyle="bold" fill="#e2e8f0" />
-                                    <Text text="POWER" x={-64} y={32} fontSize={6} fontStyle="bold" fill="#fca5a5" />
-                                    <Text text="ANALOG IN" x={18} y={32} fontSize={6} fontStyle="bold" fill="#c4b5fd" />
+                                    <Rect x={-106} y={-34} width={28} height={26} stroke={silkSub} strokeWidth={1.2} fill={isLightBoard ? "rgba(71,85,105,0.16)" : "rgba(148,163,184,0.12)"} cornerRadius={2} />
+                                    <Text text="USB" x={-102} y={-24} fontSize={7} fill={silkText} />
+                                    <Rect x={-104} y={10} width={26} height={22} stroke={silkSub} strokeWidth={1.2} fill={isLightBoard ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.45)"} cornerRadius={2} />
+                                    <Text text="UNO R3" x={-18} y={-8} fontSize={10} fontStyle="bold" fill={silkText} />
+                                    <Text text="POWER" x={-64} y={32} fontSize={6} fontStyle="bold" fill={isLightBoard ? "#b91c1c" : "#fca5a5"} />
+                                    <Text text="ANALOG IN" x={18} y={32} fontSize={6} fontStyle="bold" fill={isLightBoard ? "#6d28d9" : "#c4b5fd"} />
                                     {/* Pin labels */}
                                     {unoTopLabels.map((lbl, i) => (
-                                      <Text key={`ut-${i}`} text={lbl} x={-70 + i * 10} y={-44} fontSize={5.5} fill={lbl === "GND" ? "#38bdf8" : "#e2e8f0"} rotation={0} width={10} align="center" />
+                                      <Text key={`ut-${i}`} text={lbl} x={-70 + i * 10} y={-44} fontSize={5.5} fill={lbl === "GND" ? (isLightBoard ? "#0369a1" : "#38bdf8") : silkText} rotation={0} width={10} align="center" />
                                     ))}
                                     {unoPwrLabels.map((lbl, i) => (
-                                      <Text key={`up-${i}`} text={lbl} x={-70 + i * 10} y={40} fontSize={4.8} fill={lbl === "5V" || lbl === "VIN" ? "#fca5a5" : lbl === "3V3" ? "#fcd34d" : "#7dd3fc"} width={11} align="center" />
+                                      <Text key={`up-${i}`} text={lbl} x={-70 + i * 10} y={40} fontSize={4.8} fill={lbl === "5V" || lbl === "VIN" ? (isLightBoard ? "#b91c1c" : "#fca5a5") : lbl === "3V3" ? (isLightBoard ? "#b45309" : "#fcd34d") : (isLightBoard ? "#0369a1" : "#7dd3fc")} width={11} align="center" />
                                     ))}
                                     {unoAnalogLabels.map((lbl, i) => (
-                                      <Text key={`ua-${i}`} text={lbl} x={10 + i * 10} y={40} fontSize={5.5} fontStyle="bold" fill="#ddd6fe" width={10} align="center" />
+                                      <Text key={`ua-${i}`} text={lbl} x={10 + i * 10} y={40} fontSize={5.5} fontStyle="bold" fill={isLightBoard ? "#5b21b6" : "#ddd6fe"} width={10} align="center" />
                                     ))}
                                   </>
                                 )}
                                 {/* Silkscreen component value hint for other large boards */}
                                 {!isUno && value && (
-                                  <Text text={String(value)} x={cx - w/2 + 4} y={cy - 5} width={w - 8} align="center" fontSize={7} fill="#94a3b8" listening={false} />
+                                  <Text text={String(value)} x={cx - w/2 + 4} y={cy - 5} width={w - 8} align="center" fontSize={7} fill={silkSub} listening={false} />
                                 )}
                                 {/* Crisp non-overlapping annular rings */}
                                 {pins && pins.map((p, i) => {
@@ -3482,7 +3495,7 @@ export function CanvasEditor() {
                     <Group x={minX} y={minY - 14} rotation={-comp.rotation}>
                       <Text
                         text={comp.name || ""}
-                        fill="#e2e8f0"
+                        fill={boardTheme === "light" ? "#0f172a" : "#e2e8f0"}
                         fontSize={11}
                         fontFamily="monospace"
                         fontStyle="bold"

@@ -150,6 +150,16 @@ export const pinMap: Record<string, Point[]> = {
   optocoupler: [{x: -25, y: -10}, {x: -25, y: 10}, {x: 25, y: -10}, {x: 25, y: 10}]
 };
 
+// Exact 3D header coordinates matching ArduinoUno3DInner female headers in Meshes3D.tsx
+export const ARDUINO_UNO_3D_PINS: Point[] = [
+  // 14 Digital header pins: group [4, 3.8, -38], hx = -27 + i * 4.15
+  ...Array.from({ length: 14 }).map((_, i) => ({ x: 4 + (-27 + i * 4.15), y: -38 })),
+  // 6 Power header pins: group [-14, 3.8, 38], hx = -10.5 + i * 4.2
+  ...Array.from({ length: 6 }).map((_, i) => ({ x: -14 + (-10.5 + i * 4.2), y: 38 })),
+  // 6 Analog header pins: group [26, 3.8, 38], hx = -10.5 + i * 4.2
+  ...Array.from({ length: 6 }).map((_, i) => ({ x: 26 + (-10.5 + i * 4.2), y: 38 })),
+];
+
 export const pcbPinMap: Record<string, Point[]> = {
   transistor: [{x: -10, y: 0}, {x: 0, y: 0}, {x: 10, y: 0}],
   transistor_pnp: [{x: -10, y: 0}, {x: 0, y: 0}, {x: 10, y: 0}],
@@ -270,7 +280,7 @@ export const pcbPinMap: Record<string, Point[]> = {
   dht11: [{x:-10, y:20}, {x:0, y:20}, {x:10, y:20}],
   hc05: [{x:-25, y:24}, {x:-15, y:24}, {x:-5, y:24}, {x:5, y:24}, {x:15, y:24}, {x:25, y:24}],
   ultrasonic: [{x:-15, y:18}, {x:-5, y:18}, {x:5, y:18}, {x:15, y:18}],
-  // Exact 26-pin parity with schematic pinMap.arduino_uno (14 Digital + 6 Power + 6 Analog A0-A5)
+  // Exact 3D header coordinates aligned 1:1 with ArduinoUno3DInner female headers
   arduino_uno: [
     ...Array.from({length: 14}).map((_, i) => ({x: -65 + i * 10, y: -52})),
     ...Array.from({length: 6}).map((_, i) => ({x: -65 + i * 10, y: 52})),

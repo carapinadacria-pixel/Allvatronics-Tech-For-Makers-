@@ -375,9 +375,34 @@ export function simulateDC(
             : comp.componentType === "battery" || comp.componentType === "battery_9v" ? "9"
               : comp.componentType === "cr2032" ? "3" : "5";
         let v = parseValue(vStr, 5);
+        const waveformMap: Record<string, any> = ((window as any)._circuitWaveforms = (window as any)._circuitWaveforms || {});
         if (comp.componentType === "ac_source") {
-          const f = 1; // 1 Hz for visual display
-          v = v * Math.sin(2 * Math.PI * f * t);
+          const freqHz = Math.max(0.1, parseFloat(String(comp.customProps?.frequency ?? 50)) || 50);
+          const phaseDeg = parseFloat(String(comp.customProps?.phase ?? 0)) || 0;
+          const offsetV = parseFloat(String(comp.customProps?.dcOffset ?? 0)) || 0;
+          const isPeak = comp.customProps?.voltageMode === "Peak";
+          const vAmp = isPeak ? v : v * Math.SQRT2;
+          const vRms = isPeak ? v / Math.SQRT2 : v;
+          const visualFreq = freqHz <= 5 ? freqHz : 1.0; // smooth slow visual oscillation for 50/60Hz while preserving exact spec
+          const phaseRad = (phaseDeg * Math.PI) / 180;
+          waveformMap[comp.id] = {
+            type: "ac",
+            amplitude: vAmp,
+            vrms: vRms,
+            freqHz,
+            phaseDeg,
+            offsetV,
+          };
+          v = offsetV + vAmp * Math.sin(2 * Math.PI * visualFreq * t + phaseRad);
+        } else {
+          waveformMap[comp.id] = {
+            type: "dc",
+            amplitude: v,
+            vrms: Math.abs(v),
+            freqHz: 0,
+            phaseDeg: 0,
+            offsetV: v,
+          };
         }
 
         if (n1 === n2) {
@@ -988,7 +1013,23 @@ export function simulateDC(
           const cleanV = Math.abs(vDiff) < 1e-7 ? 0 : vDiff;
           if (comp.componentType === "oscilloscope") {
             const rawMap: Record<string, number> = ((window as any)._circuitVoltagesRaw = (window as any)._circuitVoltagesRaw || {});
+            const wfMap: Record<string, any> = ((window as any)._circuitWaveforms = (window as any)._circuitWaveforms || {});
             rawMap[comp.id] = cleanV;
+            const acSrc = elements.find(
+              (e) => e.type === "component" && (e as ComponentEntity).componentType === "ac_source"
+            ) as ComponentEntity | undefined;
+            if (acSrc && wfMap[acSrc.id]) {
+              wfMap[comp.id] = { ...wfMap[acSrc.id] };
+            } else {
+              wfMap[comp.id] = {
+                type: "dc",
+                amplitude: cleanV,
+                vrms: Math.abs(cleanV),
+                freqHz: 0,
+                phaseDeg: 0,
+                offsetV: cleanV,
+              };
+            }
             readings[comp.id] = formatSimValue(cleanV, "V");
           } else {
             const hasAnyACSource = elements.some(

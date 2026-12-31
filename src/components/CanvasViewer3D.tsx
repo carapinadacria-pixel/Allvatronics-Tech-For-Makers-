@@ -14,7 +14,7 @@ import { EffectComposer, Bloom, N8AO } from "@react-three/postprocessing";
 import { useEditor } from "../store";
 import { Point } from "../types";
 import { simulateDC } from "../lib/simulator";
-import { pinMap, getPcbComponentPins } from "../lib/pinmap";
+import { pinMap, getPcbComponentPins, ARDUINO_UNO_3D_PINS } from "../lib/pinmap";
 import { stepMcuSimulation, stopAllMcus } from "../lib/mcuRunner";
 import { getComponentPhysicalDimensions } from "../lib/dimensions3d";
 import { snapPointToProtoboardHole } from "../lib/protoboard_snap";
@@ -1980,8 +1980,10 @@ export function PcbPcbComponentItem({
   );
 
   const absoluteY = layer === "bottom" ? -1.6 : 0;
-  // Generic Pads for PCB components
-  const pins = getPcbComponentPins({ componentType: compType, name: el.name, customProps: (el as any).customProps });
+  // Generic Pads for PCB components (use exact 3D header coords for Arduino UNO)
+  const pins = compType === "arduino_uno"
+    ? ARDUINO_UNO_3D_PINS
+    : getPcbComponentPins({ componentType: compType, name: el.name, customProps: (el as any).customProps });
   const isSMD = ["smd", "sot23", "sop", "soic", "cr2032", "gps_pcb", "accelerometer_pcb", "gas_sensor_pcb", "ldr_smd", "ntc_smd", "qfp", "bga"].includes(compType);
   const phys = getComponentPhysicalDimensions(compType, w || 20, d || 20);
   

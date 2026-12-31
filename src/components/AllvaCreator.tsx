@@ -3091,11 +3091,60 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
         scale: part.scale || part.transform?.scale || [10, 5, 10],
       },
     }));
+    // Anti-floating contact check: pull isolated solid parts within contact gap onto nearest solid neighbor
+    const isWireName = (nm?: string) => /(fio|wire|cabo|cable|vcc|gnd|sinal|signal|\+|−|-)/i.test(nm || "");
+    const getRadius = (p: any) => {
+      const s = p.transform?.scale || [1, 1, 1];
+      return Math.max(0.25, Math.min(Math.max(s[0], s[1], s[2]) * 0.5, 18));
+    };
+    const anchoredParts = newParts.map((part, idx) => {
+      if (newParts.length < 2 || part.shapeType === "tube_curve" || isWireName(part.name)) return part;
+      const pos = part.transform.position as [number, number, number];
+      const rSelf = getRadius(part);
+      let minDist = Infinity;
+      let nearestPos: [number, number, number] | null = null;
+      let nearestR = 0;
+      for (let j = 0; j < newParts.length; j++) {
+        if (j === idx) continue;
+        const other = newParts[j];
+        if (other.shapeType === "tube_curve" && isWireName(other.name)) continue;
+        const opos = other.transform.position as [number, number, number];
+        const dist = Math.hypot(pos[0] - opos[0], pos[1] - opos[1], pos[2] - opos[2]);
+        const rOther = getRadius(other);
+        const surfaceGap = dist - (rSelf + rOther);
+        if (surfaceGap < minDist) {
+          minDist = surfaceGap;
+          nearestPos = opos;
+          nearestR = rOther;
+        }
+      }
+      // If a small/detail part is clearly floating in mid-air (gap between 0.8 and 16 units), snap gently to neighbor surface
+      if (nearestPos && minDist > 0.8 && minDist < 16 && rSelf <= Math.max(nearestR, 6)) {
+        const dx = pos[0] - nearestPos[0];
+        const dy = pos[1] - nearestPos[1];
+        const dz = pos[2] - nearestPos[2];
+        const len = Math.max(0.001, Math.hypot(dx, dy, dz));
+        const targetDist = Math.max(0.1, (nearestR + rSelf) * 0.82);
+        return {
+          ...part,
+          transform: {
+            ...part.transform,
+            position: [
+              Number((nearestPos[0] + (dx / len) * targetDist).toFixed(2)),
+              Number((nearestPos[1] + (dy / len) * targetDist).toFixed(2)),
+              Number((nearestPos[2] + (dz / len) * targetDist).toFixed(2)),
+            ] as [number, number, number],
+          },
+        };
+      }
+      return part;
+    });
+
     if (replace) {
-      setParts(newParts);
+      setParts(anchoredParts);
       if (newProjectName) {
         setProjectName(newProjectName.toUpperCase());
-        setProjectDesc(`Design 3D Realista: ${newProjectName.toUpperCase()}`);
+        setProjectDesc(`${isEn ? "Realistic 3D Design" : "Design 3D Realista"}: ${newProjectName.toUpperCase()}`);
       }
       if (!isPartial) {
         setSelectedPart(null);
@@ -3103,7 +3152,7 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
         setExplodeFactor(0);
       }
     } else {
-      setParts((prev) => [...prev, ...newParts]);
+      setParts((prev) => [...prev, ...anchoredParts]);
     }
   };
 
@@ -3122,8 +3171,17 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
   }, [parts, setCreatorPartsContext]);
 
   const displayParts = useMemo(() => {
-    if (!showReverseEng || explodeFactor <= 0.005 || parts.length === 0) {
-      return parts;
+    const visibleParts = showReverseEng
+      ? parts
+      : parts.filter(
+          (p) =>
+            !(
+              p.shapeType === "tube_curve" &&
+              /(fio|wire|cabo|cable|vcc|gnd|sinal|signal|\+|−|-)/i.test(p.name || "")
+            )
+        );
+    if (!showReverseEng || explodeFactor <= 0.005 || visibleParts.length === 0) {
+      return visibleParts;
     }
 
     let minX = Infinity, minY = Infinity, minZ = Infinity;
@@ -4376,8 +4434,8 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                   );
                 })}
 
-                {/* 3D Color-Coded Wiring (Normal Wiring Mode) */}
-                {!showReverseEng && wiringConnections.map((conn, idx) => {
+                {/* 3D Color-Coded Wiring (Shown ONLY when Reverse Engineering is active) */}
+                {showReverseEng && showReverseWires && wiringConnections.map((conn, idx) => {
                   const p1 = displayParts.find((p) => p.id === conn.fromPart);
                   const p2 = displayParts.find((p) => p.id === conn.toPart);
                   if (!p1 || !p2) return null;
@@ -4473,14 +4531,14 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                     </div>
                   )}
 
-                  {/* Detailed Wire Structure Legend (+, -, Signal & Linked Parts) */}
-                  {(() => {
+                  {/* Detailed Wire Structure Legend (Shown ONLY in Reverse Engineering mode) */}
+                  {showReverseEng && (() => {
                     const wireParts = displayParts.filter(
                       (p) =>
                         p.shapeType === "tube_curve" &&
                         /(fio|wire|cabo|cable|vcc|gnd|sinal|signal|\+|−|-)/i.test(p.name || "")
                     );
-                    const totalWires = wiringConnections.length + (showReverseEng ? reverseWires.length : 0) + wireParts.length;
+                    const totalWires = wiringConnections.length + reverseWires.length + wireParts.length;
                     if (totalWires === 0) return null;
                     return (
                       <div className={`w-[238px] max-h-[250px] overflow-hidden rounded-lg border shadow-md text-[10px] ${
@@ -4504,7 +4562,7 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                             <div className="flex flex-wrap gap-1 pt-0.5 pb-1 border-b border-[#2d2d33]/50">
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 font-bold">+ VCC</span>
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-500/25 text-slate-300 font-bold">− GND</span>
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 font-bold">~ Sinal</span>
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 font-bold">{isEn ? "~ Signal" : "~ Sinal"}</span>
                             </div>
                             {wiringConnections.map((conn, i) => {
                               const p1 = displayParts.find((p) => p.id === conn.fromPart);

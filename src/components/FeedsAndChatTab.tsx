@@ -117,6 +117,63 @@ export function FeedsAndChatTab({
   const [showTranslatedMap, setShowTranslatedMap] = useState<Record<string, boolean>>({});
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
 
+  const detectLikelyLang = (raw: string): 'pt' | 'en' | 'unknown' => {
+    const cleaned = String(raw || '')
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(/[#@][\w\u00C0-\u017F-]+/g, ' ')
+      .replace(/[0-9_.,:;!?()[\]{}"'`~^*+=/\\|<>-]+/g, ' ')
+      .toLowerCase()
+      .trim();
+    if (!cleaned || cleaned.length < 3) return 'unknown';
+
+    let ptScore = 0;
+    let enScore = 0;
+    if (/[ãõçáéíóúâêôà]/i.test(cleaned)) ptScore += 3;
+
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    const ptWords = new Set([
+      'o', 'a', 'os', 'as', 'um', 'uma', 'uns', 'umas', 'de', 'do', 'da', 'dos', 'das',
+      'em', 'no', 'na', 'nos', 'nas', 'por', 'para', 'com', 'sem', 'que', 'se', 'nao', 'não',
+      'sim', 'mas', 'ou', 'como', 'mais', 'menos', 'muito', 'muita', 'esta', 'está', 'este',
+      'isso', 'aqui', 'voce', 'você', 'seu', 'sua', 'meu', 'minha', 'nosso', 'nossa', 'tambem',
+      'também', 'pode', 'fazer', 'feito', 'placa', 'circuito', 'esquematico', 'esquemático',
+      'projeto', 'projecto', 'obrigado', 'obrigada', 'ola', 'olá', 'bom', 'boa', 'dia', 'tarde',
+      'noite', 'ajuda', 'quero', 'preciso', 'estou', 'tenho', 'tem', 'foi', 'ser', 'estar',
+      'quando', 'onde', 'porque', 'sobre', 'entre', 'todos', 'todas', 'bem', 'vindo', 'comunidade',
+      'partilha', 'compartilha', 'dica', 'dicas', 'duvida', 'dúvida', 'erro', 'ligacao', 'ligação',
+      'fio', 'fios', 'fonte', 'tensao', 'tensão', 'corrente', 'teste', 'peca', 'peça',
+    ]);
+    const enWords = new Set([
+      'the', 'a', 'an', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'at', 'for', 'with',
+      'without', 'from', 'by', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+      'this', 'that', 'these', 'those', 'it', 'its', 'my', 'your', 'our', 'their', 'his', 'her',
+      'i', 'we', 'you', 'they', 'he', 'she', 'have', 'has', 'had', 'do', 'does', 'did',
+      'will', 'would', 'can', 'could', 'should', 'may', 'might', 'not', 'no', 'yes', 'very',
+      'more', 'less', 'also', 'just', 'here', 'there', 'how', 'what', 'when', 'where', 'why',
+      'which', 'who', 'please', 'thanks', 'thank', 'hello', 'hi', 'hey', 'good', 'great', 'nice',
+      'help', 'need', 'want', 'make', 'made', 'build', 'built', 'board', 'circuit', 'schematic',
+      'project', 'share', 'welcome', 'community', 'tips', 'question', 'issue', 'error', 'wire',
+      'wiring', 'power', 'supply', 'voltage', 'current', 'test', 'testing', 'part', 'parts',
+    ]);
+
+    for (const w of words) {
+      if (ptWords.has(w)) ptScore += 1;
+      if (enWords.has(w)) enScore += 1;
+    }
+
+    if (ptScore === 0 && enScore === 0) return 'unknown';
+    if (ptScore >= enScore + 1) return 'pt';
+    if (enScore >= ptScore + 1) return 'en';
+    return 'unknown';
+  };
+
+  const shouldOfferTranslate = (raw: string, alreadyTranslated: boolean): boolean => {
+    if (alreadyTranslated) return true;
+    const detected = detectLikelyLang(raw);
+    const appLang: 'pt' | 'en' = isEn ? 'en' : 'pt';
+    return detected !== 'unknown' && detected !== appLang;
+  };
+
   const handleToggleTranslate = async (itemKey: string, texts: string[]) => {
     const targetLang: 'en' | 'pt' = isEn ? 'en' : 'pt';
     const cached = translationsMap[itemKey];
@@ -953,7 +1010,9 @@ export function FeedsAndChatTab({
                           <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">
                             {displayCaption}
                           </p>
-                          {!isWelcomeFeed && (post.title || post.caption) && (
+                          {!isWelcomeFeed &&
+                            (post.title || post.caption) &&
+                            shouldOfferTranslate(`${post.title || ''} ${post.caption || ''}`, feedTranslated) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1400,7 +1459,10 @@ export function FeedsAndChatTab({
                                   <div className="text-xs italic opacity-95">{shownCaption}</div>
                                 )}
                                 {shownText && <div>{shownText}</div>}
-                                {!isSys && !isMine && (m.text || m.caption) && (
+                                {!isSys &&
+                                  !isMine &&
+                                  (m.text || m.caption) &&
+                                  shouldOfferTranslate(`${m.text || ''} ${m.caption || ''}`, msgTranslated) && (
                                   <button
                                     type="button"
                                     onClick={() =>

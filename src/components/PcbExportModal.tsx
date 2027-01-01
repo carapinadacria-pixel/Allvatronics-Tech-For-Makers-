@@ -29,6 +29,7 @@ interface PcbExportModalProps {
   pcbElements: any[];
   defaultProjectName?: string;
   isEn?: boolean;
+  onAutoFitBoard?: () => void;
 }
 
 export function PcbExportModal({
@@ -37,6 +38,7 @@ export function PcbExportModal({
   pcbElements,
   defaultProjectName = 'AllvaTronics_PCB',
   isEn = false,
+  onAutoFitBoard,
 }: PcbExportModalProps) {
   const [projectName, setProjectName] = useState(defaultProjectName);
   const [format, setFormat] = useState<PcbExportFormat>('pdf');
@@ -189,6 +191,24 @@ export function PcbExportModal({
                   ? `${metrics.widthMm.toFixed(1)}×${metrics.heightMm.toFixed(1)} mm (${metrics.areaCm2.toFixed(1)} cm²) · ${metrics.compCount} cmp · ${metrics.topTraces}/${metrics.bottomTraces} tr · ${metrics.padCount} pads`
                   : ''}
               </p>
+              {metrics && metrics.boardDiffersFromRecommended && (
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <span className="text-[10px] font-mono text-amber-300">
+                    {isEn
+                      ? `Recommended: ${metrics.recommendedWidthMm.toFixed(1)}×${metrics.recommendedHeightMm.toFixed(1)} mm (${metrics.recommendedAreaCm2.toFixed(1)} cm²)`
+                      : `Recomendado: ${metrics.recommendedWidthMm.toFixed(1)}×${metrics.recommendedHeightMm.toFixed(1)} mm (${metrics.recommendedAreaCm2.toFixed(1)} cm²)`}
+                  </span>
+                  {onAutoFitBoard && (
+                    <button
+                      type="button"
+                      onClick={onAutoFitBoard}
+                      className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 hover:bg-amber-500/30 text-[10px] font-bold cursor-pointer"
+                    >
+                      {isEn ? 'Auto-Fit Board' : 'Ajustar Placa'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           <button

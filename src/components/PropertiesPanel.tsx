@@ -990,7 +990,7 @@ export function PropertiesPanel() {
             <Section title={isEn ? "Parameters" : "Parâmetros"} icon={Zap}>
               <PropertyRow
                 label={
-                  ["powersupply", "battery", "ac_source", "lamp"].includes(
+                  ["powersupply", "battery", "ac_source", "dc_source", "lamp"].includes(
                     (comp as ComponentEntity).componentType,
                   )
                     ? (isEn ? "Voltage" : "Tensão")
@@ -1006,6 +1006,34 @@ export function PropertiesPanel() {
                   }
                 />
               </PropertyRow>
+
+              {["ac_source", "dc_source", "powersupply", "battery"].includes(
+                (comp as ComponentEntity).componentType,
+              ) && (
+                <PropertyRow label={isEn ? "Current (A)" : "Corrente (A)"}>
+                  <Input
+                    type="number"
+                    min="0.05"
+                    step="0.1"
+                    value={
+                      (comp as ComponentEntity).customProps?.current ??
+                      ((comp as ComponentEntity).componentType === "ac_source"
+                        ? 2
+                        : (comp as ComponentEntity).componentType === "battery"
+                          ? 0.5
+                          : 1.5)
+                    }
+                    onChange={(e: any) =>
+                      updateElement(comp.id, {
+                        customProps: {
+                          ...(comp as ComponentEntity).customProps,
+                          current: Math.max(0.05, parseFloat(e.target.value) || 1),
+                        },
+                      })
+                    }
+                  />
+                </PropertyRow>
+              )}
 
               {(comp as ComponentEntity).componentType === "ac_source" && (
                 <>

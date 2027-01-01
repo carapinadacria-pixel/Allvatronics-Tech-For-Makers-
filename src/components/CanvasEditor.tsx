@@ -5,6 +5,7 @@ import { Stage, Layer, Circle, Line, Text, Group, Rect, Ellipse, Path, Arc } fro
 import { useEditor } from "../store";
 import { BuzzerAudio } from "../lib/BuzzerAudio";
 import { PcbExportModal } from "./PcbExportModal";
+import { autoFitPcbBoard } from "../lib/pcbExport";
 import {
   ResistorSymbol,
   CapacitorSymbol,
@@ -858,17 +859,21 @@ export function CanvasEditor() {
 
     const handleExportToPcb = () => {
       const newPcbElements: PcbElement[] = [];
-      // Create a default board with plenty of space
-      newPcbElements.push({
-        id: uuidv4(),
-        type: "board",
-        x: 150,
-        y: 150,
-        width: 500,
-        height: 380,
-      });
 
-      // Map schematic components to PCB footprints
+      // Map schematic components to real-world PCB footprints
+      // Bench instruments & external AC/DC sources become clearly labeled screw terminal blocks
+      const instrumentLabelMap: Record<string, string> = {
+        multimeter: "DMM",
+        digital_multimeter: "DMM",
+        voltmeter: "V_PROBE",
+        ammeter: "I_SENSE",
+        oscilloscope: "SCOPE",
+        ac_source: "AC_IN",
+        dc_source: "DC_IN",
+        powersupply: "PWR_IN",
+      };
+      const instrumentCounts: Record<string, number> = {};
+
       let pcbX = 200;
       let pcbY = 200;
       const rowHeight = 70;
@@ -877,22 +882,38 @@ export function CanvasEditor() {
       elements.forEach((el) => {
         if (el.type === "component") {
           const comp = el as ComponentEntity;
+          const sType = String(comp.componentType || "").toLowerCase();
           let pcbType: PcbComponentType = comp.componentType as PcbComponentType;
-          if (comp.componentType === "battery") pcbType = "battery_9v";
+          let pcbName = comp.name;
+          let pcbValue = comp.value;
+
+          if (instrumentLabelMap[sType]) {
+            pcbType = "terminal_block" as PcbComponentType;
+            const baseLabel = instrumentLabelMap[sType];
+            instrumentCounts[baseLabel] = (instrumentCounts[baseLabel] || 0) + 1;
+            const idx = instrumentCounts[baseLabel];
+            pcbName = idx === 1 ? baseLabel : `${baseLabel}${idx}`;
+            const cur = comp.customProps?.current;
+            pcbValue = comp.value
+              ? cur
+                ? `${comp.value}/${cur}A`
+                : comp.value
+              : baseLabel;
+          } else if (comp.componentType === "battery") pcbType = "battery_9v";
           else if (comp.componentType === "ldr") pcbType = "ldr_smd";
           else if (comp.componentType === "ntc") pcbType = "ntc_smd";
           else if (comp.componentType === "gas_sensor") pcbType = "gas_sensor_pcb";
           else if (comp.componentType === "accelerometer") pcbType = "accelerometer_pcb";
           else if (comp.componentType === "gps") pcbType = "gps_pcb";
-          
-          let finalCustomProps = { ...comp.customProps };
+
+          let finalCustomProps: Record<string, any> = { ...comp.customProps, flipX: false };
           if (((comp.componentType as string) === "pinheader" || (comp.componentType as string).includes("header")) && !finalCustomProps.pins) {
             const schPins2 = getComponentPins(comp);
             if (schPins2.length > 0) {
               finalCustomProps.pins = String(schPins2.length);
             }
           }
-          
+
           const compId = uuidv4();
           newPcbElements.push({
             id: compId,
@@ -901,7 +922,8 @@ export function CanvasEditor() {
             x: pcbX,
             y: pcbY,
             rotation: 0,
-            name: comp.name,
+            name: pcbName,
+            value: pcbValue,
             layer: "top",
             customProps: finalCustomProps,
           });
@@ -914,7 +936,7 @@ export function CanvasEditor() {
         }
       });
 
-      // Use alignAndRouteConvertedCircuit for professional alignment and initial 45-degree routing
+      // Use alignAndRouteConvertedCircuit for professional alignment, tight real-world board sizing, and 45-degree routing
       const aligned = alignAndRouteConvertedCircuit(elements, newPcbElements, {
         boardShape: "rect",
         boardColor: "#105232",
@@ -1290,8 +1312,8 @@ export function CanvasEditor() {
         else if (tool === "oled") defValue = "SSD1306";
         else if (tool === "audio_amp") defValue = "LM386";
         else if (tool === "microphone") defValue = "Electret";
-        else if (tool === "photodiode") defValue = "BPW34";
-        else if (tool === "phototransistor") defValue = "BPW40";
+        else if (tool === "photodiode") defValue = "IR 5mm 2P";
+        else if (tool === "phototransistor") defValue = "IR 5mm 3P";
         else if (tool === "transformer") defValue = "220V/12V";
         else if (tool === "fuse") defValue = "1A 250V";
         else if (tool === "led_rgb") defValue = "RGB CC";
@@ -1307,6 +1329,17 @@ export function CanvasEditor() {
         else if (["arduino_uno", "attiny85", "raspberry_pi"].includes(tool)) defValue = "5V";
         else if (["esp32", "esp32s3", "esp32_cam", "xiao_esp32_sense", "stm32_bluepill", "esp8266"].includes(tool)) defValue = "3.3V";
 
+        const defaultCustomProps: Record<string, any> = {};
+        if (tool === "ac_source") {
+          defaultCustomProps.current = 2;
+          defaultCustomProps.frequency = 50;
+          defaultCustomProps.voltageMode = "RMS";
+        } else if (tool === "powersupply" || (tool as string) === "dc_source") {
+          defaultCustomProps.current = 1.5;
+        } else if (tool === "battery") {
+          defaultCustomProps.current = 0.5;
+        }
+
         const newComp: any = {
           type: "component",
           componentType: tool as ComponentType,
@@ -1315,7 +1348,7 @@ export function CanvasEditor() {
           rotation: 0,
           value: defValue,
           name: `${prefix}${count}`,
-          customProps: {},
+          customProps: defaultCustomProps,
         };
         const offsets = calculatePinOffsetsForProtoboard(newComp, snappedX, snappedY, elements);
         if (offsets) {
@@ -2771,6 +2804,25 @@ export function CanvasEditor() {
                     y={comp.y}
                     rotation={comp.rotation}
                     scaleX={comp.customProps?.flipX ? -1 : 1}
+                    ref={(node) => {
+                      if (!node) return;
+                      const flipped = Boolean(comp.customProps?.flipX);
+                      node.find("Text").forEach((t: any) => {
+                        const prevFlipped = Boolean(t.getAttr("__mirrorCounterFlipped"));
+                        if (flipped === prevFlipped) return;
+                        const w = typeof t.width === "function" ? t.width() : 0;
+                        const prevOffset = t.getAttr("__origOffsetX");
+                        if (flipped) {
+                          if (prevOffset === undefined) t.setAttr("__origOffsetX", t.offsetX());
+                          t.scaleX(-Math.abs(t.scaleX() || 1));
+                          t.offsetX((prevOffset ?? t.offsetX()) + w);
+                        } else {
+                          t.scaleX(Math.abs(t.scaleX() || 1));
+                          if (prevOffset !== undefined) t.offsetX(prevOffset);
+                        }
+                        t.setAttr("__mirrorCounterFlipped", flipped);
+                      });
+                    }}
                     draggable={tool === "select"}
                     onDragEnd={(e) => {
                       let newX = snapToGrid(e.target.x());
@@ -3103,7 +3155,17 @@ export function CanvasEditor() {
                       />
                       {!!comp.value && (
                         <Text
-                          text={comp.value}
+                          text={(() => {
+                            const ct = comp.componentType as string;
+                            if (["ac_source", "dc_source", "powersupply", "battery"].includes(ct)) {
+                              const cur =
+                                comp.customProps?.current ??
+                                (ct === "ac_source" ? 2 : ct === "battery" ? 0.5 : 1.5);
+                              const suffix = ct === "ac_source" ? " AC" : " DC";
+                              return `${comp.value} · ${cur}A${suffix}`;
+                            }
+                            return comp.value;
+                          })()}
                           y={13}
                           fill="#4ade80"
                           fontSize={10.5}
@@ -3453,6 +3515,25 @@ export function CanvasEditor() {
                     y={comp.y}
                     rotation={comp.rotation}
                     scaleX={comp.customProps?.flipX ? -1 : 1}
+                    ref={(node) => {
+                      if (!node) return;
+                      const flipped = Boolean(comp.customProps?.flipX);
+                      node.find("Text").forEach((t: any) => {
+                        const prevFlipped = Boolean(t.getAttr("__mirrorCounterFlipped"));
+                        if (flipped === prevFlipped) return;
+                        const w = typeof t.width === "function" ? t.width() : 0;
+                        const prevOffset = t.getAttr("__origOffsetX");
+                        if (flipped) {
+                          if (prevOffset === undefined) t.setAttr("__origOffsetX", t.offsetX());
+                          t.scaleX(-Math.abs(t.scaleX() || 1));
+                          t.offsetX((prevOffset ?? t.offsetX()) + w);
+                        } else {
+                          t.scaleX(Math.abs(t.scaleX() || 1));
+                          if (prevOffset !== undefined) t.offsetX(prevOffset);
+                        }
+                        t.setAttr("__mirrorCounterFlipped", flipped);
+                      });
+                    }}
                     draggable={pcbTool === "select"}
                     dragDistance={2}
                     onPointerDown={(e) => {
@@ -3914,6 +3995,7 @@ export function CanvasEditor() {
         pcbElements={pcbElements}
         defaultProjectName={currentProjectName || "AllvaTronics_PCB"}
         isEn={isEnEditor}
+        onAutoFitBoard={() => setPcbElements((prev) => autoFitPcbBoard(prev))}
       />
 
       {/* Zoom Controls Overlay */}

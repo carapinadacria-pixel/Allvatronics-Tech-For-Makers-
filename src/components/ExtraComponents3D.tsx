@@ -341,46 +341,50 @@ export function renderExtraMesh3D(
     case "photodiode":
       return (
         <group position={[0, 0, 0]}>
-          {/* Molded optical dark epoxy housing seated flush on board */}
-          <mesh position={[0, 3.6, 0]} castShadow receiveShadow>
-            <boxGeometry args={[24, 6.4, 18]} />
-            <meshPhysicalMaterial color="#0b1120" roughness={0.52} clearcoat={0.35} />
-          </mesh>
-          {/* Glossy sapphire optical silicon window */}
-          <mesh position={[0, 6.95, 0]}>
-            <boxGeometry args={[16.5, 0.8, 12.8]} />
-            <meshPhysicalMaterial color="#1d4ed8" metalness={0.38} roughness={0.07} clearcoat={1} />
-          </mesh>
-          {/* Photovoltaic silver anode bus & cathode orientation band */}
-          <mesh position={[-6.2, 7.42, 0]}>
-            <boxGeometry args={[1.3, 0.25, 11.2]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.95} roughness={0.2} />
-          </mesh>
-          <mesh position={[9.8, 6.92, 0]}>
-            <boxGeometry args={[2.2, 0.35, 16.5]} />
-            <meshStandardMaterial color="#93c5fd" metalness={0.5} roughness={0.32} />
-          </mesh>
-          {/* Clear iOS-safe protective glass cover lens over silicon die */}
-          <mesh position={[0, 7.55, 0]} renderOrder={2}>
-            <boxGeometry args={[17.2, 0.5, 13.4]} />
-            <meshPhysicalMaterial color="#93c5fd" transparent opacity={0.28} roughness={0.06} clearcoat={1} depthWrite={false} />
-          </mesh>
-          {/* 2 bent axial leads plunging exactly into EXTRA_3D_PINS.photodiode (x = ±20, z = 0) */}
+          {/* Ø5mm glossy black glass/epoxy IR dome seated above board */}
+          <group position={[0, 12.2, 0]}>
+            {/* Internal dark base flange with cathode flat edge */}
+            <mesh position={[0, -5.8, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[10.4, 10.6, 2.2, 32]} />
+              <meshPhysicalMaterial color="#090d14" roughness={0.28} metalness={0.18} clearcoat={0.9} clearcoatRoughness={0.12} />
+            </mesh>
+            <mesh position={[9.4, -5.8, 0]} castShadow>
+              <boxGeometry args={[2.2, 2.2, 6.2]} />
+              <meshPhysicalMaterial color="#1e293b" roughness={0.35} metalness={0.25} clearcoat={0.6} />
+            </mesh>
+            {/* Glossy black obsidian glass barrel */}
+            <mesh position={[0, 0.2, 0]} castShadow>
+              <cylinderGeometry args={[8.8, 9.2, 10.6, 32]} />
+              <meshPhysicalMaterial color="#05080f" roughness={0.07} metalness={0.15} clearcoat={1.0} clearcoatRoughness={0.05} reflectivity={1.0} />
+            </mesh>
+            {/* Glossy black hemispherical optical glass dome */}
+            <mesh position={[0, 5.5, 0]} castShadow>
+              <sphereGeometry args={[8.8, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2]} />
+              <meshPhysicalMaterial color="#060a14" roughness={0.06} metalness={0.18} clearcoat={1.0} clearcoatRoughness={0.04} reflectivity={1.0} />
+            </mesh>
+            {/* Subtle glossy rim highlight ring */}
+            <mesh position={[0, 5.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[8.6, 0.22, 10, 32]} />
+              <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.2} />
+            </mesh>
+          </group>
+          {/* 2 splayed metallic legs plunging exactly into EXTRA_3D_PINS.photodiode (x = ±20, z = 0) */}
           {EXTRA_3D_PINS.photodiode.map((p, i) => (
-            <BentLead
-              key={`pd-pin-${i}`}
-              bodyX={p.x < 0 ? -11.8 : 11.8}
-              bodyY={3.2}
-              padX={p.x}
-              padZ={p.y}
-              width={1.9}
-              color={i === 1 ? "#93c5fd" : "#d4d4d8"}
-            />
+            <group key={`pd-pin-${i}`}>
+              <mesh position={[p.x * 0.55, 3.6, 0]} castShadow>
+                <boxGeometry args={[Math.abs(p.x) * 0.9, 1.1, 1.2]} />
+                <meshStandardMaterial color={i === 1 ? "#93c5fd" : "#d4d4d8"} metalness={0.95} roughness={0.18} />
+              </mesh>
+              <mesh position={[p.x, 1.8, p.y]} castShadow>
+                <cylinderGeometry args={[0.85, 0.85, 5.8, 12]} />
+                <meshStandardMaterial color={i === 1 ? "#93c5fd" : "#d4d4d8"} metalness={0.95} roughness={0.18} />
+              </mesh>
+            </group>
           ))}
-          <Text position={[-14.5, 0.5, 10.5]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#e2e8f0" anchorX="center" anchorY="middle">
+          <Text position={[-14.5, 0.5, 11.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#e2e8f0" anchorX="center" anchorY="middle">
             A+
           </Text>
-          <Text position={[14.5, 0.5, 10.5]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#93c5fd" anchorX="center" anchorY="middle">
+          <Text position={[14.5, 0.5, 11.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#93c5fd" anchorX="center" anchorY="middle">
             K−
           </Text>
         </group>
@@ -389,67 +393,55 @@ export function renderExtraMesh3D(
     case "phototransistor":
       return (
         <group position={[0, 0, 0]}>
-          {/* Metal flange seated above board with emitter tab */}
-          <group position={[0, 10.5, 0]}>
-            {/* Internal silicon die & reflector cup inside clear dome */}
-            <mesh position={[0, -1.6, 0]}>
-              <boxGeometry args={[6.8, 3.0, 2.4]} />
-              <meshStandardMaterial color="#1e293b" metalness={0.85} roughness={0.26} />
+          {/* Ø5mm glossy black glass/epoxy IR dome seated above board */}
+          <group position={[0, 12.6, 0]}>
+            {/* Internal dark base flange with emitter orientation tab */}
+            <mesh position={[0, -5.8, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[10.8, 11.0, 2.2, 32]} />
+              <meshPhysicalMaterial color="#090d14" roughness={0.28} metalness={0.18} clearcoat={0.9} clearcoatRoughness={0.12} />
             </mesh>
-            <mesh position={[0, -0.1, 0]}>
-              <boxGeometry args={[3.4, 0.5, 3.4]} />
-              <meshStandardMaterial color="#2563eb" metalness={0.65} roughness={0.18} />
+            <mesh position={[10.0, -5.8, 0]} castShadow>
+              <boxGeometry args={[2.8, 2.2, 2.8]} />
+              <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.25} />
             </mesh>
-            {/* Internal metal posts descending to flange */}
-            <mesh position={[-2.6, -4.4, 0]}>
-              <cylinderGeometry args={[0.62, 0.62, 6.2, 10]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.2} />
+            {/* Glossy black obsidian glass barrel */}
+            <mesh position={[0, 0.4, 0]} castShadow>
+              <cylinderGeometry args={[9.0, 9.4, 11.0, 32]} />
+              <meshPhysicalMaterial color="#05080f" roughness={0.07} metalness={0.15} clearcoat={1.0} clearcoatRoughness={0.05} reflectivity={1.0} />
             </mesh>
-            <mesh position={[2.6, -4.4, 0]}>
-              <cylinderGeometry args={[0.62, 0.62, 6.2, 10]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.2} />
+            {/* Glossy black hemispherical optical glass dome */}
+            <mesh position={[0, 5.9, 0]} castShadow>
+              <sphereGeometry args={[9.0, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2]} />
+              <meshPhysicalMaterial color="#060a14" roughness={0.06} metalness={0.18} clearcoat={1.0} clearcoatRoughness={0.04} reflectivity={1.0} />
             </mesh>
-            {/* Gold bond wire */}
-            <mesh position={[0.6, 0.9, 0.6]} rotation={[0, 0, 0.55]}>
-              <cylinderGeometry args={[0.14, 0.14, 4.2, 6]} />
-              <meshStandardMaterial color="#fbbf24" metalness={0.95} roughness={0.2} />
-            </mesh>
-            {/* Brushed metal base bezel & orientation tab */}
-            <mesh position={[0, -6.6, 0]}>
-              <cylinderGeometry args={[10.8, 10.8, 2.2, 32]} />
-              <meshStandardMaterial color="#94a3b8" metalness={0.88} roughness={0.24} />
-            </mesh>
-            <mesh position={[10.2, -6.6, 0]}>
-              <boxGeometry args={[3.2, 2.2, 2.6]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.2} />
-            </mesh>
-            {/* Clear iOS-safe optical sapphire dome */}
-            <mesh renderOrder={2}>
-              <cylinderGeometry args={[9.0, 9.6, 13.5, 28]} />
-              <meshPhysicalMaterial color="#bfdbfe" opacity={0.32} transparent roughness={0.07} clearcoat={1} depthWrite={false} />
-            </mesh>
-            <mesh position={[0, 6.75, 0]} renderOrder={2}>
-              <sphereGeometry args={[9.0, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-              <meshPhysicalMaterial color="#dbeafe" opacity={0.32} transparent roughness={0.07} clearcoat={1} depthWrite={false} />
+            {/* Subtle glossy rim highlight ring */}
+            <mesh position={[0, 5.6, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[8.8, 0.22, 10, 32]} />
+              <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.2} />
             </mesh>
           </group>
-          {/* 2 splayed metallic leads entering exact EXTRA_3D_PINS.phototransistor (x = ±6, z = 0) */}
+          {/* 3 metallic legs entering exact EXTRA_3D_PINS.phototransistor (C: -10, B: 0, E: +10) */}
           {EXTRA_3D_PINS.phototransistor.map((p, i) => (
             <group key={`pt-pin-${i}`}>
-              <mesh position={[p.x * 0.72, 2.8, 0]} castShadow>
-                <boxGeometry args={[Math.abs(p.x) * 0.65 + 1.0, 0.9, 1.0]} />
-                <meshStandardMaterial color="#d4d4d8" metalness={0.95} roughness={0.18} />
-              </mesh>
-              <mesh position={[p.x, 0.6, p.y]} castShadow>
-                <cylinderGeometry args={[0.85, 0.85, 5.4, 12]} />
-                <meshStandardMaterial color="#d4d4d8" metalness={0.95} roughness={0.18} />
+              {p.x !== 0 && (
+                <mesh position={[p.x * 0.56, 3.8, 0]} castShadow>
+                  <boxGeometry args={[Math.abs(p.x) * 0.85 + 0.8, 0.95, 1.05]} />
+                  <meshStandardMaterial color={i === 0 ? "#93c5fd" : i === 1 ? "#facc15" : "#d4d4d8"} metalness={0.95} roughness={0.18} />
+                </mesh>
+              )}
+              <mesh position={[p.x, 1.8, p.y]} castShadow>
+                <cylinderGeometry args={[0.82, 0.82, 6.2, 12]} />
+                <meshStandardMaterial color={i === 0 ? "#93c5fd" : i === 1 ? "#facc15" : "#d4d4d8"} metalness={0.95} roughness={0.18} />
               </mesh>
             </group>
           ))}
-          <Text position={[-6, 0.6, 11.8]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#93c5fd" anchorX="center" anchorY="middle">
+          <Text position={[-10, 0.6, 12.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#93c5fd" anchorX="center" anchorY="middle">
             C
           </Text>
-          <Text position={[6, 0.6, 11.8]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#e2e8f0" anchorX="center" anchorY="middle">
+          <Text position={[0, 0.6, 12.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#facc15" anchorX="center" anchorY="middle">
+            B
+          </Text>
+          <Text position={[10, 0.6, 12.2]} rotation={[-Math.PI / 2, 0, 0]} fontSize={2.6} color="#e2e8f0" anchorX="center" anchorY="middle">
             E
           </Text>
         </group>

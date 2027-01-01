@@ -613,7 +613,21 @@ export function alignAndRouteConvertedCircuit(
     if (s.includes("accel")) return "accelerometer_pcb";
     if (s.includes("gps")) return "gps_pcb";
     if (s.includes("ultrasonic")) return "ultrasonic";
-    if (s.includes("powersupply") || s.includes("source")) return "powersupply";
+    if (
+      s === "multimeter" ||
+      s === "digital_multimeter" ||
+      s === "voltmeter" ||
+      s === "ammeter" ||
+      s === "oscilloscope" ||
+      s === "ac_source" ||
+      s === "dc_source" ||
+      s === "powersupply" ||
+      s.includes("source")
+    ) {
+      return "terminal_block";
+    }
+    if (s === "photodiode") return "photodiode";
+    if (s === "phototransistor") return "phototransistor";
     if (s.includes("ground")) return "pad";
     return "pinheader";
   };
@@ -921,33 +935,49 @@ export function alignAndRouteConvertedCircuit(
   let maxY = -Infinity;
 
   alignedPcbComponents.forEach((c) => {
-    minX = Math.min(minX, c.x - 35);
-    maxX = Math.max(maxX, c.x + 35);
-    minY = Math.min(minY, c.y - 35);
-    maxY = Math.max(maxY, c.y + 35);
+    const pins = getPcbComponentPins(c);
+    const rad = ((c.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    if (pins.length > 0) {
+      pins.forEach((p) => {
+        const px = c.x + p.x * cos - p.y * sin;
+        const py = c.y + p.x * sin + p.y * cos;
+        minX = Math.min(minX, px - 8);
+        maxX = Math.max(maxX, px + 8);
+        minY = Math.min(minY, py - 8);
+        maxY = Math.max(maxY, py + 8);
+      });
+    } else {
+      minX = Math.min(minX, c.x - 16);
+      maxX = Math.max(maxX, c.x + 16);
+      minY = Math.min(minY, c.y - 16);
+      maxY = Math.max(maxY, c.y + 16);
+    }
   });
 
   alignedTraces.forEach((t) => {
     (t.points || []).forEach((p) => {
-      minX = Math.min(minX, p.x - 15);
-      maxX = Math.max(maxX, p.x + 15);
-      minY = Math.min(minY, p.y - 15);
-      maxY = Math.max(maxY, p.y + 15);
+      minX = Math.min(minX, p.x - 6);
+      maxX = Math.max(maxX, p.x + 6);
+      minY = Math.min(minY, p.y - 6);
+      maxY = Math.max(maxY, p.y + 6);
     });
   });
 
   if (minX === Infinity) {
-    minX = 200; maxX = 680;
-    minY = 160; maxY = 500;
+    minX = 200; maxX = 400;
+    minY = 160; maxY = 280;
   }
 
-  const marginX = 55;
-  const marginY = 50;
+  // Tight real-world KiCad margin (~5 mm = ~20 px per side) instead of oversized 420×300 px minimum
+  const marginX = 20;
+  const marginY = 20;
   const rawW = maxX - minX + marginX * 2;
   const rawH = maxY - minY + marginY * 2;
 
-  let boardWidth = Math.max(420, Math.ceil(rawW / 20) * 20);
-  let boardHeight = Math.max(300, Math.ceil(rawH / 20) * 20);
+  let boardWidth = Math.max(120, Math.ceil(rawW / 10) * 10);
+  let boardHeight = Math.max(80, Math.ceil(rawH / 10) * 10);
 
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
@@ -956,14 +986,14 @@ export function alignAndRouteConvertedCircuit(
   let boardY = snapToGrid(centerY - boardHeight / 2);
 
   if (boardShape === "circle") {
-    const diameter = Math.max(boardWidth, boardHeight) + 60;
+    const diameter = Math.max(boardWidth, boardHeight) + 20;
     boardWidth = diameter;
     boardHeight = diameter;
     boardX = snapToGrid(centerX - diameter / 2);
     boardY = snapToGrid(centerY - diameter / 2);
   } else if (boardShape === "triangle") {
-    boardWidth = Math.max(boardWidth * 1.4, 480);
-    boardHeight = Math.max(boardHeight * 1.4, 380);
+    boardWidth = Math.max(boardWidth * 1.35, 220);
+    boardHeight = Math.max(boardHeight * 1.35, 180);
     boardX = snapToGrid(centerX - boardWidth / 2);
     boardY = snapToGrid(centerY - boardHeight / 2);
   }

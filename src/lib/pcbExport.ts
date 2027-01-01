@@ -108,8 +108,126 @@ function normalizeTraceLayer(t: any): 'top' | 'bottom' {
   return 'top';
 }
 
+export function computeRecommendedBoardSizeMm(pcbElements: any[]) {
+  const comps = pcbElements.filter((e) => e.type === 'pcb_component');
+  const tracesRaw = pcbElements.filter(
+    (e) => e.type === 'trace' && Array.isArray(e.points) && e.points.length >= 2
+  );
+  const padsRaw = pcbElements.filter((e) => e.type === 'pad' || e.type === 'via');
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const include = (x: number, y: number, padPx = 0) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x - padPx);
+    maxX = Math.max(maxX, x + padPx);
+    minY = Math.min(minY, y - padPx);
+    maxY = Math.max(maxY, y + padPx);
+  };
+
+  for (const c of comps) {
+    const cx = Number(c.x) || 0;
+    const cy = Number(c.y) || 0;
+    const rotDeg = Number(c.rotation) || 0;
+    const rad = (rotDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const pins = getPcbComponentPins(c) || [];
+    if (pins.length > 0) {
+      for (const p of pins) {
+        const px = cx + (Number(p.x) || 0) * cos - (Number(p.y) || 0) * sin;
+        const py = cy + (Number(p.x) || 0) * sin + (Number(p.y) || 0) * cos;
+        include(px, py, 8);
+      }
+    } else {
+      include(cx, cy, 16);
+    }
+  }
+
+  for (const t of tracesRaw) {
+    const halfW = Math.max(2, (Number(t.width) || 3) * 0.5);
+    for (const pt of t.points) {
+      include(Number(pt.x) || 0, Number(pt.y) || 0, halfW + 3);
+    }
+  }
+
+  for (const p of padsRaw) {
+    include(Number(p.x) || 0, Number(p.y) || 0, (Number(p.radius) || 4) + 3);
+  }
+
+  if (!Number.isFinite(minX)) {
+    return {
+      minX: 150,
+      minY: 150,
+      widthPx: Math.round(40 * PX_PER_MM),
+      heightPx: Math.round(30 * PX_PER_MM),
+      widthMm: 40,
+      heightMm: 30,
+      areaCm2: 12,
+    };
+  }
+
+  // Realistic KiCad edge clearance: 5 mm per side (10 mm total)
+  const edgeMarginPx = 5 * PX_PER_MM;
+  const rawMinX = minX - edgeMarginPx;
+  const rawMinY = minY - edgeMarginPx;
+  const rawWidthMm = Math.max(25, Math.ceil(((maxX - minX) + edgeMarginPx * 2) / PX_PER_MM));
+  const rawHeightMm = Math.max(20, Math.ceil(((maxY - minY) + edgeMarginPx * 2) / PX_PER_MM));
+  const widthPx = Math.round(rawWidthMm * PX_PER_MM);
+  const heightPx = Math.round(rawHeightMm * PX_PER_MM);
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+
+  return {
+    minX: Math.round(centerX - widthPx / 2),
+    minY: Math.round(centerY - heightPx / 2),
+    widthPx,
+    heightPx,
+    widthMm: rawWidthMm,
+    heightMm: rawHeightMm,
+    areaCm2: Number(((rawWidthMm * rawHeightMm) / 100).toFixed(2)),
+    rawMinX,
+    rawMinY,
+  };
+}
+
+export function autoFitPcbBoard<T extends { type?: string; x?: number; y?: number; width?: number; height?: number }>(
+  pcbElements: T[]
+): T[] {
+  const rec = computeRecommendedBoardSizeMm(pcbElements);
+  const hasBoard = pcbElements.some((el) => el.type === 'board');
+  if (!hasBoard) {
+    return [
+      {
+        id: 'board_autofit',
+        type: 'board',
+        x: rec.minX,
+        y: rec.minY,
+        width: rec.widthPx,
+        height: rec.heightPx,
+      } as unknown as T,
+      ...pcbElements,
+    ];
+  }
+  return pcbElements.map((el) =>
+    el.type === 'board'
+      ? {
+          ...el,
+          x: rec.minX,
+          y: rec.minY,
+          width: rec.widthPx,
+          height: rec.heightPx,
+        }
+      : el
+  );
+}
+
 export function getPcbBoardMetrics(pcbElements: any[]) {
   const { bounds, comps, traces, pads, drillSchedule, bom } = extractPcbGeometry(pcbElements);
+  const recommended = computeRecommendedBoardSizeMm(pcbElements);
   const widthMm = bounds.width / PX_PER_MM;
   const heightMm = bounds.height / PX_PER_MM;
   const areaCm2 = (widthMm * heightMm) / 100;
@@ -121,6 +239,11 @@ export function getPcbBoardMetrics(pcbElements: any[]) {
     widthMm,
     heightMm,
     areaCm2,
+    recommendedWidthMm: recommended.widthMm,
+    recommendedHeightMm: recommended.heightMm,
+    recommendedAreaCm2: recommended.areaCm2,
+    boardDiffersFromRecommended:
+      Math.abs(widthMm - recommended.widthMm) > 3 || Math.abs(heightMm - recommended.heightMm) > 3,
     compCount: comps.length,
     topTraces,
     bottomTraces,
@@ -965,11 +1088,13 @@ export async function exportPcbProject(
   doc.setFontSize(6.8);
   doc.setTextColor(isLight ? 51 : 203, isLight ? 65 : 213, isLight ? 85 : 225);
   const specW = boxW - 6;
-  doc.text(`Board Size : ${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm (${areaCm2.toFixed(1)} cm²)`, rX + 3, tblY + 11, { maxWidth: specW });
-  doc.text(`Pitch/Scale: 100 mil (2.54 mm) · 1:1`, rX + 3, tblY + 15.2, { maxWidth: specW });
-  doc.text(`Traces     : ${topCount} F.Cu / ${botCount} B.Cu (${minW}-${maxW} mm)`, rX + 3, tblY + 19.4, { maxWidth: specW });
-  doc.text(`Silkscreen : ${options.includeSilkscreen ? 'Yes' : 'No'}   Drills: ${options.includeDrills ? 'Yes' : 'No'}`, rX + 3, tblY + 23.6, { maxWidth: specW });
-  doc.text(`Mirror Bot : ${options.mirrorBottom ? 'Yes' : 'No'}   Date: ${new Date().toLocaleDateString('pt-PT')}`, rX + 3, tblY + 27.8, { maxWidth: specW });
+  const rec = computeRecommendedBoardSizeMm(pcbElements);
+  doc.text(`Board Size : ${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm (${areaCm2.toFixed(1)} cm²)`, rX + 3, tblY + 10.6, { maxWidth: specW });
+  doc.text(`Rec. Size  : ${rec.widthMm.toFixed(1)} × ${rec.heightMm.toFixed(1)} mm (${rec.areaCm2.toFixed(1)} cm²)`, rX + 3, tblY + 14.5, { maxWidth: specW });
+  doc.text(`Pitch/Scale: 100 mil (2.54 mm) · 1:1`, rX + 3, tblY + 18.4, { maxWidth: specW });
+  doc.text(`Traces     : ${topCount} F.Cu / ${botCount} B.Cu (${minW}-${maxW} mm)`, rX + 3, tblY + 22.3, { maxWidth: specW });
+  doc.text(`Silkscreen : ${options.includeSilkscreen ? 'Yes' : 'No'}  Drills: ${options.includeDrills ? 'Yes' : 'No'}`, rX + 3, tblY + 26.2, { maxWidth: specW });
+  doc.text(`Mirror Bot : ${options.mirrorBottom ? 'Yes' : 'No'}  Date: ${new Date().toLocaleDateString('pt-PT')}`, rX + 3, tblY + 30.1, { maxWidth: specW });
 
   // Page 2: Clean Bill of Materials (BOM) Sheet with explicit column X positions inside A4 margins
   if (bom.length > 0) {

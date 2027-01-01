@@ -341,8 +341,8 @@ export function StoreHelpPartnersTab({
       sender: 'ai',
       createdAt: new Date().toISOString(),
       text: isEn
-        ? 'Hello! I am the **Help AI Assistant** (temporary — this chat clears when you close it or leave this tab). Tell me what you need and I will give you exact step-by-step directions: Store, Cart, Delivery Locations, Partnerships, Affiliates, Courses, Feeds & Chat, Editor, or AllvaCreator 3D.'
-        : 'Olá! Sou o **Assistente IA de Ajuda** (temporário — esta conversa apaga-se ao fechar ou sair desta aba). Diga o que procura e indico exatamente o caminho passo a passo: Loja, Carrinho, Locais & Entrega, Parcerias, Afiliados, Cursos, Feeds & Chat, Editor ou AllvaCreator 3D.',
+        ? 'Hello! I am the **Help AI Assistant**. Tell me what you need and I will give you exact step-by-step directions: Store, Cart, Delivery Locations, Partnerships, Affiliates, Courses, Feeds & Chat, Editor, or AllvaCreator 3D.'
+        : 'Olá! Sou o **Assistente IA de Ajuda**. Diga o que procura e indico exatamente o caminho passo a passo: Loja, Carrinho, Locais & Entrega, Parcerias, Afiliados, Cursos, Feeds & Chat, Editor ou AllvaCreator 3D.',
     }),
     [isEn]
   );

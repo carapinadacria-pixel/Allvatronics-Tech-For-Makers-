@@ -1003,17 +1003,21 @@ export default async function handler(req: any, res: any) {
     const stageDirective =
       stageNum === 1
         ? isEn
-          ? "\n[BUILD STAGE 1/3 — BASE & PROPORTIONS]: Build the complete grounded primary silhouette, chassis/frame, wheels/feet sitting flush on Y=0, main body volumes using smooth subd_box / curved_panel / lathe (20–32 cohesive parts, replace: true)."
-          : "\n[ETAPA 1/3 — BASE E PROPORÇÕES]: Construa a silhueta principal completa e apoiada no chão (Y=0), chassi/estrutura base, rodas/pés em contato exato com Y=0 e volumes principais suavizados com subd_box/curved_panel/lathe (20–32 peças coesas, replace: true)."
+          ? "\n[BUILD STAGE 1/4 — BASE & SCULPTED SILHOUETTE]: Model ONLY the latest user request (ignore unrelated earlier chat items). Build the grounded primary silhouette, chassis/frame, wheels/feet flush on Y=0, and main aerodynamic/architectural volumes using curved_panel, curved_bumper, fender_arch, subd_box, lathe, hemisphere, arch_90 (40–55 cohesive parts, replace: true). NEVER use flat boxy slab roofs or blocky fenders!"
+          : "\n[ETAPA 1/4 — BASE E SILHUETA ESCULPIDA]: Modele APENAS o pedido atual do utilizador (ignore objetos antigos não relacionados). Construa a silhueta principal apoiada em Y=0, chassi/estrutura base, rodas/pés em contato exato com Y=0 e volumes principais aerodinâmicos/arquitetónicos usando curved_panel, curved_bumper, fender_arch, subd_box, lathe, hemisphere, arch_90 (40–55 peças coesas, replace: true). NUNCA use telhados/tetos retos em bloco nem paralamas quadrados!"
         : stageNum === 2
           ? isEn
-            ? "\n[BUILD STAGE 2/3 — SECONDARY ANATOMY & ENCLOSURES]: KEEP ALL existing parts untouched and emit ONLY NEW complementary parts (replace: false, 15–28 parts) filling wheel arches, pillars A/B/C, flush curved glass/windshields touching frames with zero gap, doors/hinges/mounts, bumpers, cockpit/interior, or internal PCB/battery. ZERO floating parts!"
-            : "\n[ETAPA 2/3 — ANATOMIA SECUNDÁRIA E ENCAIXES]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças complementares (replace: false, 15–28 peças): caixas de roda/paralamas, colunas A/B/C, vidros/para-brisas curvos embutidos sem folga, portas/dobradiças/suportes, para-choques esculpidos, interior/cabine ou PCB/bateria interna. ZERO peças flutuantes!"
+            ? "\n[BUILD STAGE 2/4 — CURVED BODYWORK & ARCHITECTURE]: KEEP ALL existing parts untouched and emit ONLY NEW curved sculptural parts (replace: false, 35–48 parts): curved_panel bodywork/shells, fender_arch flares, curved_bumper aero contours, arch_90/s_bend architectural ribs, sculpted hoods/wings/balconies. ZERO floating parts!"
+            : "\n[ETAPA 2/4 — CURVAS E ARQUITETURA]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças esculpidas e curvas (replace: false, 35–48 peças): carroceria/casco curved_panel, paralamas fender_arch, para-choques curved_bumper, arcos/costelas arch_90/s_bend, capô e asas aerodinâmicas. ZERO peças flutuantes!"
           : stageNum === 3
             ? isEn
-              ? "\n[BUILD STAGE 3/3 — INDUSTRIAL FINISHING & DETAILS]: KEEP ALL existing parts untouched and emit ONLY NEW finishing detail parts (replace: false, 12–24 parts): LED headlights & taillights, front grille, side mirrors, door handles, exhaust/diffuser, spoilers, bolts/trim strips, and fine internal wires (tube_curve). ZERO floating parts!"
-              : "\n[ETAPA 3/3 — ACABAMENTO INDUSTRIAL E DETALHES]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças de acabamento fino (replace: false, 12–24 peças): faróis LED e lanternas traseiras, grade frontal, retrovisores, maçanetas, escapamento/difusor, aerofólio bem fixado por suportes, frisos/parafusos e fios internos (tube_curve). ZERO peças flutuantes!"
-            : "";
+              ? "\n[BUILD STAGE 3/4 — SECONDARY ANATOMY, GLASS & INTERIOR]: KEEP ALL existing parts untouched and emit ONLY NEW complementary parts (replace: false, 35–48 parts): curved_glass canopies/windshields flush with frames (zero gap), A/B/C pillars, doors/hinges, interior/cockpit/seats/floors, or internal PCB/battery/mounts. ZERO floating parts!"
+              : "\n[ETAPA 3/4 — ANATOMIA, VIDROS E INTERIOR]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças complementares (replace: false, 35–48 peças): vidros/para-brisas curved_glass embutidos sem folga, colunas A/B/C, portas/dobradiças, interior/cabine/bancos ou PCB/bateria/suportes internos. ZERO peças flutuantes!"
+            : stageNum === 4
+              ? isEn
+                ? "\n[BUILD STAGE 4/4 — HYPER-REALISTIC FINISHING]: KEEP ALL existing parts untouched and emit ONLY NEW ultra-fine finishing detail parts (replace: false, 30–48 parts up to 200 total): multi-layer LED headlights & taillights, front grille slats, side mirrors, door handles, exhaust/diffuser, bolts/trim strips, louvers/vents, and fine internal wires (tube_curve). ZERO floating parts!"
+                : "\n[ETAPA 4/4 — ACABAMENTO HIPER-REALISTA]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças de acabamento fino (replace: false, 30–48 peças até 200 totais): faróis LED e lanternas multicamada, grade/aletas, retrovisores, maçanetas, escapamento/difusor, frisos/parafusos, entradas de ar e fios internos (tube_curve). ZERO peças flutuantes!"
+              : "";
 
     const wantsStream =
       Boolean(wantStreamBody) || String(req.headers?.accept || "").includes("text/event-stream");
@@ -1033,7 +1037,7 @@ export default async function handler(req: any, res: any) {
     const rawCreatorParts = Array.isArray(creatorParts) ? creatorParts : [];
     const simplifiedCreatorParts = rawCreatorParts
       .filter((p: any) => p?.pcbRole !== "trace" && p?.pcbRole !== "pad")
-      .slice(0, 60)
+      .slice(0, 120)
       .map((p: any) => ({
         id: p.id,
         name: p.name,
@@ -1078,7 +1082,10 @@ SUA DIRETRIZ SUPREMA: Modele qualquer objeto (antenas, carros, braços robótico
   3. Endpieces + dobradiças metálicas cilíndricas atravessando o suporte e as hastes.
   4. Hastes curvas ("tube_curve" 6+ pontos) + capa traseira emborrachada.
   5. Micro-câmeras, micro-PCB verde, bateria LiPo fina, micro-altifalantes e fios internos atravessando a dobradiça e a ponte.
-- ${isEn ? "Write only 1 short sentence in English presenting the model created, and immediately emit a valid" : "Escreva apenas 1 frase curta em Português apresentando o modelo criado, e imediatamente envie um bloco"} \`\`\`json ${isEn ? "block with **35 to 90 parts** (absolute max: 100 parts):" : "válido com **35 a 90 peças** bem apoiadas, coesas e detalhadas (máximo absoluto: 100 peças):"}
+- **REGRA ANTI-BLOCOS & CURVAS ARQUITETÔNICAS**:
+  - É PROIBIDO modelar carros, edifícios modernos ou gadgets como caixas/lajes retas! Use sempre **\`curved_panel\`**, **\`curved_glass\`**, **\`curved_bumper\`**, **\`fender_arch\`**, **\`lathe\`**, **\`tube_curve\`**, **\`hemisphere\`**, **\`arch_90\`**, **\`s_bend\`** e **\`subd_box\`** com \`bevelRadius\` e \`subdivisions: 2\` para superfícies contínuas, fluidas e realistas.
+  - Quando o utilizador pedir um novo objeto (\`replace: true\`), modele **exclusivamente** o novo pedido — nunca misture peças de objetos antigos (ex.: não mencione óculos ao modelar um carro).
+- ${isEn ? "Write only 1 short sentence in English presenting the model created, and immediately emit a valid" : "Escreva apenas 1 frase curta em Português apresentando o modelo criado, e imediatamente envie um bloco"} \`\`\`json ${isEn ? "block with **40 to 160 parts** (absolute max: 200 parts across stages):" : "válido com **40 a 160 peças** bem apoiadas, curvas, arquitetônicas e detalhadas (máximo absoluto: 200 peças em etapas):"}
 \`\`\`json
 {
   "action": "build_3d",
@@ -1203,7 +1210,7 @@ Assistant:`;
           input: inputBlocks,
           generation_config: {
             thinking_level: "minimal",
-            max_output_tokens: allvaCreatorMode ? 24576 : 2048,
+            max_output_tokens: allvaCreatorMode ? 32768 : 2048,
           },
         })) as any;
 
@@ -1284,7 +1291,7 @@ Assistant:`;
         input: inputBlocks,
         generation_config: {
           thinking_level: "minimal",
-          max_output_tokens: allvaCreatorMode ? 24576 : 2048,
+          max_output_tokens: allvaCreatorMode ? 32768 : 2048,
         },
       });
       const replyText =

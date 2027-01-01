@@ -304,32 +304,67 @@ function normalizeBuild3DParts(rawParts: any[], shouldGround = true): any[] {
         ];
       }
 
+      const pNameLowerForMat = String(p.name || "").toLowerCase();
+      const isTireRubber = /\b(pneu|tire|tyre|borracha|rubber|grip|sole|sola|almofada|pad_nasal|gasket|vedação)\b/.test(pNameLowerForMat);
+      const isGlassPart = shapeType === "curved_glass" || /\b(vidro|glass|lente|lens|para-brisa|parabrisa|windshield|canopy|visor|janela|window)\b/.test(pNameLowerForMat);
+      const isAlloyMetal = /\b(aro|rim|jante|cromo|chrome|aço|steel|alum[íi]nio|aluminum|dobradi[çc]a|hinge|parafuso|bolt|screw|eixo|shaft|escapamento|exhaust|disco|brake)\b/.test(pNameLowerForMat);
+      const isPaintedBody = /\b(carroceria|body|chassi_sup|cap[ôo]|hood|teto|roof|porta|door|para-choque|parachoque|bumper|aerof[óo]lio|spoiler|paralama|fender|carenagem|fairing|saia|skirt|casco|shell|carca[çc]a)\b/.test(pNameLowerForMat);
+      const isLightEmissive = /\b(farol|headlight|lanterna|taillight|led|luz|light|drl|pisca|beacon)\b/.test(pNameLowerForMat);
+
       const metalness = clamp(
-        Number.isFinite(Number(p.metalness)) ? Number(p.metalness) : shapeType === "curved_glass" ? 0.1 : 0.45,
+        Number.isFinite(Number(p.metalness))
+          ? Number(p.metalness)
+          : isGlassPart
+            ? 0.08
+            : isTireRubber
+              ? 0.04
+              : isAlloyMetal
+                ? 0.9
+                : isPaintedBody
+                  ? 0.42
+                  : 0.45,
         0,
         1
       );
       const roughness = clamp(
-        Number.isFinite(Number(p.roughness)) ? Number(p.roughness) : shapeType === "curved_glass" ? 0.05 : 0.4,
+        Number.isFinite(Number(p.roughness))
+          ? Number(p.roughness)
+          : isGlassPart
+            ? 0.04
+            : isTireRubber
+              ? 0.88
+              : isAlloyMetal
+                ? 0.2
+                : isPaintedBody
+                  ? 0.16
+                  : 0.4,
         0.04,
         1
       );
       const opacity =
         p.opacity !== undefined
           ? clamp(Number(p.opacity) || 1, 0.08, 1)
-          : p.transparent || shapeType === "curved_glass"
-            ? 0.35
+          : p.transparent || isGlassPart
+            ? 0.36
             : 1;
       const transparent = Boolean(p.transparent || opacity < 0.99);
       const clearcoat = clamp(
         Number.isFinite(Number(p.clearcoat))
           ? Number(p.clearcoat)
-          : shapeType === "curved_glass" || shapeType === "curved_bumper" || metalness > 0.65
-            ? 0.9
-            : 0.15,
+          : isGlassPart || isPaintedBody || shapeType === "curved_bumper"
+            ? 1.0
+            : isTireRubber
+              ? 0.04
+              : metalness > 0.65
+                ? 0.72
+                : 0.18,
         0,
         1
       );
+      const defaultEmissive =
+        isLightEmissive && (!p.emissive || p.emissive === "#000000")
+          ? { color: toSafeHex(p.hexColor || p.color, "#f8fafc"), intensity: 1.4 }
+          : null;
 
       if (shapeType === "box" && !p.keepSharp) {
         const pNameLower = (p.name || "").toLowerCase();
@@ -361,6 +396,9 @@ function normalizeBuild3DParts(rawParts: any[], shouldGround = true): any[] {
       if (p.emissive && p.emissive !== "#000000") {
         out.emissive = toSafeHex(p.emissive, "#38bdf8");
         out.emissiveIntensity = clamp(Number(p.emissiveIntensity ?? 1.5), 0, 6);
+      } else if (defaultEmissive) {
+        out.emissive = defaultEmissive.color;
+        out.emissiveIntensity = defaultEmissive.intensity;
       } else {
         out.emissive = "#000000";
         out.emissiveIntensity = 0;
@@ -486,14 +524,14 @@ function normalizeBuild3DParts(rawParts: any[], shouldGround = true): any[] {
       }
     }
 
-    for (let pass = 0; pass < 5; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       let anyMoved = false;
       for (let i = 0; i < normalized.length; i++) {
         if (connected.has(i)) continue;
         const b = boxes[i];
         const bHalfY = Math.max(0.05, (b.maxY - b.minY) / 2);
         const minHalfExtent = Math.max(0.05, Math.min((b.maxX - b.minX) / 2, bHalfY, (b.maxZ - b.minZ) / 2));
-        const overlapAmt = Math.min(0.18, minHalfExtent * 0.45);
+        const overlapAmt = Math.min(0.18, minHalfExtent * 0.42);
         const nameLower = (normalized[i].name || "").toLowerCase();
         const isWheelOrFoot = /roda|pneu|wheel|tire|pé|foot|base/.test(nameLower);
 
@@ -502,8 +540,8 @@ function normalizeBuild3DParts(rawParts: any[], shouldGround = true): any[] {
         for (const cIdx of connected) {
           const cb = boxes[cIdx];
           const overlapXZ =
-            b.minX <= cb.maxX + 0.14 && b.maxX >= cb.minX - 0.14 &&
-            b.minZ <= cb.maxZ + 0.14 && b.maxZ >= cb.minZ - 0.14;
+            b.minX <= cb.maxX + 0.35 && b.maxX >= cb.minX - 0.35 &&
+            b.minZ <= cb.maxZ + 0.35 && b.maxZ >= cb.minZ - 0.35;
           if (overlapXZ && cb.maxY < b.minY && cb.maxY > bestBelowTopY) {
             bestBelowTopY = cb.maxY;
             bestBelowIdx = cIdx;
@@ -512,7 +550,7 @@ function normalizeBuild3DParts(rawParts: any[], shouldGround = true): any[] {
 
         if (bestBelowIdx !== -1 && !isWheelOrFoot) {
           const gapY = b.minY - bestBelowTopY;
-          if (gapY > 0.03 && gapY < 6.0) {
+          if (gapY > 0.02 && gapY < 14.0) {
             const dy = -(gapY - overlapAmt);
             normalized[i].position = [
               normalized[i].position[0],
@@ -535,12 +573,12 @@ function normalizeBuild3DParts(rawParts: any[], shouldGround = true): any[] {
           const gy = b.maxY < cb.minY ? cb.minY - b.maxY : b.minY > cb.maxY ? -(b.minY - cb.maxY) : 0;
           const gz = b.maxZ < cb.minZ ? cb.minZ - b.maxZ : b.minZ > cb.maxZ ? -(b.minZ - cb.maxZ) : 0;
           const dist = Math.hypot(gx, gy, gz);
-          if (dist < bestDist && dist < 7.5) {
+          if (dist < bestDist && dist < 14.0) {
             bestDist = dist;
             bestTargetIdx = cIdx;
             bestShift = [
               gx === 0 ? 0 : gx + Math.sign(gx) * overlapAmt,
-              isWheelOrFoot ? 0 : gy === 0 ? 0 : gy + Math.sign(gy) * overlapAmt,
+              gy === 0 ? 0 : gy + Math.sign(gy) * overlapAmt,
               gz === 0 ? 0 : gz + Math.sign(gz) * overlapAmt,
             ];
           }
@@ -952,6 +990,7 @@ export default async function handler(req: any, res: any) {
       mode = "schematic",
       allvaCreatorMode,
       creatorParts,
+      creatorStage,
       language = "pt",
       stream: wantStreamBody,
     } = body || {};
@@ -959,6 +998,22 @@ export default async function handler(req: any, res: any) {
     const langRule = isEn
       ? "\n\nCRITICAL LANGUAGE RULE: The user's app language is ENGLISH. You MUST respond, explain, name parts, name wires, name the project, and write every single visible word STRICTLY in English (never Portuguese).\n"
       : "\n\nREGRA DE IDIOMA: O idioma do utilizador é PORTUGUÊS. Responda, explique e nomeie todas as peças, fios e projeto em Português.\n";
+
+    const stageNum = Number(creatorStage) || 0;
+    const stageDirective =
+      stageNum === 1
+        ? isEn
+          ? "\n[BUILD STAGE 1/3 — BASE & PROPORTIONS]: Build the complete grounded primary silhouette, chassis/frame, wheels/feet sitting flush on Y=0, main body volumes using smooth subd_box / curved_panel / lathe (20–32 cohesive parts, replace: true)."
+          : "\n[ETAPA 1/3 — BASE E PROPORÇÕES]: Construa a silhueta principal completa e apoiada no chão (Y=0), chassi/estrutura base, rodas/pés em contato exato com Y=0 e volumes principais suavizados com subd_box/curved_panel/lathe (20–32 peças coesas, replace: true)."
+        : stageNum === 2
+          ? isEn
+            ? "\n[BUILD STAGE 2/3 — SECONDARY ANATOMY & ENCLOSURES]: KEEP ALL existing parts untouched and emit ONLY NEW complementary parts (replace: false, 15–28 parts) filling wheel arches, pillars A/B/C, flush curved glass/windshields touching frames with zero gap, doors/hinges/mounts, bumpers, cockpit/interior, or internal PCB/battery. ZERO floating parts!"
+            : "\n[ETAPA 2/3 — ANATOMIA SECUNDÁRIA E ENCAIXES]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças complementares (replace: false, 15–28 peças): caixas de roda/paralamas, colunas A/B/C, vidros/para-brisas curvos embutidos sem folga, portas/dobradiças/suportes, para-choques esculpidos, interior/cabine ou PCB/bateria interna. ZERO peças flutuantes!"
+          : stageNum === 3
+            ? isEn
+              ? "\n[BUILD STAGE 3/3 — INDUSTRIAL FINISHING & DETAILS]: KEEP ALL existing parts untouched and emit ONLY NEW finishing detail parts (replace: false, 12–24 parts): LED headlights & taillights, front grille, side mirrors, door handles, exhaust/diffuser, spoilers, bolts/trim strips, and fine internal wires (tube_curve). ZERO floating parts!"
+              : "\n[ETAPA 3/3 — ACABAMENTO INDUSTRIAL E DETALHES]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças de acabamento fino (replace: false, 12–24 peças): faróis LED e lanternas traseiras, grade frontal, retrovisores, maçanetas, escapamento/difusor, aerofólio bem fixado por suportes, frisos/parafusos e fios internos (tube_curve). ZERO peças flutuantes!"
+            : "";
 
     const wantsStream =
       Boolean(wantStreamBody) || String(req.headers?.accept || "").includes("text/event-stream");
@@ -969,6 +1024,8 @@ export default async function handler(req: any, res: any) {
           type: c.componentType || c.type,
           name: c.name,
           value: c.value,
+          rotation: Number(c.rotation || 0),
+          flipX: Boolean(c.customProps?.flipX),
           position: { x: Math.round(c.x || 0), y: Math.round(c.y || 0) },
         }))
       : [];
@@ -1047,6 +1104,7 @@ SUA DIRETRIZ SUPREMA: Modele qualquer objeto (antenas, carros, braços robótico
   ]
 }
 \`\`\`
+${stageDirective}
 ${langRule}
 ${isEn ? "Current Parts in 3D Scene:" : "Peças Atuais na Área 3D:"}
 ${simplifiedCreatorParts.length > 0 ? JSON.stringify(simplifiedCreatorParts) : (isEn ? "Empty workspace" : "Área vazia")}
@@ -1078,11 +1136,27 @@ Responda em Português claro, técnico e objetivo, destacando componentes, refer
 - \`opamp\`: **LM358**, **LM741**, **TL072** | \`timer555\`: **NE555**
 - \`transistor\`: **2N2222**, **BC547**, **TIP31C** | \`mosfet\`: **IRFZ44N**, **IRLZ44N**
 
-**REGRAS DE LIGAÇÃO ESQUEMÁTICO & PCB**:
+**REGRAS DE LIGAÇÃO PINO-A-PINO ESQUEMÁTICO & PCB (OBRIGATÓRIO)**:
 1. Explique SEMPRE a ligação pino-a-pino correta (ex.: **VCC → 5V/3.3V**, **GND → GND**, **I2C SDA/SCL**, **resistência limitadora de 220Ω–330Ω em série com cada LED**, **díodo flyback 1N4007 em paralelo com bobina de relé/motor**, **condensadores de desacoplamento 100nF perto dos pinos de alimentação**).
-2. Ao posicionar componentes em \`autocomplete\`, espalhe-os numa grelha limpa (múltiplos de **20px**, espaçamento mínimo **120px** entre centros para evitar sobreposições).
+2. Ao posicionar componentes em \`autocomplete\`, espalhe-os numa grelha limpa (múltiplos de **20px**, espaçamento mínimo **140px** entre centros para evitar sobreposições).
 3. Para fontes AC/transformador, ligue **AC → Fusível → Transformador → Ponte Retificadora (DB107) → Capacitor Eletrolítico → Regulador (LM7805) → Carga**.
-4. Se o utilizador pedir para adicionar/montar componentes no editor, emita bloco \`\`\`json com \`{"action": "autocomplete", "components": [{"type": "...", "x": 100, "y": 100, "value": "..."}], "wires": [{"points": [{"x":...,"y":...},{"x":...,"y":...}]}]}\`.
+4. **NUNCA invente coordenadas x/y soltas para fios ou trilhas!** Sempre use o array \`connections\` referenciando \`id\` (ex.: \`"BT1"\`, \`"R1"\`, \`"LED1"\`) e \`pin\` (índice \`0\`, \`1\`, \`2\` ou nome do pino como \`"+"\`, \`"-"\`, \`"GND"\`, \`"VCC"\`, \`"5V"\`, \`"3V3"\`, \`"ANODE"\`, \`"CATHODE"\`, \`"D13"\`). O editor calcula automaticamente o pino exato (respeitando rotação e espelhamento \`flipX\`) e roteia em ângulos retos 90°!
+5. Formato JSON obrigatório quando o utilizador pedir para adicionar/ligar componentes no editor:
+\`\`\`json
+{
+  "action": "autocomplete",
+  "components": [
+    { "id": "BT1", "type": "battery_9v", "x": 160, "y": 240, "value": "9V" },
+    { "id": "R1", "type": "resistor", "x": 320, "y": 180, "value": "330Ω" },
+    { "id": "LED1", "type": "led", "x": 480, "y": 240, "value": "Red" }
+  ],
+  "connections": [
+    { "from": { "id": "BT1", "pin": "+" }, "to": { "id": "R1", "pin": "0" }, "color": "#dc2626" },
+    { "from": { "id": "R1", "pin": "1" }, "to": { "id": "LED1", "pin": "anode" }, "color": "#f59e0b" },
+    { "from": { "id": "LED1", "pin": "cathode" }, "to": { "id": "BT1", "pin": "-" }, "color": "#111827" }
+  ]
+}
+\`\`\`
 
 ${langRule}
 ${isEn ? "Current Editor Mode:" : "Modo Atual do Editor:"} ${mode}

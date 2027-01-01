@@ -6,17 +6,17 @@ function getGeminiApiKey(): string {
 
 function detectRouteTarget(text: string): string | undefined {
   const t = String(text || "").toLowerCase();
-  if (/(esquemat|pcb|gerber|bom|simula|multimet|osciloscop|editor|desenh|schematic|3d\s*view|vista\s*3d)/.test(t)) return "editor";
-  if (/(allvacreator|creator|modela|antena|caixa|gabinete|enclosure|engenharia\s*reversa)/.test(t)) return "allvacreator";
-  if (/(entreg|envio|provinc|shipping|delivery|lubango|luanda|frete|local)/.test(t)) return "locations";
-  if (/(parcer|escol|universid|forneced|partner|school|trainer|formador)/.test(t)) return "partners";
-  if (/(afiliad|comiss|codigo|affiliate|commission|code)/.test(t)) return "affiliate";
-  if (/(curso|aula|gratis|pago|video|chamada|conferencia|voz|course|class|free|paid|call)/.test(t)) return "courses";
-  if (/(feed|chat|comunidade|coment|report|community|forum)/.test(t)) return "feeds";
-  if (/(carrinho|pagament|express|iban|bai|atlantico|fatura|payment|invoice|cart|checkout)/.test(t)) return "cart";
-  if (/(loja|comprar|preco|produto|arduino|esp32|sensor|servo|store|buy|price|catalog)/.test(t)) return "store";
-  if (/(admin|painel|gestao|utilizador)/.test(t)) return "admin";
-  if (/(perfil|conta|2fa|seguranca|profile|account|security)/.test(t)) return "profile";
+  if (/(osciloscop|oscilloscop|multimet|amperimet|voltimet|esquemat|pcb|gerber|bom|simula|editor|desenh|schematic|vista\s*3d|3d\s*view|fotodiod|fototransist|transformador|ponte\s*retific|led\s*rgb|lm386|lm7805|optoacopl|acs712|ds18b20)/.test(t)) return "editor";
+  if (/(allvacreator|creator|modela|antena|caixa|gabinete|enclosure|engenharia\s*reversa|reverse\s*engineering)/.test(t)) return "allvacreator";
+  if (/(entreg|envio|provinc|shipping|delivery|lubango|luanda|huila|benguela|frete|local|pickup|onde\s+cheg)/.test(t)) return "locations";
+  if (/(parcer|escol|universid|forneced|partner|school|trainer|formador|colabor)/.test(t)) return "partners";
+  if (/(afiliad|comiss|codigo|allva-|affiliate|commission|code|ganhar)/.test(t)) return "affiliate";
+  if (/(curso|aula|gratis|pago|video|chamada|conferencia|voz|course|class|free|paid|call|quiz)/.test(t)) return "courses";
+  if (/(feed|chat|comunidade|coment|report|denunc|community|forum|publica|traduz)/.test(t)) return "feeds";
+  if (/(carrinho|pagament|express|iban|bai|atlantico|fatura|payment|invoice|cart|checkout|encomend|order|gabriel)/.test(t)) return "cart";
+  if (/(loja|comprar|preco|produto|arduino|esp32|sensor|servo|kit|solda|store|buy|price|catalog)/.test(t)) return "store";
+  if (/(admin|painel|gestao|utilizador|gerir)/.test(t)) return "admin";
+  if (/(perfil|conta|2fa|seguranca|senha|password|profile|account|security|login)/.test(t)) return "profile";
   return undefined;
 }
 
@@ -29,8 +29,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Go to **Lab → Schematic / PCB Editor** (button below) to place components (including LED, RGB LED, LM386, Microphone, Photodiode, Phototransistor, Transformer, Fuse, Variable Capacitor, sensors, Arduino & ESP32). Switch between **Schematic**, **PCB 2D**, **3D View**, and **Open Oscilloscope** in the top toolbar."
-        : "Aceda a **Laboratório → Editor Esquemático / PCB** (botão abaixo) para desenhar circuitos (LED, LED RGB, LM386, Microfone, Fotodíodo, Fototransístor, Transformador, Fusível, Capacitor Variável, sensores, Arduino e ESP32). Use **Esquemático**, **PCB 2D**, **Vista 3D** e **Abrir Osciloscópio** na barra superior.",
+        ? "Follow these exact steps:\n1. Open **Prototyping → Study Hub → Schematic / PCB Editor** (or click the button below).\n2. Add components from the left sidebar (including LED, RGB LED, LM386, Transformer, Bridge Rectifier, LM7805, Optocoupler, DS18B20, ACS712, Photodiode & Phototransistor).\n3. Press **Simulate** in the top bar to activate live AC/DC current flow and Multimeter readings.\n4. Switch tabs at the top between **Schematic**, **PCB**, and **3D View**. The **Open Oscilloscope** button appears next to **3D View** once an oscilloscope is added to the circuit.\n5. Click **Export PCB** for Gerber/BOM reports."
+        : "Siga exatamente estes passos:\n1. Abra **Prototipagem → Hub de Estudo → Editor Esquemático / PCB** (ou toque no botão abaixo).\n2. Adicione os componentes na barra lateral (incluindo LED, LED RGB, LM386, Transformador, Ponte Retificadora, LM7805, Optoacoplador, DS18B20, ACS712, Fotodíodo e Fototransístor).\n3. Clique em **Simular** na barra superior para ver o fluxo AC/DC em tempo real e a leitura real no Multímetro.\n4. Alterne no topo entre **Esquemático**, **PCB** e **Vista 3D**. O botão **Abrir Osciloscópio** aparece ao lado de **Vista 3D** assim que colocar um osciloscópio na placa.\n5. Clique em **Exportar PCB** para gerar Gerber/BOM.",
     };
   }
 
@@ -38,8 +38,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Open **AllvaCreator 3D** (button below) to generate realistic grounded 3D models with **Allva AI**. Enable **Reverse Engineering** inside AllvaCreator to reveal wiring connections and pin-to-pin guidance."
-        : "Abra o **AllvaCreator 3D** (botão abaixo) para gerar modelos realistas bem apoiados com a **Allva AI**. Ative **Engenharia Reversa** para visualizar os fios e as orientações de ligação pino-a-pino.",
+        ? "Follow these steps:\n1. Open **Prototyping → AllvaCreator 3D** (or click the button below).\n2. Inside the **Workspace** tab, open **Allva AI** to generate grounded realistic 3D models or pick ready-made parts from the suggestions bar.\n3. Enable **Reverse Engineering** only when you want to view wiring connections and pin-to-pin guidance.\n4. Switch to **Parts** to inspect materials and dimensions, or click **Hub** (top-left) to return."
+        : "Siga estes passos:\n1. Abra **Prototipagem → AllvaCreator 3D** (ou toque no botão abaixo).\n2. Na aba **Área de Trabalho**, abra a **Allva AI** para gerar modelos 3D realistas e bem apoiados, ou escolha peças prontas na barra de sugestões.\n3. Ative **Engenharia Reversa** apenas quando quiser ver os fios e as ligações pino-a-pino.\n4. Use **Materiais** para conferir as peças e dimensões, ou toque em **Hub** (canto superior esquerdo) para voltar.",
     };
   }
 
@@ -47,8 +47,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Discover the provinces AllvaTronics already serves! Open **Help & Partnerships → Delivery Locations** (button below) to check current pickup hubs, shipping rates, and estimated delivery times managed in real time by the Admin."
-        : "Conheça as províncias que o serviço AllvaTronics já chegou! Abra **Ajuda & Parcerias → Locais & Entrega** (botão abaixo) para ver os pontos ativos, taxas e prazos atualizados em tempo real pelo Admin.",
+        ? "Explore the provinces AllvaTronics already serves!\n1. Open **Help & Partnerships → Delivery Locations** (button below).\n2. Use the search bar or region filters (**North, Center, South, East**) to check active hubs, shipping fees, and delivery estimates updated dynamically by Admin."
+        : "Conheça as províncias que o serviço AllvaTronics já chegou!\n1. Abra **Ajuda & Parcerias → Locais & Entrega** (botão abaixo).\n2. Use a pesquisa ou os filtros (**Norte, Centro, Sul, Leste**) para consultar os pontos ativos, taxas de envio e prazos atualizados em tempo real pelo Admin.",
     };
   }
 
@@ -56,8 +56,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Open **Store → Cart** (button below) to review items, choose an active delivery province, and pay via **Multicaixa Express (975 341 864)**, **Banco Atlântico IBAN (0055 0000 4452 9750 1014 4)**, or **BAI IBAN (0040 0000 9886 0643 1014 1)** — holder: Gabriel Ariel Álvaro Garcia."
-        : "Abra **Loja → Carrinho** (botão abaixo) para confirmar itens, selecionar uma província atendida e pagar via **Multicaixa Express (975 341 864)**, **IBAN Atlântico (0055 0000 4452 9750 1014 4)** ou **IBAN BAI (0040 0000 9886 0643 1014 1)** — titular: Gabriel Ariel Álvaro Garcia.",
+        ? "How to complete your order:\n1. In **Store**, add components to your cart.\n2. Open **Store → Cart** (button below), review quantities, and choose an active delivery province.\n3. Pay via **Multicaixa Express (975 341 864)**, **Banco Atlântico IBAN (0055 0000 4452 9750 1014 4)**, or **BAI IBAN (0040 0000 9886 0643 1014 1)** — holder: **Gabriel Ariel Álvaro Garcia**.\n4. Upload/confirm your proof to generate your invoice."
+        : "Como finalizar a sua encomenda:\n1. Na **Loja**, adicione os componentes ao carrinho.\n2. Abra **Loja → Carrinho** (botão abaixo), reveja as quantidades e escolha uma província atendida.\n3. Pague por **Multicaixa Express (975 341 864)**, **IBAN Banco Atlântico (0055 0000 4452 9750 1014 4)** ou **IBAN BAI (0040 0000 9886 0643 1014 1)** — titular: **Gabriel Ariel Álvaro Garcia**.\n4. Confirme o comprovativo para gerar a fatura.",
     };
   }
 
@@ -65,8 +65,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "We welcome schools, universities, component suppliers, provincial pickup hubs, robotics events, and paid course trainers! Use the button below to jump straight to **Help & Partnerships → Partnerships** and submit your proposal."
-        : "Colaboramos com escolas, universidades, fornecedores de componentes, pontos provinciais de entrega, eventos de robótica e formadores! Use o botão abaixo para ir diretamente para **Ajuda & Parcerias → Parcerias** e enviar a sua proposta.",
+        ? "To propose a partnership (school, university, supplier, pickup hub, robotics event, or trainer):\n1. Open **Help & Partnerships → Partnerships** (button below).\n2. Fill in your organization details, email, phone, and proposal message.\n3. Submit and our team in Lubango (allvatronics@gmail.com | +244 946 644 558) will follow up."
+        : "Para propor uma parceria (escola, universidade, fornecedor, ponto de entrega, evento de robótica ou formador):\n1. Abra **Ajuda & Parcerias → Parcerias** (botão abaixo).\n2. Preencha o nome/instituição, email, telefone e mensagem da proposta.\n3. Envie o formulário e a nossa equipa no Lubango (allvatronics@gmail.com | +244 946 644 558) entrará em contacto.",
     };
   }
 
@@ -74,8 +74,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "In **Affiliates** you receive a unique **ALLVA-XXXX** referral code and automatic commissions by category/product. Click the button below to open the **Affiliate** registration form directly."
-        : "No Programa de **Afiliados** recebe um código único (**ALLVA-XXXX**) e comissões automáticas por categoria/produto. Clique abaixo para abrir diretamente o formulário de **Afiliado AllvaTronics**.",
+        ? "To join the Affiliate Program and receive code **ALLVA-XXXX**:\n1. Open **Help & Partnerships → Affiliate** (button below).\n2. Enter your name, email, phone, province, and main social channel.\n3. Once approved, share your code to earn automatic commissions per category/product."
+        : "Para aderir ao Programa de Afiliados e receber o código **ALLVA-XXXX**:\n1. Abra **Ajuda & Parcerias → Afiliado** (botão abaixo).\n2. Preencha nome, email, telefone, província e canal principal.\n3. Após aprovação, partilhe o seu código para ganhar comissões automáticas por categoria/produto.",
     };
   }
 
@@ -83,8 +83,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Open **Courses** (button below) for **Free Courses** (YouTube lessons + quizzes) and **Paid Courses** (verified trainers and live voice/video/conference rooms)."
-        : "Abra **Cursos** (botão abaixo) para **Cursos Grátis** (vídeos de aula + exercícios) e **Cursos Pagos** (formadores verificados e chamadas ao vivo de voz/vídeo/conferência).",
+        ? "To access lessons:\n1. Open the **Courses** tab (button below).\n2. Choose **Free Courses** for embedded video lessons & quizzes, or **Paid Courses** for verified trainers and live voice/video/conference rooms."
+        : "Para aceder às aulas:\n1. Abra a aba **Cursos** (botão abaixo).\n2. Escolha **Cursos Grátis** para aulas em vídeo e exercícios, ou **Cursos Pagos** para formadores verificados e salas ao vivo de voz/vídeo/conferência.",
     };
   }
 
@@ -92,8 +92,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Visit **Feeds & Chat** (button below) to share projects, comment on posts, and talk in real-time technical groups."
-        : "Visite **Feeds & Chat** (botão abaixo) para publicar novidades, comentar publicações e conversar nos grupos técnicos em tempo real.",
+        ? "To join the maker community:\n1. Open **Feeds & Chat** (button below).\n2. Use **Feeds** to view, like, comment, or tap **Translate** on posts.\n3. Switch to **Chat** to message real-time technical groups or share photos with captions."
+        : "Para participar na comunidade maker:\n1. Abra **Feeds & Chat** (botão abaixo).\n2. Em **Feeds**, veja, goste, comente ou toque em **Traduzir** quando usar inglês.\n3. Em **Chat**, converse nos grupos técnicos em tempo real e partilhe imagens com legenda.",
     };
   }
 
@@ -101,8 +101,8 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Open the **Store** (button below) to browse Arduino, ESP32, sensors, displays, soldering kits, and electronic components with live prices in AOA/KZ."
-        : "Abra a **Loja** (botão abaixo) para pesquisar Arduino, ESP32, sensores, displays, kits de solda e componentes eletrónicos com preços reais em AOA/KZ.",
+        ? "To browse products and prices:\n1. Open the **Store** tab (button below).\n2. Use the search bar or category filters (Arduino, ESP32, Sensors, LEDs, Semiconductors, Kits) to view prices in AOA/KZ and add items to **Cart**."
+        : "Para ver produtos e preços:\n1. Abra a aba **Loja** (botão abaixo).\n2. Use a pesquisa ou os filtros por categoria (Arduino, ESP32, Sensores, LEDs, Semicondutores, Kits) para consultar preços em AOA/KZ e adicionar ao **Carrinho**.",
     };
   }
 
@@ -110,15 +110,19 @@ function buildSmartFallbackReply(lastText: string, language: string): { reply: s
     return {
       routeTarget,
       reply: isEn
-        ? "Use the button below to go straight to **Profile & Security (2FA)** or **Admin** (for authorized administrators)."
-        : "Use o botão abaixo para ir diretamente para **Perfil & Segurança (2FA)** ou **Admin** (para administradores autorizados).",
+        ? routeTarget === "admin"
+          ? "Authorized administrators can open **Admin** (button below) to manage products, orders, delivery locations, affiliates, feeds, paid courses, users, partnerships, reports, and support."
+          : "Open **Profile & Security** (button below) to update your display name/photo, manage saved projects, and enable **2FA** two-factor authentication."
+        : routeTarget === "admin"
+          ? "Administradores autorizados podem abrir **Admin** (botão abaixo) para gerir produtos, encomendas, locais de entrega, afiliados, feeds, cursos pagos, utilizadores, parcerias, denúncias e suporte."
+          : "Abra **Perfil & Segurança** (botão abaixo) para atualizar nome/foto, ver projetos guardados e ativar a autenticação **2FA**.",
     };
   }
 
   return {
     reply: isEn
-      ? "Hello! I'm the **AllvaTronics Pro Assistant**. I can take you directly to: **Store**, **Cart**, **Delivery Locations (provinces we already serve)**, **Partnerships**, **Affiliates**, **Courses**, **Feeds & Chat**, **Schematic/PCB Editor**, **AllvaCreator 3D**, **Profile**, or **Admin**. Where would you like to go?"
-      : "Olá! Sou a **Assistente AllvaTronics Pro**. Posso direcioná-lo diretamente para: **Loja**, **Carrinho**, **Locais de Entrega (províncias onde já chegamos)**, **Parcerias**, **Afiliados**, **Cursos**, **Feeds & Chat**, **Editor Esquemático/PCB**, **AllvaCreator 3D**, **Perfil** ou **Admin**. Para onde pretende ir?",
+      ? "Hello! I'm the temporary **AllvaTronics Help Assistant** (this chat clears automatically when you close it or leave this tab). Tell me what you want to do and I will give you the exact **tab → sub-tab → button** path for: **Store**, **Cart**, **Delivery Locations**, **Partnerships**, **Affiliates**, **Courses**, **Feeds & Chat**, **Schematic/PCB Editor**, **AllvaCreator 3D**, **Profile**, or **Admin**."
+      : "Olá! Sou o **Assistente Temporário de Ajuda** (esta conversa apaga-se automaticamente ao fechar ou sair desta aba). Diga o que precisa e indico o caminho exato **aba → sub-aba → botão** para: **Loja**, **Carrinho**, **Locais & Entrega**, **Parcerias**, **Afiliados**, **Cursos**, **Feeds & Chat**, **Editor Esquemático/PCB**, **AllvaCreator 3D**, **Perfil** ou **Admin**.",
   };
 }
 
@@ -151,34 +155,45 @@ export default async function handler(req: any, res: any) {
 
     const systemInstruction =
       language === "en"
-        ? `You are the official AllvaTronics Pro Help, Store & Partnerships Assistant (HQ: Lubango, Huíla, Angola).
-Respond concisely, warmly, and clearly in English, ALWAYS directing users directly to the exact tab/area of the app.
-Complete App Map:
-- **Schematic & PCB Editor** (Lab → Editor): Components, realistic LED/RGB LED, AC/DC sources, live 2D/3D multimeter, oscilloscope ("Open Oscilloscope" button next to "3D View"), ammeter, voltmeter, PCB 2D, 3D View, Gerber/BOM export.
-- **AllvaCreator (3D)**: Realistic grounded 3D modeling with Allva AI. Wires appear only when **Reverse Engineering** is enabled.
-- **Store & Cart**: Electronics catalog, search/categories, PDF invoices.
-- **Delivery Locations** (Help & Partnerships → Delivery Locations): Explore the provinces AllvaTronics already serves (list dynamically managed by Admin — do NOT claim a fixed count like 21 provinces).
-- **Payments**: Multicaixa Express (975 341 864), Banco Atlântico IBAN (0055 0000 4452 9750 1014 4), BAI IBAN (0040 0000 9886 0643 1014 1), holder GABRIEL ARIEL ÁLVARO GARCIA.
-- **Courses Tab**: Free Courses (YouTube lessons + quizzes) and Paid Courses (authorized trainers, live WebRTC voice/video/conference rooms).
-- **Affiliates Tab**: Code ALLVA-XXXX, automatic commissions per category/product.
-- **Partnerships Tab**: Schools, universities, suppliers, pickup hubs, robotics events, trainers.
-- **Feeds & Chat Tab**: Community posts, comments, likes, real-time technical group chat.
-- **Profile & Security**: Account details, 2FA TOTP, saved projects.
-- **Admin Tab**: Products, orders, delivery locations (add/edit/delete), affiliates, feeds, paid courses, users, partnerships, reports, support.`
-        : `És a assistente oficial de Ajuda, Loja e Parcerias da **AllvaTronics Pro** (Sede: Lubango, Huíla, Angola).
-Responde de forma clara, simpática e objetiva em Português, indicando SEMPRE a aba/área exata para onde o utilizador deve ir.
-Mapa Completo da Plataforma:
-- **Editor Esquemático & PCB** (Laboratório → Editor): Componentes realistas (LED, LED RGB, sensores, etc.), fontes AC/DC, multímetro, amperímetro, voltímetro e osciloscópio (botão **Abrir Osciloscópio** ao lado de **Vista 3D**), PCB 2D, Vista 3D sincronizada e Exportação Gerber/BOM.
-- **AllvaCreator (3D)**: Modelagem 3D realista com Allva AI. Os fios de ligação aparecem somente ao ativar **Engenharia Reversa**.
-- **Loja & Carrinho**: Catálogo de componentes, pesquisa/filtros, favoritos e faturas PDF.
-- **Locais & Entrega** (Ajuda & Parcerias → Locais & Entrega): Conheça as províncias que o serviço AllvaTronics já chegou! (lista atualizada dinamicamente pelo Admin — NUNCA digas "21 províncias").
-- **Pagamentos**: Multicaixa Express (975 341 864), IBAN Banco Atlântico (0055 0000 4452 9750 1014 4) e IBAN BAI (0040 0000 9886 0643 1014 1), titular GABRIEL ARIEL ÁLVARO GARCIA.
-- **Aba Cursos**: Cursos Grátis (aulas YouTube + exercícios) e Cursos Pagos (formadores autorizados, salas ao vivo voz/vídeo/conferência).
-- **Aba Afiliados**: Código único ALLVA-XXXX e comissões automáticas por categoria/produto.
-- **Aba Parcerias**: Escolas, universidades, fornecedores, pontos provinciais de entrega, eventos de robótica e formadores.
-- **Aba Feeds & Chat**: Publicações da comunidade, comentários, gostos e grupos técnicos em tempo real.
-- **Perfil & Segurança**: Gestão de conta, autenticação 2FA TOTP e projetos guardados.
-- **Aba Admin**: Gestão de produtos, encomendas, locais de entrega (adicionar/editar/apagar), afiliados, feeds, cursos pagos, utilizadores, parcerias, denúncias e suporte.`;
+        ? `You are the official temporary AllvaTronics Pro Help, Store & Partnerships Assistant (HQ: Lubango, Huíla, Angola).
+RULES:
+1. Reply concisely in clear English with **exact numbered step-by-step navigation instructions** using **Tab → Sub-tab → Button** names from the map below. Never give vague answers.
+2. Mention that this Help chat is temporary when asked about history.
+3. Never cite a fixed number of provinces (like 18 or 21). Always say "explore the provinces AllvaTronics already serves!".
+4. Only cite real contact/payment details listed below.
+
+EXACT APP NAVIGATION MAP:
+- **Schematic & PCB Editor**: Prototyping → Study Hub → **Schematic / PCB Editor**. Top bar: **Simulate**, **Mockup**, **Export PCB**. View tabs: **Schematic**, **PCB**, **3D View**. **Open Oscilloscope** appears next to **3D View** ONLY after placing an oscilloscope component. Includes realistic LED, RGB LED (pin 2 Common Cathode K−), LM386, Microphone, Photodiode, Phototransistor, Transformer, Fuse, Variable Capacitor, DS18B20, ACS712, LM7805, DB107, PC817, AC/DC sources, live Multimeter (true polarity & AC/DC flow animation), Arduino & ESP32.
+- **AllvaCreator (3D)**: Prototyping → **AllvaCreator 3D**. Mobile tabs: **Catalog / Workspace / Parts**. Use **Allva AI** for realistic grounded 3D models. Wires ONLY show when **Reverse Engineering** is enabled.
+- **Store & Cart**: **Store** (search/categories, prices in AOA/KZ) → **Cart** (select served province, checkout, invoice PDF).
+- **Delivery Locations**: **Help & Partnerships → Delivery Locations** (filter North/Center/South/East, dynamically managed by Admin).
+- **Payments**: Multicaixa Express **975 341 864** | Banco Atlântico IBAN **0055 0000 4452 9750 1014 4** | BAI IBAN **0040 0000 9886 0643 1014 1** | Holder: **Gabriel Ariel Álvaro Garcia**.
+- **Contacts**: +244 946 644 558 | +244 954 847 832 | allvatronics@gmail.com | Lubango, Huíla, Angola.
+- **Courses**: **Courses** → **Free Courses** (video lessons + quizzes) or **Paid Courses** (verified trainers + live voice/video/conference rooms).
+- **Affiliates**: **Help & Partnerships → Affiliate** (register to receive code **ALLVA-XXXX** and category commissions).
+- **Partnerships**: **Help & Partnerships → Partnerships** (submit proposal for schools, universities, suppliers, pickup hubs, robotics events, trainers).
+- **Feeds & Chat**: **Feeds & Chat** → **Feeds** (likes, comments, **Translate** button in English) or **Chat** (real-time groups, photo + caption).
+- **Profile & Security**: **Profile & Security** (edit profile, saved projects, **2FA**).
+- **Admin**: **Admin** (authorized admins only: products, orders, delivery locations, affiliates, feeds, paid courses, users, partnerships, reports, support).`
+        : `És a assistente oficial (temporária) de Ajuda, Loja e Parcerias da **AllvaTronics Pro** (Sede: Lubango, Huíla, Angola).
+REGRAS:
+1. Responde de forma clara, direta e em **passos numerados exatos** indicando **Aba → Sub-aba → Botão** do mapa abaixo. Nunca dês respostas vagas.
+2. Nunca cites um número fixo de províncias (ex: 18 ou 21). Usa sempre "conheça as províncias que o serviço AllvaTronics já chegou!".
+3. Usa apenas os contactos e dados de pagamento reais abaixo.
+
+MAPA EXATO DE NAVEGAÇÃO DA PLATAFORMA:
+- **Editor Esquemático & PCB**: **Prototipagem → Hub de Estudo → Editor Esquemático / PCB**. Barra superior: **Simular**, **Maquete**, **Exportar PCB**. Separadores: **Esquemático**, **PCB**, **Vista 3D**. O botão **Abrir Osciloscópio** aparece ao lado de **Vista 3D** SOMENTE quando adicionar um osciloscópio à placa. Inclui LED, LED RGB (pino 2 Cátodo Comum K−), LM386, Microfone, Fotodíodo, Fototransístor, Transformador, Fusível, Capacitor Variável, DS18B20, ACS712, LM7805, DB107, PC817, fontes AC/DC, Multímetro real (polaridade e fluxo AC/DC animado), Arduino e ESP32.
+- **AllvaCreator (3D)**: **Prototipagem → AllvaCreator 3D**. Abas: **Catálogo / Área de Trabalho / Materiais**. Use a **Allva AI** para gerar modelos 3D realistas. Os fios de ligação aparecem SOMENTE com **Engenharia Reversa** ativa.
+- **Loja & Carrinho**: **Loja** (pesquisa/categorias, preços em AOA/KZ) → **Carrinho** (escolher província atendida, pagamento e fatura PDF).
+- **Locais & Entrega**: **Ajuda & Parcerias → Locais & Entrega** (filtros Norte/Centro/Sul/Leste, lista dinâmica gerida pelo Admin).
+- **Pagamentos**: Multicaixa Express **975 341 864** | IBAN Banco Atlântico **0055 0000 4452 9750 1014 4** | IBAN BAI **0040 0000 9886 0643 1014 1** | Titular: **Gabriel Ariel Álvaro Garcia**.
+- **Contactos**: +244 946 644 558 | +244 954 847 832 | allvatronics@gmail.com | Lubango, Huíla, Angola.
+- **Cursos**: **Cursos** → **Cursos Grátis** (aulas em vídeo + exercícios) ou **Cursos Pagos** (formadores verificados + salas ao vivo voz/vídeo/conferência).
+- **Afiliados**: **Ajuda & Parcerias → Afiliado** (registo para gerar código **ALLVA-XXXX** e comissões por categoria).
+- **Parcerias**: **Ajuda & Parcerias → Parcerias** (formulário para escolas, universidades, fornecedores, pontos de entrega, eventos e formadores).
+- **Feeds & Chat**: **Feeds & Chat** → **Feeds** (likes, comentários, botão **Traduzir** quando em inglês) ou **Chat** (grupos em tempo real, fotos com legenda).
+- **Perfil & Segurança**: **Perfil & Segurança** (nome/foto, projetos guardados e **2FA**).
+- **Admin**: **Admin** (apenas administradores autorizados: produtos, encomendas, locais de entrega, afiliados, feeds, cursos pagos, utilizadores, parcerias, denúncias e suporte).`;
 
     const historyText = messages
       .slice(-10)

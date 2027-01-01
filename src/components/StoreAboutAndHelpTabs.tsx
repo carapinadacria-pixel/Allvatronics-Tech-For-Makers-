@@ -27,10 +27,6 @@ import {
 } from '../data/storeCatalog';
 import { AppLanguage } from '../store';
 import { AdminRole, ProvinceDeliverySetting } from '../lib/communityTypes';
-import {
-  loadHelpAssistantChat,
-  saveHelpAssistantChat,
-} from '../lib/firestoreStore';
 import { formatChatDateTime } from '../lib/dateFormat';
 import { AllvaLogoConstellationBackdrop } from './AllvaLogoConstellationBackdrop';
 
@@ -335,19 +331,18 @@ export function StoreHelpPartnersTab({
   const [provinceSearch, setProvinceSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState<'all' | 'Norte' | 'Centro' | 'Sul' | 'Leste'>('all');
 
-  // Floating Draggable Assistente IA state (isolated DB: help_assistant_chats/{uid})
+  // Floating Draggable Assistente IA state (ephemeral — clears when closed or leaving this tab)
   const [aiOpen, setAiOpen] = useState(false);
   const dragBoundsRef = useRef<HTMLDivElement>(null);
   const draggedRef = useRef(false);
-  const helpHydratedRef = useRef(false);
   const defaultWelcomeMsg = useMemo<StoreChatMsg>(
     () => ({
       id: 'welcome-store-ai',
       sender: 'ai',
       createdAt: new Date().toISOString(),
       text: isEn
-        ? 'Hello! I am the **AI Assistant**. Tell me what you need and I will guide you directly to the right tab: Store, Delivery Locations, Partnerships, Affiliates, Courses, Lab Editor, or AllvaCreator 3D.'
-        : 'Olá! Sou o **Assistente IA**. Diga o que procura e direciono-o diretamente para a aba certa: Loja, Locais & Entrega, Parcerias, Afiliados, Cursos, Editor ou AllvaCreator 3D.',
+        ? 'Hello! I am the **Help AI Assistant** (temporary — this chat clears when you close it or leave this tab). Tell me what you need and I will give you exact step-by-step directions: Store, Cart, Delivery Locations, Partnerships, Affiliates, Courses, Feeds & Chat, Editor, or AllvaCreator 3D.'
+        : 'Olá! Sou o **Assistente IA de Ajuda** (temporário — esta conversa apaga-se ao fechar ou sair desta aba). Diga o que procura e indico exatamente o caminho passo a passo: Loja, Carrinho, Locais & Entrega, Parcerias, Afiliados, Cursos, Feeds & Chat, Editor ou AllvaCreator 3D.',
     }),
     [isEn]
   );
@@ -356,30 +351,22 @@ export function StoreHelpPartnersTab({
   const [chatLoading, setChatLoading] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // Clear temporary Help & Partnerships chat whenever the window closes or language resets an empty chat
   useEffect(() => {
-    let active = true;
-    loadHelpAssistantChat(userId).then((loaded) => {
-      if (!active) return;
-      if (loaded.length > 0) {
-        setChatMessages(loaded);
-      } else {
-        setChatMessages([defaultWelcomeMsg]);
-      }
-      helpHydratedRef.current = true;
-    }).catch(() => {
-      helpHydratedRef.current = true;
-    });
-    return () => {
-      active = false;
-    };
-  }, [userId]);
-
-  useEffect(() => {
-    if (!helpHydratedRef.current) return;
-    if (chatMessages.some((m) => m.sender === 'user')) {
-      saveHelpAssistantChat(chatMessages, userId).catch(() => {});
+    if (!aiOpen) {
+      setChatMessages([defaultWelcomeMsg]);
+      setChatInput('');
+      setChatLoading(false);
     }
-  }, [chatMessages, userId]);
+  }, [aiOpen, defaultWelcomeMsg]);
+
+  // Also clear temporary chat strictly on unmount (leaving the Help & Partnerships tab)
+  useEffect(() => {
+    return () => {
+      setChatMessages([]);
+      setChatInput('');
+    };
+  }, []);
 
   const handleRouteClick = (target: string) => {
     if (target === 'locations' || target === 'partners' || target === 'affiliate') {
@@ -777,9 +764,14 @@ export function StoreHelpPartnersTab({
                   <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-indigo-600 flex items-center justify-center text-white shrink-0">
                     <Bot className="w-4 h-4" />
                   </div>
-                  <h2 className="text-sm font-bold text-white">
-                    {isEn ? 'AI Assistant' : 'Assistente IA'}
-                  </h2>
+                  <div>
+                    <h2 className="text-sm font-bold text-white leading-tight">
+                      {isEn ? 'AI Assistant' : 'Assistente IA'}
+                    </h2>
+                    <p className="text-[10px] text-emerald-300/80 leading-tight">
+                      {isEn ? 'Temporary · clears on close' : 'Temporário · apaga ao fechar'}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

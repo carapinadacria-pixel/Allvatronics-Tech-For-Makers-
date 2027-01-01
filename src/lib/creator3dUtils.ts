@@ -324,40 +324,67 @@ export function normalizeBuild3DParts(
         ];
       }
 
+      const pNameLowerForMat = String(p.name || "").toLowerCase();
+      const isTireRubber = /\b(pneu|tire|tyre|borracha|rubber|grip|sole|sola|almofada|pad_nasal|gasket|vedação)\b/.test(pNameLowerForMat);
+      const isGlassPart = shapeType === "curved_glass" || /\b(vidro|glass|lente|lens|para-brisa|parabrisa|windshield|canopy|visor|janela|window)\b/.test(pNameLowerForMat);
+      const isAlloyMetal = /\b(aro|rim|jante|cromo|chrome|aço|steel|alum[íi]nio|aluminum|dobradi[çc]a|hinge|parafuso|bolt|screw|eixo|shaft|escapamento|exhaust|disco|brake)\b/.test(pNameLowerForMat);
+      const isPaintedBody = /\b(carroceria|body|chassi_sup|cap[ôo]|hood|teto|roof|porta|door|para-choque|parachoque|bumper|aerof[óo]lio|spoiler|paralama|fender|carenagem|fairing|saia|skirt|casco|shell|carca[çc]a)\b/.test(pNameLowerForMat);
+      const isLightEmissive = /\b(farol|headlight|lanterna|taillight|led|luz|light|drl|pisca|beacon)\b/.test(pNameLowerForMat);
+
       const metalness = clamp(
         Number.isFinite(Number(p.metalness))
           ? Number(p.metalness)
-          : shapeType === "curved_glass"
-            ? 0.1
-            : 0.45,
+          : isGlassPart
+            ? 0.08
+            : isTireRubber
+              ? 0.04
+              : isAlloyMetal
+                ? 0.9
+                : isPaintedBody
+                  ? 0.42
+                  : 0.45,
         0,
         1
       );
       const roughness = clamp(
         Number.isFinite(Number(p.roughness))
           ? Number(p.roughness)
-          : shapeType === "curved_glass"
-            ? 0.05
-            : 0.4,
+          : isGlassPart
+            ? 0.04
+            : isTireRubber
+              ? 0.88
+              : isAlloyMetal
+                ? 0.2
+                : isPaintedBody
+                  ? 0.16
+                  : 0.4,
         0.04,
         1
       );
       const opacity =
         p.opacity !== undefined
           ? clamp(Number(p.opacity) || 1, 0.08, 1)
-          : p.transparent || shapeType === "curved_glass"
-            ? 0.35
+          : p.transparent || isGlassPart
+            ? 0.36
             : 1;
       const transparent = Boolean(p.transparent || opacity < 0.99);
       const clearcoat = clamp(
         Number.isFinite(Number(p.clearcoat))
           ? Number(p.clearcoat)
-          : shapeType === "curved_glass" || shapeType === "curved_bumper" || metalness > 0.65
-            ? 0.9
-            : 0.15,
+          : isGlassPart || isPaintedBody || shapeType === "curved_bumper"
+            ? 1.0
+            : isTireRubber
+              ? 0.04
+              : metalness > 0.65
+                ? 0.72
+                : 0.18,
         0,
         1
       );
+      const defaultEmissive =
+        isLightEmissive && (!p.emissive || p.emissive === "#000000")
+          ? { color: toSafeHex(p.hexColor || p.color, "#f8fafc"), intensity: 1.4 }
+          : null;
 
       if (shapeType === "box" && !p.keepSharp) {
         const pNameLower = (p.name || "").toLowerCase();
@@ -391,6 +418,9 @@ export function normalizeBuild3DParts(
       if (p.emissive && p.emissive !== "#000000") {
         out.emissive = toSafeHex(p.emissive, "#38bdf8");
         out.emissiveIntensity = clamp(Number(p.emissiveIntensity ?? 1.5), 0, 6);
+      } else if (defaultEmissive) {
+        out.emissive = defaultEmissive.color;
+        out.emissiveIntensity = defaultEmissive.intensity;
       } else {
         out.emissive = "#000000";
         out.emissiveIntensity = 0;
@@ -539,25 +569,25 @@ export function normalizeBuild3DParts(
       }
     }
 
-    for (let pass = 0; pass < 5; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       let anyMoved = false;
       for (let i = 0; i < normalized.length; i++) {
         if (connected.has(i)) continue;
         const b = boxes[i];
         const bHalfY = Math.max(0.05, (b.maxY - b.minY) / 2);
         const minHalfExtent = Math.max(0.05, Math.min((b.maxX - b.minX) / 2, bHalfY, (b.maxZ - b.minZ) / 2));
-        const overlapAmt = Math.min(0.18, minHalfExtent * 0.45);
+        const overlapAmt = Math.min(0.18, minHalfExtent * 0.42);
         const nameLower = (normalized[i].name || "").toLowerCase();
         const isWheelOrFoot = /roda|pneu|wheel|tire|pé|foot|base/.test(nameLower);
 
-        // First check if XZ overlaps a connected part strictly below it (floating roofs, turrets, arms, caps)
+        // First check if XZ overlaps a connected part strictly below it (floating roofs, glass, turrets, arms, caps)
         let bestBelowIdx = -1;
         let bestBelowTopY = -Infinity;
         for (const cIdx of connected) {
           const cb = boxes[cIdx];
           const overlapXZ =
-            b.minX <= cb.maxX + 0.14 && b.maxX >= cb.minX - 0.14 &&
-            b.minZ <= cb.maxZ + 0.14 && b.maxZ >= cb.minZ - 0.14;
+            b.minX <= cb.maxX + 0.35 && b.maxX >= cb.minX - 0.35 &&
+            b.minZ <= cb.maxZ + 0.35 && b.maxZ >= cb.minZ - 0.35;
           if (overlapXZ && cb.maxY < b.minY && cb.maxY > bestBelowTopY) {
             bestBelowTopY = cb.maxY;
             bestBelowIdx = cIdx;
@@ -566,7 +596,7 @@ export function normalizeBuild3DParts(
 
         if (bestBelowIdx !== -1 && !isWheelOrFoot) {
           const gapY = b.minY - bestBelowTopY;
-          if (gapY > 0.03 && gapY < 6.0) {
+          if (gapY > 0.02 && gapY < 14.0) {
             const dy = -(gapY - overlapAmt);
             normalized[i].position = [
               normalized[i].position[0],
@@ -591,12 +621,12 @@ export function normalizeBuild3DParts(
           const gy = b.maxY < cb.minY ? cb.minY - b.maxY : b.minY > cb.maxY ? -(b.minY - cb.maxY) : 0;
           const gz = b.maxZ < cb.minZ ? cb.minZ - b.maxZ : b.minZ > cb.maxZ ? -(b.minZ - cb.maxZ) : 0;
           const dist = Math.hypot(gx, gy, gz);
-          if (dist < bestDist && dist < 7.5) {
+          if (dist < bestDist && dist < 14.0) {
             bestDist = dist;
             bestTargetIdx = cIdx;
             bestShift = [
               gx === 0 ? 0 : gx + Math.sign(gx) * overlapAmt,
-              isWheelOrFoot ? 0 : gy === 0 ? 0 : gy + Math.sign(gy) * overlapAmt,
+              gy === 0 ? 0 : isWheelOrFoot && b.maxY < cb.minY ? gy + Math.sign(gy) * overlapAmt : gy + Math.sign(gy) * overlapAmt,
               gz === 0 ? 0 : gz + Math.sign(gz) * overlapAmt,
             ];
           }

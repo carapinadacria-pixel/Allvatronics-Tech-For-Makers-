@@ -19,6 +19,7 @@ import { db, auth, isGoogleCloudReady } from './firebase';
 import { doc, setDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { normalizeCircuitImage, parseApiErrorResponse } from './lib/imageNormalize';
 import { extractActionJsonFromReply, normalizeBuild3DParts } from './lib/creator3dUtils';
+import { getComponentPins, getPcbComponentPins } from './lib/pinmap';
 import { buildCreatorImportFromPcb, PendingCreatorImport } from './lib/pcbToCreator';
 
 export type AppLanguage = 'pt' | 'en';
@@ -847,29 +848,232 @@ export function EditorProvider({ children }: { children: ReactNode }) {
             }
           }
         } else if (actionData.action === 'autocomplete' && context === 'electronics') {
-          if (extracted?.fullMatch) {
-            replyText = replyText.replace(extracted.fullMatch, '\n*(Auto-completando circuito na tela...)*\n');
-          }
-          if (actionData.components) {
-            actionData.components.forEach((c: any) => {
-              addElement({
-                type: 'component',
-                componentType: c.type,
-                x: c.x || 0,
-                y: c.y || 0,
-                rotation: 0,
-                name: (c.type || 'comp').toUpperCase(),
-                value: c.value,
-              });
+          const isPcb = modeRef.current === 'pcb';
+          const currentList: any[] = isPcb ? pcbElementsRef.current : elementsRef.current;
+
+          const getAbsPins = (comp: any): Array<{ x: number; y: number; name?: string; label?: string; id?: string }> => {
+            const rawPins = (isPcb ? getPcbComponentPins(comp) : getComponentPins(comp)) || [];
+            const rad = ((Number(comp.rotation) || 0) * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            const cx = Number(comp.x) || 0;
+            const cy = Number(comp.y) || 0;
+            return rawPins.map((p: any) => ({
+              x: Math.round((cx + (Number(p.x) || 0) * cos - (Number(p.y) || 0) * sin) * 10) / 10,
+              y: Math.round((cy + (Number(p.x) || 0) * sin + (Number(p.y) || 0) * cos) * 10) / 10,
+              name: p.name,
+              label: p.label,
+              id: p.id,
+            }));
+          };
+
+          const resolvePin = (
+            comp: any,
+            pinSpec: any
+          ): { x: number; y: number } | null => {
+            const pins = getAbsPins(comp);
+            if (pins.length === 0) return null;
+            if (typeof pinSpec === 'number' && pins[pinSpec]) {
+              return { x: pins[pinSpec].x, y: pins[pinSpec].y };
+            }
+            const raw = String(pinSpec ?? '').trim().toLowerCase();
+            if (!raw) return { x: pins[0].x, y: pins[0].y };
+            const asIdx = Number(raw);
+            if (Number.isInteger(asIdx) && String(asIdx) === raw && pins[asIdx]) {
+              return { x: pins[asIdx].x, y: pins[asIdx].y };
+            }
+            const exact = pins.find((p) => {
+              const n = String(p.name || p.label || p.id || '').trim().toLowerCase();
+              return n === raw;
+            });
+            if (exact) return { x: exact.x, y: exact.y };
+            const partial = pins.find((p) => {
+              const n = String(p.name || p.label || p.id || '').trim().toLowerCase();
+              return n && (n.includes(raw) || raw.includes(n));
+            });
+            if (partial) return { x: partial.x, y: partial.y };
+            // Semantic aliases
+            if (/^(\+|pos|positive|anode|anodo|vcc|vin|5v|3v3|bat\+)$/.test(raw)) {
+              const pMatch = pins.find((p) => /(\+|vcc|vin|5v|3v3|anode|pos)/i.test(String(p.name || p.label || '')));
+              return pMatch ? { x: pMatch.x, y: pMatch.y } : { x: pins[0].x, y: pins[0].y };
+            }
+            if (/^(-|neg|negative|cathode|catodo|gnd|ground|com|0v)$/.test(raw)) {
+              const nMatch = pins.find((p) => /(-|gnd|com|cathode|neg)/i.test(String(p.name || p.label || '')));
+              return nMatch ? { x: nMatch.x, y: nMatch.y } : { x: pins[pins.length - 1].x, y: pins[pins.length - 1].y };
+            }
+            return { x: pins[0].x, y: pins[0].y };
+          };
+
+          const compLookup = new Map<string, any>();
+          const registerComp = (comp: any, aliases: string[] = []) => {
+            if (comp.id) compLookup.set(String(comp.id).toLowerCase(), comp);
+            if (comp.name) compLookup.set(String(comp.name).toLowerCase(), comp);
+            aliases.forEach((a) => {
+              if (a) compLookup.set(a.toLowerCase(), comp);
+            });
+          };
+
+          currentList.forEach((el) => {
+            if (el.type === 'component' || el.type === 'pcb_component') {
+              registerComp(el);
+            }
+          });
+
+          const newComps: any[] = [];
+          if (Array.isArray(actionData.components)) {
+            actionData.components.forEach((c: any, idx: number) => {
+              const cType = String(c.type || c.componentType || 'resistor').trim();
+              const snap = (v: number) => Math.round((Number(v) || 0) / 20) * 20;
+              const rawName = String(c.name || c.id || `${cType.toUpperCase()}_${idx + 1}`).trim();
+              const compObj: any = isPcb
+                ? {
+                    id: uuidv4(),
+                    type: 'pcb_component',
+                    componentType: cType,
+                    x: snap(c.x ?? 180 + idx * 140),
+                    y: snap(c.y ?? 200),
+                    rotation: Number(c.rotation) || 0,
+                    name: rawName,
+                    value: c.value,
+                    layer: 'top',
+                    ...(c.flipX ? { customProps: { flipX: true } } : {}),
+                  }
+                : {
+                    id: uuidv4(),
+                    type: 'component',
+                    componentType: cType,
+                    x: snap(c.x ?? 180 + idx * 140),
+                    y: snap(c.y ?? 200),
+                    rotation: Number(c.rotation) || 0,
+                    name: rawName,
+                    value: c.value,
+                    ...(c.flipX ? { customProps: { flipX: true } } : {}),
+                  };
+              newComps.push(compObj);
+              registerComp(compObj, [
+                String(c.id || ''),
+                String(c.name || ''),
+                `${cType}_${idx + 1}`,
+                cType,
+              ]);
             });
           }
-          if (actionData.wires) {
-            actionData.wires.forEach((w: any) => {
-              addElement({
+
+          const allKnownComps = [
+            ...currentList.filter((el) => el.type === 'component' || el.type === 'pcb_component'),
+            ...newComps,
+          ];
+
+          const snapPointToNearestPin = (pt: { x: number; y: number }, maxDist = 90) => {
+            let best: { x: number; y: number } | null = null;
+            let bestDist = maxDist;
+            for (const comp of allKnownComps) {
+              for (const pin of getAbsPins(comp)) {
+                const d = Math.hypot(pin.x - pt.x, pin.y - pt.y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  best = { x: pin.x, y: pin.y };
+                }
+              }
+            }
+            return best;
+          };
+
+          const buildOrthogonalPoints = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+            if (Math.abs(a.x - b.x) < 1 || Math.abs(a.y - b.y) < 1) {
+              return [a.x, a.y, b.x, b.y];
+            }
+            const midX = Math.round(((a.x + b.x) / 2) / 10) * 10;
+            return [a.x, a.y, midX, a.y, midX, b.y, b.x, b.y];
+          };
+
+          const newLinks: any[] = [];
+          const connections = Array.isArray(actionData.connections) ? actionData.connections : [];
+          connections.forEach((conn: any, idx: number) => {
+            const fromKey = String(conn?.from?.id || conn?.from?.ref || conn?.from?.component || conn?.from?.name || '').toLowerCase();
+            const toKey = String(conn?.to?.id || conn?.to?.ref || conn?.to?.component || conn?.to?.name || '').toLowerCase();
+            const fromComp = compLookup.get(fromKey);
+            const toComp = compLookup.get(toKey);
+            if (!fromComp || !toComp) return;
+            const pA = resolvePin(fromComp, conn?.from?.pin ?? conn?.fromPin ?? 0);
+            const pB = resolvePin(toComp, conn?.to?.pin ?? conn?.toPin ?? 0);
+            if (!pA || !pB) return;
+            const pts = buildOrthogonalPoints(pA, pB);
+            if (isPcb) {
+              newLinks.push({
+                id: uuidv4(),
+                type: 'trace',
+                points: pts,
+                layer: conn?.layer === 'bottom' ? 'bottom' : idx % 3 === 2 ? 'bottom' : 'top',
+                width: Number(conn?.width) || 3,
+              });
+            } else {
+              newLinks.push({
+                id: uuidv4(),
                 type: 'wire',
-                points: w.points,
+                points: pts,
+                color: conn?.color || '#10b981',
               });
-            });
+            }
+          });
+
+          // Legacy wires/traces fallback: snap endpoints onto real component pins!
+          const legacyWires = [
+            ...(Array.isArray(actionData.wires) ? actionData.wires : []),
+            ...(Array.isArray(actionData.traces) ? actionData.traces : []),
+          ];
+          legacyWires.forEach((w: any) => {
+            const rawPts = Array.isArray(w?.points) ? w.points : [];
+            let pStart: { x: number; y: number } | null = null;
+            let pEnd: { x: number; y: number } | null = null;
+            if (rawPts.length >= 2 && typeof rawPts[0] === 'object' && rawPts[0] !== null) {
+              pStart = { x: Number(rawPts[0].x) || 0, y: Number(rawPts[0].y) || 0 };
+              const last = rawPts[rawPts.length - 1];
+              pEnd = { x: Number(last.x) || 0, y: Number(last.y) || 0 };
+            } else if (rawPts.length >= 4 && typeof rawPts[0] === 'number') {
+              pStart = { x: Number(rawPts[0]) || 0, y: Number(rawPts[1]) || 0 };
+              pEnd = { x: Number(rawPts[rawPts.length - 2]) || 0, y: Number(rawPts[rawPts.length - 1]) || 0 };
+            }
+            if (!pStart || !pEnd) return;
+            const snappedA = snapPointToNearestPin(pStart);
+            const snappedB = snapPointToNearestPin(pEnd);
+            if (!snappedA || !snappedB) return; // Reject floating unanchored stray wires
+            const pts = buildOrthogonalPoints(snappedA, snappedB);
+            if (isPcb) {
+              newLinks.push({
+                id: uuidv4(),
+                type: 'trace',
+                points: pts,
+                layer: w?.layer === 'bottom' ? 'bottom' : 'top',
+                width: Number(w?.width) || 3,
+              });
+            } else {
+              newLinks.push({
+                id: uuidv4(),
+                type: 'wire',
+                points: pts,
+                color: w?.color || '#10b981',
+              });
+            }
+          });
+
+          if (newComps.length > 0 || newLinks.length > 0) {
+            takeSnapshot();
+            if (isPcb) {
+              setPcbElements((prev) => [...prev, ...newComps, ...newLinks] as PcbElement[]);
+            } else {
+              setElements((prev) => [...prev, ...newComps, ...newLinks] as SchemaElement[]);
+            }
+          }
+
+          const statusNote =
+            language === 'en'
+              ? `\n*(⚡ Applied ${newComps.length} component(s) and ${newLinks.length} pin-to-pin ${isPcb ? 'trace(s)' : 'wire(s)'}.)*\n`
+              : `\n*(⚡ Aplicados ${newComps.length} componente(s) e ${newLinks.length} ${isPcb ? 'trilha(s)' : 'fio(s)'} pino-a-pino.)*\n`;
+          if (extracted?.fullMatch) {
+            replyText = replyText.replace(extracted.fullMatch, statusNote);
+          } else {
+            replyText = `${replyText.replace(/```(?:json)?[\s\S]*?(?:```|$)/i, '').trim()}\n${statusNote}`;
           }
         }
       } else if (context === 'creator' && fallbackStreamParts?.parts?.length) {
@@ -933,6 +1137,103 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       return retryJson;
     };
 
+    const mergeCreatorParts = (baseParts: any[], incomingParts: any[]) => {
+      const seen = new Set<string>(baseParts.map((p) => String(p?.name || '').trim().toLowerCase()).filter(Boolean));
+      const merged = [...baseParts];
+      for (const np of incomingParts) {
+        const key = String(np?.name || '').trim().toLowerCase();
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        merged.push(np);
+      }
+      return normalizeBuild3DParts(merged, true);
+    };
+
+    const isComplexBuildRequest = (prompt: string) => {
+      if (imageBase64) return true;
+      const p = prompt.toLowerCase();
+      if (/\b(cor|color|muda a cor|apaga|delete|remove|gira|rotate|maior|menor|escala|scale|ajusta|tweaks|só|only)\b/.test(p) && p.length < 45) {
+        return false;
+      }
+      return /\b(cria|criar|faz|fazer|gera|gerar|modela|modelar|constrói|construir|desenha|carro|car|drone|robô|robot|óculos|glasses|casa|avião|barco|moto|navio|cadeira|mesa|gadget|carcaça|gabinete|enclosure|produto|build|create|make|design|supercar|suv|sedan|braço|arm|antena|antenna)\b/.test(p);
+    };
+
+    const runCreatorStage = async (
+      stageNum: 1 | 2 | 3,
+      accumulatedParts: any[],
+      projectNameHint: string | undefined,
+      updateBubble: (txt: string) => void
+    ): Promise<{ parts: any[]; projectName?: string; ok: boolean }> => {
+      const stageLabel =
+        language === 'en'
+          ? stageNum === 2
+            ? 'Stage 2/3 · Refining structure & enclosures...'
+            : 'Stage 3/3 · Finishing details & grounding...'
+          : stageNum === 2
+            ? 'Etapa 2/3 · Refinando estrutura e encaixes...'
+            : 'Etapa 3/3 · Aplicando acabamento e assentando peças...';
+
+      updateBubble(
+        language === 'en'
+          ? `*(⚡ ${stageLabel} (${accumulatedParts.length} parts ready))*\n`
+          : `*(⚡ ${stageLabel} (${accumulatedParts.length} peças prontas))*\n`
+      );
+
+      const stageInstruction =
+        stageNum === 2
+          ? language === 'en'
+            ? `STAGE 2/3 AUTO-CONTINUATION for "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 15–26 NEW complementary anatomy parts (wheel arches, pillars, flush curved glass touching frames, bumpers, doors, hinges, cockpit/interior, or PCB/battery) with zero floating gaps.`
+            : `CONTINUAÇÃO AUTOMÁTICA ETAPA 2/3 para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 15–26 NOVAS peças complementares (caixas de roda, colunas, vidros/para-brisas curvos embutidos sem folga, para-choques, portas, dobradiças, interior ou PCB/bateria), ZERO peças flutuantes.`
+          : language === 'en'
+            ? `STAGE 3/3 AUTO-FINISHING for "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 12–22 NEW industrial finishing parts (LED headlights/taillights, grille, mirrors, handles, diffuser/exhaust, spoiler mounts, trims, screws, tube_curve wiring) with zero floating gaps.`
+            : `ACABAMENTO AUTOMÁTICO ETAPA 3/3 para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 12–22 NOVAS peças de acabamento industrial (faróis LED e lanternas, grade, retrovisores, maçanetas, difusor/escapamento, suportes de aerofólio, frisos, parafusos, fios tube_curve), ZERO peças flutuantes.`;
+
+      const stageController = new AbortController();
+      const stageTimer = setTimeout(() => stageController.abort(), 80000);
+      try {
+        const res = await fetch('/api/ai-chat', {
+          method: 'POST',
+          signal: stageController.signal,
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            messages: [
+              ...currentHistory.slice(-6),
+              newUserMsg,
+              { id: `${Date.now()}-stage-${stageNum}`, sender: 'user', text: stageInstruction },
+            ],
+            mode: modeRef.current,
+            circuit: [],
+            allvaCreatorMode: true,
+            creatorParts: accumulatedParts,
+            creatorStage: stageNum,
+            language,
+            stream: false,
+          }),
+        });
+        if (!res.ok) return { parts: accumulatedParts, projectName: projectNameHint, ok: false };
+        const json = await res.json().catch(() => null);
+        if (!json) return { parts: accumulatedParts, projectName: projectNameHint, ok: false };
+        const extracted = extractActionJsonFromReply(json.reply || '');
+        const incoming =
+          (Array.isArray(json.actionData?.parts) && json.actionData.parts) ||
+          (Array.isArray(extracted?.data?.parts) && extracted.data.parts) ||
+          [];
+        if (incoming.length === 0) {
+          return { parts: accumulatedParts, projectName: projectNameHint, ok: false };
+        }
+        const merged = mergeCreatorParts(accumulatedParts, incoming);
+        const nextName = json.actionData?.projectName || extracted?.data?.projectName || projectNameHint;
+        if (creatorPartsHandlerRef.current) {
+          creatorPartsHandlerRef.current(merged, true, nextName, false);
+        }
+        return { parts: merged, projectName: nextName, ok: true };
+      } catch {
+        return { parts: accumulatedParts, projectName: projectNameHint, ok: false };
+      } finally {
+        clearTimeout(stageTimer);
+      }
+    };
+
     const controller = new AbortController();
     const timeoutMs = context === 'creator' ? 95000 : 50000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -951,6 +1252,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           circuit: modeRef.current === 'schematic' ? elementsRef.current : pcbElementsRef.current,
           allvaCreatorMode: context === 'creator',
           creatorParts: context === 'creator' ? creatorPartsRef.current : undefined,
+          creatorStage: context === 'creator' && isComplexBuildRequest(userText) ? 1 : undefined,
           language,
           stream: true,
         }),
@@ -1032,10 +1334,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
             if (eventType === 'delta' && payload) {
               const baseText = (payload.displayReply || '').trim();
+              const stagePrefix = context === 'creator' && isComplexBuildRequest(userText)
+                ? language === 'en' ? 'Stage 1/3 · ' : 'Etapa 1/3 · '
+                : '';
               const statusHint = payload.inJsonBlock
                 ? language === 'en'
-                  ? `\n\n*(⚡ Modeling${payload.partCount ? `: ${payload.partCount} parts` : '...'})*`
-                  : `\n\n*(⚡ Modelando${payload.partCount ? `: ${payload.partCount} peças` : '...'})*`
+                  ? `\n\n*(⚡ ${stagePrefix}Modeling${payload.partCount ? `: ${payload.partCount} parts` : '...'})*`
+                  : `\n\n*(⚡ ${stagePrefix}Modelando${payload.partCount ? `: ${payload.partCount} peças` : '...'})*`
                 : '';
               const combined = `${baseText}${statusHint}`.trim();
               if (combined) updateStreamBubble(combined);
@@ -1084,10 +1389,54 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                     const retryResult = applyFinalReply(retryJson.reply || '', retryJson.actionData);
                     if (retryResult.hasParts) {
                       finalText = `${finalText}\n${retryResult.text}`.trim();
+                      result.hasParts = true;
                     }
                   }
                 } catch {
                   // Keep original reply cleanly if retry fails or times out
+                }
+              }
+
+              // Auto-chained multi-stage build (Stage 2/3 -> Stage 3/3 -> final grounding)
+              if (context === 'creator' && result.hasParts && isComplexBuildRequest(userText)) {
+                const rawStage1 =
+                  (Array.isArray(payload.actionData?.parts) && payload.actionData.parts) ||
+                  streamedParts ||
+                  [];
+                let currentMerged = normalizeBuild3DParts(rawStage1, true);
+                let activeProjectName = payload.actionData?.projectName || streamedProjectName;
+                let stagesDone = 1;
+
+                if (currentMerged.length > 0 && currentMerged.length < 38) {
+                  const s2 = await runCreatorStage(2, currentMerged, activeProjectName, (hint) =>
+                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`)
+                  );
+                  if (s2.ok && s2.parts.length > currentMerged.length) {
+                    currentMerged = s2.parts;
+                    activeProjectName = s2.projectName;
+                    stagesDone = 2;
+                  }
+                }
+
+                if (currentMerged.length > 0 && currentMerged.length < 52) {
+                  const s3 = await runCreatorStage(3, currentMerged, activeProjectName, (hint) =>
+                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`)
+                  );
+                  if (s3.ok && s3.parts.length > currentMerged.length) {
+                    currentMerged = s3.parts;
+                    activeProjectName = s3.projectName;
+                    stagesDone = 3;
+                  }
+                }
+
+                if (stagesDone > 1 && creatorPartsHandlerRef.current) {
+                  const grounded = normalizeBuild3DParts(currentMerged, true);
+                  creatorPartsHandlerRef.current(grounded, true, activeProjectName, false);
+                  const baseLead = finalText.split('\n*(✨')[0].trim();
+                  finalText =
+                    language === 'en'
+                      ? `${baseLead}\n\n*(✨ Finished in ${stagesDone} stages with ${grounded.length} grounded, detailed parts.)*`
+                      : `${baseLead}\n\n*(✨ Concluído em ${stagesDone} etapas com ${grounded.length} peças detalhadas e assentadas.)*`;
                 }
               }
 
@@ -1169,7 +1518,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       clearTimeout(timeoutId);
       setAiWorking(prev => ({ ...prev, [context]: false }));
     }
-  }, [addElement, convertPhotoFromChat, language, showToast]);
+  }, [addElement, convertPhotoFromChat, language, showToast, takeSnapshot]);
 
   const updateElement = (id: string, updates: Partial<AnyElement>) => {
     takeSnapshot();

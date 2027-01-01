@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   ArrowLeft,
   RotateCw,
+  FlipHorizontal2,
   Box,
   Download,
   Play,
@@ -110,6 +111,22 @@ export function Toolbar({
       }
       if (el && (el.type === "component" || el.type === "pcb_component")) {
         updateElement(id, { rotation: (el.rotation + 90) % 360 });
+      }
+    });
+  };
+
+  const handleMirror = () => {
+    if (!selectedIds || selectedIds.length === 0) return;
+    selectedIds.forEach((id) => {
+      let el: any = elements.find((e) => e.id === id);
+      if (!el) {
+        el = pcbElements.find((e) => e.id === id);
+      }
+      if (el && (el.type === "component" || el.type === "pcb_component")) {
+        const nextFlipX = !Boolean(el.customProps?.flipX);
+        updateElement(id, {
+          customProps: { ...(el.customProps || {}), flipX: nextFlipX },
+        });
       }
     });
   };
@@ -435,6 +452,18 @@ export function Toolbar({
           title={isEn ? "Rotate Component (R)" : "Rodar Componente (R)"}
         >
           <RotateCw className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={handleMirror}
+          disabled={!hasSelection}
+          className={cn(
+            "p-2 rounded transition-colors",
+            hasSelection ? "text-cyan-400 hover:bg-[#2d2d33]" : "text-gray-600 cursor-not-allowed"
+          )}
+          title={isEn ? "Mirror Pin Polarity (without rotating)" : "Espelhar Polaridade dos Pinos (sem girar)"}
+        >
+          <FlipHorizontal2 className="w-4 h-4" />
         </button>
         
         <div className="h-6 w-px bg-[#2d2d33] mx-1 md:mx-2"></div>

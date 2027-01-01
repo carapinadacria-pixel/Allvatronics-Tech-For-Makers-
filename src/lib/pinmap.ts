@@ -222,9 +222,9 @@ export const EXTRA_3D_PINS: Record<string, Point[]> = {
     { x: 30, y: -16 }, { x: 30, y: 0 }, { x: 30, y: 16 },
   ],
   fuse: [{ x: -24, y: 0 }, { x: 24, y: 0 }],
-  led_rgb: [{ x: -12, y: 0 }, { x: -4, y: 0 }, { x: 4, y: 0 }, { x: 12, y: 0 }],
+  led_rgb: [{ x: -15, y: 0 }, { x: -5, y: 0 }, { x: 5, y: 0 }, { x: 15, y: 0 }],
   capacitor_var: [{ x: -18, y: 0 }, { x: 18, y: 0 }],
-  temp_sensor: [{ x: -8, y: 0 }, { x: 0, y: 0 }, { x: 8, y: 0 }],
+  temp_sensor: [{ x: -10, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 0 }],
   current_sensor: [
     { x: -24, y: -10 }, { x: -24, y: 10 },
     { x: 24, y: -10 }, { x: 24, y: 0 }, { x: 24, y: 10 },
@@ -251,7 +251,7 @@ export const pcbPinMap: Record<string, Point[]> = {
   zener_diode: [{x: -15, y: 0}, {x: 15, y: 0}],
   led: [{x: -5, y: 0}, {x: 5, y: 0}],
   battery: [{x: -10, y: 0}, {x: 10, y: 0}],
-  battery_9v: [{x: -10, y: 0}, {x: 10, y: 0}],
+  battery_9v: [{x: -16, y: 0}, {x: 16, y: 0}],
   powersupply: [{x: -10, y: 0}, {x: 10, y: 0}],
   ac_source: [{x: -10, y: 0}, {x: 10, y: 0}],
   dc_source: [{x: -10, y: 0}, {x: 10, y: 0}],
@@ -260,8 +260,8 @@ export const pcbPinMap: Record<string, Point[]> = {
   buzzer: [{x: -5, y: 0}, {x: 5, y: 0}],
   speaker: [{x: -5, y: 0}, {x: 5, y: 0}],
   lamp: [{x: -9, y: 0}, {x: 9, y: 0}],
-  motor: [{x: -4, y: -11}, {x: 4, y: -11}],
-  servo_motor: [{x: -11, y: -7}, {x: -11, y: 0}, {x: -11, y: 7}],
+  motor: [{x: -10, y: -11}, {x: 10, y: -11}],
+  servo_motor: [{x: -11, y: -10}, {x: -11, y: 0}, {x: -11, y: 10}],
   stepper_motor: [{x: -15, y: 30}, {x: -5, y: 30}, {x: 5, y: 30}, {x: 15, y: 30}],
   pad: [{x: 0, y: 0}],
   via: [{x: 0, y: 0}],
@@ -388,6 +388,11 @@ export const pcbPinMap: Record<string, Point[]> = {
   optocoupler: EXTRA_3D_PINS.optocoupler,
 };
 
+function applyFlipX(pins: Point[], comp: any): Point[] {
+  if (!comp?.customProps?.flipX) return pins;
+  return pins.map((p) => ({ ...p, x: -p.x }));
+}
+
 export function getComponentPins(comp: any): Point[] {
   const basePins = pinMap[comp.componentType] || [{ x: 0, y: 0 }];
   if (comp.componentType === "digital_multimeter") {
@@ -397,13 +402,14 @@ export function getComponentPins(comp: any): Point[] {
      const redY = comp.customProps?.probeRedY ?? basePins[1].y;
      return [{ x: blackX, y: blackY }, { x: redX, y: redY }];
   }
-  if (comp.customProps && comp.customProps.pinOffsets && Object.keys(comp.customProps.pinOffsets).length > 0) {
-     return basePins.map((p, i) => {
-        const offset = comp.customProps.pinOffsets[i];
-        return offset ? { x: p.x + offset.x, y: p.y + offset.y } : p;
-     });
-  }
-  return basePins;
+  const offsetPins =
+    comp.customProps && comp.customProps.pinOffsets && Object.keys(comp.customProps.pinOffsets).length > 0
+      ? basePins.map((p, i) => {
+          const offset = comp.customProps.pinOffsets[i];
+          return offset ? { x: p.x + offset.x, y: p.y + offset.y } : p;
+        })
+      : basePins;
+  return applyFlipX(offsetPins, comp);
 }
 
 export function getPcbComponentPins(comp: any): Point[] {
@@ -417,21 +423,21 @@ export function getPcbComponentPins(comp: any): Point[] {
     for (let i = 0; i < numPins; i++) {
       pins.push({ x: startX + i * pinGap, y: 0 });
     }
-    return pins;
+    return applyFlipX(pins, comp);
   }
 
   if (["dip8", "attiny85", "timer555", "opamp"].includes(pcbType)) {
-    return [
+    return applyFlipX([
       { x: -15, y: -15 }, { x: -5, y: -15 }, { x: 5, y: -15 }, { x: 15, y: -15 },
       { x: 15, y: 15 }, { x: 5, y: 15 }, { x: -5, y: 15 }, { x: -15, y: 15 }
-    ];
+    ], comp);
   }
 
   if (["logic_gate", "logic_and", "logic_or", "logic_not", "logic_nand", "logic_nor", "logic_xor"].includes(pcbType)) {
-    return [
+    return applyFlipX([
       { x: -30, y: -15 }, { x: -20, y: -15 }, { x: -10, y: -15 }, { x: 0, y: -15 }, { x: 10, y: -15 }, { x: 20, y: -15 }, { x: 30, y: -15 },
       { x: 30, y: 15 }, { x: 20, y: 15 }, { x: 10, y: 15 }, { x: 0, y: 15 }, { x: -10, y: 15 }, { x: -20, y: 15 }, { x: -30, y: 15 }
-    ];
+    ], comp);
   }
 
   if (pcbType === "ic") {
@@ -447,12 +453,12 @@ export function getPcbComponentPins(comp: any): Point[] {
       const px = (i - (half - 1) / 2) * pinGap;
       pins.push({ x: px, y: 15 });
     }
-    return pins;
+    return applyFlipX(pins, comp);
   }
 
   if (pcbType === "sop" || pcbType === "soic") {
     const p = numPins || 8;
-    const pinGap = 5;
+    const pinGap = 10;
     const half = p / 2;
     const pins: Point[] = [];
     for (let i = 0; i < half; i++) {
@@ -463,15 +469,15 @@ export function getPcbComponentPins(comp: any): Point[] {
       const py = (i - (half - 1) / 2) * pinGap;
       pins.push({ x: 15, y: py });
     }
-    return pins;
+    return applyFlipX(pins, comp);
   }
 
   if (pcbPinMap[pcbType]) {
-    return pcbPinMap[pcbType];
+    return applyFlipX(pcbPinMap[pcbType], comp);
   }
 
   if (pinMap[pcbType]) {
-    return pinMap[pcbType];
+    return applyFlipX(pinMap[pcbType], comp);
   }
 
   return [{ x: 0, y: 0 }];

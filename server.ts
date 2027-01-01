@@ -2071,11 +2071,26 @@ Please directly output the C++ logic code (setup, loop functions) that should ru
   app.post("/api/ai-chat", async (req, res) => {
     try {
       const ai = getGeminiClient();
-      const { messages = [], circuit, mode = "schematic", allvaCreatorMode, creatorParts, language = "pt", stream: wantStreamBody } = req.body;
+      const { messages = [], circuit, mode = "schematic", allvaCreatorMode, creatorParts, creatorStage, language = "pt", stream: wantStreamBody } = req.body;
       const isEn = language === "en";
       const langRule = isEn
         ? "\n\nCRITICAL LANGUAGE RULE: The user's app language is ENGLISH. You MUST respond, explain, name parts, name wires, name the project, and write every single visible word STRICTLY in English (never Portuguese).\n"
         : "\n\nREGRA DE IDIOMA: O idioma do utilizador é PORTUGUÊS. Responda, explique e nomeie todas as peças, fios e projeto em Português.\n";
+      const stageNum = Number(creatorStage) || 0;
+      const stageDirective =
+        stageNum === 1
+          ? isEn
+            ? "\n[BUILD STAGE 1/3 — BASE & PROPORTIONS]: Build the complete grounded primary silhouette, chassis/frame, wheels/feet sitting flush on Y=0, main body volumes using smooth subd_box / curved_panel / lathe (20–32 cohesive parts, replace: true)."
+            : "\n[ETAPA 1/3 — BASE E PROPORÇÕES]: Construa a silhueta principal completa e apoiada no chão (Y=0), chassi/estrutura base, rodas/pés em contato exato com Y=0 e volumes principais suavizados com subd_box/curved_panel/lathe (20–32 peças coesas, replace: true)."
+          : stageNum === 2
+            ? isEn
+              ? "\n[BUILD STAGE 2/3 — SECONDARY ANATOMY & ENCLOSURES]: KEEP ALL existing parts untouched and emit ONLY NEW complementary parts (replace: false, 15–28 parts) filling wheel arches, pillars A/B/C, flush curved glass/windshields touching frames with zero gap, doors/hinges/mounts, bumpers, cockpit/interior, or internal PCB/battery. ZERO floating parts!"
+              : "\n[ETAPA 2/3 — ANATOMIA SECUNDÁRIA E ENCAIXES]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças complementares (replace: false, 15–28 peças): caixas de roda/paralamas, colunas A/B/C, vidros/para-brisas curvos embutidos sem folga, portas/dobradiças/suportes, para-choques esculpidos, interior/cabine ou PCB/bateria interna. ZERO peças flutuantes!"
+            : stageNum === 3
+              ? isEn
+                ? "\n[BUILD STAGE 3/3 — INDUSTRIAL FINISHING & DETAILS]: KEEP ALL existing parts untouched and emit ONLY NEW finishing detail parts (replace: false, 12–24 parts): LED headlights & taillights, front grille, side mirrors, door handles, exhaust/diffuser, spoilers, bolts/trim strips, and fine internal wires (tube_curve). ZERO floating parts!"
+                : "\n[ETAPA 3/3 — ACABAMENTO INDUSTRIAL E DETALHES]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças de acabamento fino (replace: false, 12–24 peças): faróis LED e lanternas traseiras, grade frontal, retrovisores, maçanetas, escapamento/difusor, aerofólio bem fixado por suportes, frisos/parafusos e fios internos (tube_curve). ZERO peças flutuantes!"
+              : "";
       const wantsStream = Boolean(wantStreamBody) || String(req.headers.accept || "").includes("text/event-stream");
 
       const simplifiedCircuit = Array.isArray(circuit)
@@ -2084,6 +2099,8 @@ Please directly output the C++ logic code (setup, loop functions) that should ru
             type: c.componentType || c.type,
             name: c.name,
             value: c.value,
+            rotation: Number(c.rotation || 0),
+            flipX: Boolean(c.customProps?.flipX),
             position: { x: Math.round(c.x || 0), y: Math.round(c.y || 0) },
           }))
         : [];
@@ -2233,6 +2250,7 @@ Escreva apenas 1 frase curta em Português apresentando o modelo/ajuste criado, 
 }
 \`\`\`
 
+${stageDirective}
 ${langRule}
 ${pcbEnvelope ? `Envelope da Placa PCB Importada (USE ESTAS MEDIDAS EXACTAS):\n${JSON.stringify(pcbEnvelope)}\n` : ""}
 Peças Atuais na Área 3D (JSON):
@@ -2249,13 +2267,20 @@ REGRAS:
 1. ${isEn ? "Respond in clear, friendly, technical English." : "Responda em Português claro, amigável e técnico."}
 2. Destaque componentes, pinos e conceitos chave em **negrito**.
 3. Se o usuário pedir para criar ou modelar um produto 3D mecânico/industrial, oriente-o a usar o **AllvaCreator** (Allva AI), ou se desejar desenhar um circuito esquemático/PCB aqui, sugira o formato JSON de autocomplete.
-4. Se o usuário pedir para adicionar componentes ou autocompletar o circuito, responda no formato:
+4. **NUNCA invente coordenadas x/y soltas para fios ou trilhas!** Use SEMPRE o array \`connections\` referenciando \`id\`/\`name\` e \`pin\` (índice \`"0"\`, \`"1"\`, \`"2"\` ou nome do pino como \`"+"\`, \`"-"\`, \`"GND"\`, \`"VCC"\`, \`"5V"\`, \`"3V3"\`, \`"anode"\`, \`"cathode"\`, \`"D13"\`). O editor calcula o pino exato (respeitando rotação e \`flipX\`) e roteia em ângulos retos 90°!
+5. Se o usuário pedir para adicionar componentes ou autocompletar o circuito, responda no formato:
 \`\`\`json
 {
   "action": "autocomplete",
   "components": [
-    { "type": "resistor", "x": 300, "y": 200, "value": "220" },
-    { "type": "led", "x": 400, "y": 200, "value": "${isEn ? "Red" : "Vermelho"}" }
+    { "id": "BT1", "type": "battery_9v", "x": 160, "y": 240, "value": "9V" },
+    { "id": "R1", "type": "resistor", "x": 320, "y": 180, "value": "330Ω" },
+    { "id": "LED1", "type": "led", "x": 480, "y": 240, "value": "${isEn ? "Red" : "Vermelho"}" }
+  ],
+  "connections": [
+    { "from": { "id": "BT1", "pin": "+" }, "to": { "id": "R1", "pin": "0" }, "color": "#dc2626" },
+    { "from": { "id": "R1", "pin": "1" }, "to": { "id": "LED1", "pin": "anode" }, "color": "#f59e0b" },
+    { "from": { "id": "LED1", "pin": "cathode" }, "to": { "id": "BT1", "pin": "-" }, "color": "#111827" }
   ]
 }
 \`\`\`
@@ -2444,8 +2469,8 @@ Assistant:`;
       });
 
       const rawReply = extractInteractionText(interaction) || "Desculpe, não consegui formular uma resposta no momento.";
-      const { replyText } = postProcessCreatorText(rawReply);
-      res.json({ reply: replyText });
+      const { replyText, parsedAction } = postProcessCreatorText(rawReply);
+      res.json({ reply: replyText, actionData: parsedAction });
     } catch (err: any) {
       return handleGeminiRouteError(res, "ai-chat", err, "Erro de comunicação com o servidor Allva AI.");
     }
@@ -2776,27 +2801,33 @@ OFFICIAL ALLVATRONICS CATALOG (EXACT PRICES IN AOA/KZ):
 - Professional Electronics Soldering Kit (10 pcs): 23.350 AOA
 - RJ45 & RJ11 Network Tool Kit (10 pcs): 27.500 AOA
 
-DELIVERY, AFFILIATES, ROUTING & PROTOTYPING:
-- **Delivery Locations** (Ajuda & Parcerias → Locais & Entrega): Always phrase as "conheça as províncias que o serviço AllvaTronics já chegou!" (EN: "explore the provinces AllvaTronics already serves!"). NEVER cite a fixed number like 18 or 21 provinces.
-- **Exact Tab Routing**: Tell users the exact tab name to visit: **Loja**, **Carrinho**, **Ajuda & Parcerias → Parcerias / Afiliado / Locais & Entrega**, **Cursos**, **Feeds & Chat**, **Laboratório → Editor Esquemático/PCB**, **AllvaCreator 3D** (fios visíveis somente quando Engenharia Reversa estiver ativa), **Perfil & Segurança**, or **Admin**.
-- Clicking **Prototipagem** opens the Study Hub, Schematic/PCB Editor & AllvaCreator 3D; exiting returns to **Boas-vindas**.`;
+DELIVERY, AFFILIATES, EXACT STEP-BY-STEP NAVIGATION & PROTOTYPING:
+- Always answer with **exact numbered step-by-step navigation instructions** (**Tab → Sub-tab → Button**). Never give vague answers.
+- **Schematic & PCB Editor**: Prototyping → Study Hub → **Schematic / PCB Editor**. Top bar: **Simulate**, **Mockup**, **Export PCB**. View tabs: **Schematic**, **PCB**, **3D View**. **Open Oscilloscope** appears next to **3D View** ONLY after adding an oscilloscope component. Includes LED, RGB LED (pin 2 Common Cathode K−), LM386, Microphone, Photodiode, Phototransistor, Transformer, Fuse, Variable Capacitor, DS18B20, ACS712, LM7805, DB107, PC817, AC/DC sources, live Multimeter (true polarity & animated AC/DC current flow), Arduino & ESP32.
+- **AllvaCreator (3D)**: Prototyping → **AllvaCreator 3D** (**Catalog / Workspace / Parts**). Wires ONLY appear when **Reverse Engineering** is enabled.
+- **Store & Cart**: **Store** (search/categories, prices in AOA/KZ) → **Cart** (select served province, Multicaixa Express **975 341 864**, Banco Atlântico IBAN **0055 0000 4452 9750 1014 4**, BAI IBAN **0040 0000 9886 0643 1014 1**, holder **Gabriel Ariel Álvaro Garcia**).
+- **Delivery Locations**: **Help & Partnerships → Delivery Locations** (always phrase as "conheça as províncias que o serviço AllvaTronics já chegou!" / EN: "explore the provinces AllvaTronics already serves!" — NEVER cite a fixed number like 18 or 21 provinces).
+- **Partnerships & Affiliates**: **Help & Partnerships → Partnerships** (schools/suppliers/hubs/trainers) | **Help & Partnerships → Affiliate** (code **ALLVA-XXXX**).
+- **Courses**: **Courses** → **Free Courses** (video lessons + quizzes) or **Paid Courses** (verified trainers + live voice/video/conference rooms).
+- **Feeds & Chat**: **Feeds & Chat** → **Feeds** (likes, comments, **Translate** button in English) or **Chat** (real-time technical groups, photos with captions).
+- **Profile & Security**: **Profile & Security** (profile, saved projects, **2FA**). **Admin**: authorized admins only.`;
 
       const lastUserText = Array.isArray(messages)
         ? String([...messages].reverse().find((m: any) => m?.sender === "user")?.text || "")
         : "";
       const detectTarget = (txt: string): string | undefined => {
         const s = txt.toLowerCase();
-        if (/(esquemat|pcb|gerber|bom|simula|multimet|osciloscop|editor|desenh|schematic)/.test(s)) return "editor";
-        if (/(allvacreator|creator|modela|antena|caixa|gabinete|engenharia\s*reversa)/.test(s)) return "allvacreator";
-        if (/(entreg|envio|provinc|shipping|delivery|lubango|luanda|frete|local)/.test(s)) return "locations";
-        if (/(parcer|escol|universid|forneced|partner|school|trainer|formador)/.test(s)) return "partners";
-        if (/(afiliad|comiss|codigo|affiliate|commission)/.test(s)) return "affiliate";
-        if (/(curso|aula|gratis|pago|video|chamada|conferencia|course|class)/.test(s)) return "courses";
-        if (/(feed|chat|comunidade|coment|community|forum)/.test(s)) return "feeds";
-        if (/(carrinho|pagament|express|iban|bai|atlantico|fatura|payment|cart|checkout)/.test(s)) return "cart";
-        if (/(loja|comprar|preco|produto|arduino|esp32|sensor|servo|store|buy|price)/.test(s)) return "store";
-        if (/(admin|painel|utilizador)/.test(s)) return "admin";
-        if (/(perfil|conta|2fa|seguranca|profile|account)/.test(s)) return "profile";
+        if (/(osciloscop|oscilloscop|multimet|amperimet|voltimet|esquemat|pcb|gerber|bom|simula|editor|desenh|schematic|vista\s*3d|3d\s*view|fotodiod|fototransist|transformador|ponte\s*retific|led\s*rgb|lm386|lm7805|optoacopl|acs712|ds18b20)/.test(s)) return "editor";
+        if (/(allvacreator|creator|modela|antena|caixa|gabinete|enclosure|engenharia\s*reversa|reverse\s*engineering)/.test(s)) return "allvacreator";
+        if (/(entreg|envio|provinc|shipping|delivery|lubango|luanda|huila|benguela|frete|local|pickup|onde\s+cheg)/.test(s)) return "locations";
+        if (/(parcer|escol|universid|forneced|partner|school|trainer|formador|colabor)/.test(s)) return "partners";
+        if (/(afiliad|comiss|codigo|allva-|affiliate|commission|code|ganhar)/.test(s)) return "affiliate";
+        if (/(curso|aula|gratis|pago|video|chamada|conferencia|voz|course|class|free|paid|call|quiz)/.test(s)) return "courses";
+        if (/(feed|chat|comunidade|coment|report|denunc|community|forum|publica|traduz)/.test(s)) return "feeds";
+        if (/(carrinho|pagament|express|iban|bai|atlantico|fatura|payment|invoice|cart|checkout|encomend|order|gabriel)/.test(s)) return "cart";
+        if (/(loja|comprar|preco|produto|arduino|esp32|sensor|servo|kit|solda|store|buy|price|catalog)/.test(s)) return "store";
+        if (/(admin|painel|gestao|utilizador|gerir)/.test(s)) return "admin";
+        if (/(perfil|conta|2fa|seguranca|senha|password|profile|account|security|login)/.test(s)) return "profile";
         return undefined;
       };
       const routeTarget = detectTarget(lastUserText);
@@ -2819,6 +2850,87 @@ DELIVERY, AFFILIATES, ROUTING & PROTOTYPING:
         "store-assistant",
         err,
         "O assistente da loja está temporariamente indisponível. Tente novamente em instantes."
+      );
+    }
+  });
+
+  // API Route: On-demand Translation for Community Feed & Chat (PT <-> EN)
+  app.post("/api/translate", async (req, res) => {
+    try {
+      const targetLang = req.body?.targetLang === "pt" ? "pt" : "en";
+      const texts: string[] = Array.isArray(req.body?.texts)
+        ? req.body.texts.map((t: any) => String(t ?? "").slice(0, 2500))
+        : typeof req.body?.text === "string"
+          ? [String(req.body.text).slice(0, 2500)]
+          : [];
+
+      if (texts.length === 0 || texts.every((t) => !t.trim())) {
+        return res.status(400).json({ error: "No text provided for translation." });
+      }
+
+      const isEn = targetLang === "en";
+      const systemInstruction = isEn
+        ? "You are a precise translator for an electronics maker community. Translate each JSON string in the input array into natural, accurate English. Keep technical terms (Arduino, ESP32, PCB, LED, LM386, AOA, IBAN, #hashtags, @mentions, emojis, line breaks) intact. Return ONLY a JSON object with a 'translations' array of strings matching the exact length and order."
+        : "És um tradutor preciso para uma comunidade de eletrónica maker. Traduz cada string JSON do array de entrada para Português natural e claro. Mantém termos técnicos (Arduino, ESP32, PCB, LED, LM386, AOA, IBAN, #hashtags, @menções, emojis, quebras de linha) intactos. Devolve APENAS um objeto JSON com a chave 'translations' contendo um array de strings do mesmo tamanho e ordem.";
+
+      const interaction = await generateWithFallback(null, {
+        input: JSON.stringify(texts),
+        system_instruction: systemInstruction,
+        preferredModels: ["gemini-helium", "gemini-3.5-flash-lite"],
+        generation_config: {
+          thinking_level: "minimal",
+          max_output_tokens: 1500,
+        },
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              translations: {
+                type: "array",
+                items: { type: "string" },
+              },
+            },
+            required: ["translations"],
+          },
+        },
+      });
+
+      const raw = extractInteractionText(interaction).trim();
+      let translated: string[] = [];
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            translated = parsed.map((v) => String(v ?? ""));
+          } else if (Array.isArray(parsed?.translations)) {
+            translated = parsed.translations.map((v: any) => String(v ?? ""));
+          }
+        } catch {
+          const arrMatch = raw.match(/\[[\s\S]*\]/);
+          if (arrMatch) {
+            try {
+              const arr = JSON.parse(arrMatch[0]);
+              if (Array.isArray(arr)) translated = arr.map((v) => String(v ?? ""));
+            } catch {}
+          }
+        }
+      }
+
+      if (translated.length !== texts.length) {
+        return res.status(502).json({
+          error: isEn ? "Could not translate content." : "Não foi possível traduzir o conteúdo.",
+        });
+      }
+
+      res.json({ translations: translated, targetLang });
+    } catch (err: any) {
+      handleGeminiRouteError(
+        res,
+        "translate",
+        err,
+        "Não foi possível traduzir o conteúdo agora. Tente novamente."
       );
     }
   });

@@ -6,6 +6,7 @@ import {
   Hash,
   Heart,
   ImagePlus,
+  Languages,
   Loader2,
   MessageSquare,
   Phone,
@@ -110,6 +111,59 @@ export function FeedsAndChatTab({
   const [reportReason, setReportReason] = useState('');
   const [selectedReportTag, setSelectedReportTag] = useState<string>('');
   const [submittingReport, setSubmittingReport] = useState(false);
+
+  // On-demand translation state (cached per item id + target language)
+  const [translationsMap, setTranslationsMap] = useState<Record<string, { texts: string[]; targetLang: 'en' | 'pt' }>>({});
+  const [showTranslatedMap, setShowTranslatedMap] = useState<Record<string, boolean>>({});
+  const [translatingKey, setTranslatingKey] = useState<string | null>(null);
+
+  const handleToggleTranslate = async (itemKey: string, texts: string[]) => {
+    const targetLang: 'en' | 'pt' = isEn ? 'en' : 'pt';
+    const cached = translationsMap[itemKey];
+    if (cached && cached.targetLang === targetLang) {
+      setShowTranslatedMap((prev) => ({ ...prev, [itemKey]: !prev[itemKey] }));
+      return;
+    }
+    if (translatingKey === itemKey) return;
+    setTranslatingKey(itemKey);
+    try {
+      const res = await fetch(apiUrl('/api/translate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts, targetLang }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(data?.translations) || data.translations.length !== texts.length) {
+        throw new Error(
+          data?.error || (isEn ? 'Could not translate this text right now.' : 'Não foi possível traduzir agora.')
+        );
+      }
+      setTranslationsMap((prev) => ({
+        ...prev,
+        [itemKey]: { texts: data.translations.map((v: any) => String(v ?? '')), targetLang },
+      }));
+      setShowTranslatedMap((prev) => ({ ...prev, [itemKey]: true }));
+    } catch (err: any) {
+      onNotify(
+        err?.message || (isEn ? 'Translation unavailable.' : 'Tradução indisponível no momento.'),
+        'error'
+      );
+    } finally {
+      setTranslatingKey(null);
+    }
+  };
+
+  const formatSystemWelcomeText = (msg: ChatMessage, groupLabel?: string): string => {
+    if (!isEn) return msg.text;
+    const raw = String(msg.text || '');
+    const gid = msg.groupId || 'geral';
+    if (gid === 'geral' || /Comunidade Geral AllvaTronics/i.test(raw)) {
+      return 'Welcome to the AllvaTronics General Community! Share projects, questions, and electronics tips.';
+    }
+    const labelMatch = raw.match(/#([^!]+?)\s+da\s+AllvaTronics/i);
+    const label = (labelMatch?.[1] || groupLabel || gid).trim();
+    return `Welcome to the #${label} area at AllvaTronics! Share projects, questions, and technical content respectfully.`;
+  };
 
   useEffect(() => {
     if (!reportDraft) setSelectedReportTag('');
@@ -871,12 +925,62 @@ export function FeedsAndChatTab({
                       </button>
                     </div>
 
-                    <div>
-                      <h2 className="text-base font-bold text-white">{post.title}</h2>
-                      <p className="mt-1 text-sm text-slate-300 leading-relaxed whitespace-pre-line">
-                        {post.caption}
-                      </p>
-                    </div>
+                    {(() => {
+                      const isWelcomeFeed =
+                        post.id === 'boas-vindas' && /Bem-vindo.*AllvaTronics/i.test(String(post.title || ''));
+                      const feedKey = `feed:${post.id}`;
+                      const targetLang: 'en' | 'pt' = isEn ? 'en' : 'pt';
+                      const feedCached = translationsMap[feedKey];
+                      const feedTranslated =
+                        Boolean(showTranslatedMap[feedKey]) && feedCached?.targetLang === targetLang;
+                      const displayTitle =
+                        isEn && isWelcomeFeed
+                          ? 'Welcome to AllvaTronics Tech for Makers'
+                          : feedTranslated
+                            ? feedCached!.texts[0] || post.title
+                            : post.title;
+                      const displayCaption =
+                        isEn && isWelcomeFeed
+                          ? 'The community and store are connected in real time to Firestore. Share your schematic, PCB, and 3D projects!'
+                          : feedTranslated
+                            ? feedCached!.texts[1] || post.caption
+                            : post.caption;
+                      const isLoadingTrans = translatingKey === feedKey;
+
+                      return (
+                        <div className="space-y-1.5">
+                          <h2 className="text-base font-bold text-white">{displayTitle}</h2>
+                          <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line">
+                            {displayCaption}
+                          </p>
+                          {!isWelcomeFeed && (post.title || post.caption) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleTranslate(feedKey, [post.title || '', post.caption || ''])
+                              }
+                              disabled={isLoadingTrans}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-400 hover:text-sky-300 disabled:opacity-60 transition-colors cursor-pointer"
+                            >
+                              {isLoadingTrans ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Languages className="w-3 h-3" />
+                              )}
+                              <span>
+                                {feedTranslated
+                                  ? isEn
+                                    ? 'Show original'
+                                    : 'Ver original'
+                                  : isEn
+                                    ? 'Translate'
+                                    : 'Traduzir'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Comments Thread */}
                     <div id={`feed-comments-${post.id}`} className="pt-3 border-t border-[#24242c] space-y-2.5 scroll-mt-24">
@@ -1271,10 +1375,59 @@ export function FeedsAndChatTab({
                               />
                             </button>
                           )}
-                          {m.caption && (
-                            <div className="text-xs italic opacity-95">{m.caption}</div>
-                          )}
-                          {m.text && <div>{m.text}</div>}
+                          {(() => {
+                            const msgKey = `chat:${m.groupId}:${m.id}`;
+                            const targetLang: 'en' | 'pt' = isEn ? 'en' : 'pt';
+                            const msgCached = translationsMap[msgKey];
+                            const msgTranslated =
+                              Boolean(showTranslatedMap[msgKey]) && msgCached?.targetLang === targetLang;
+                            const isLoadingMsgTrans = translatingKey === msgKey;
+                            const shownCaption = m.caption
+                              ? msgTranslated
+                                ? msgCached!.texts[1] || m.caption
+                                : m.caption
+                              : '';
+                            const shownText = isSys
+                              ? formatSystemWelcomeText(m, activeGroup?.namePt)
+                              : m.text
+                                ? msgTranslated
+                                  ? msgCached!.texts[0] || m.text
+                                  : m.text
+                                : '';
+                            return (
+                              <>
+                                {shownCaption && (
+                                  <div className="text-xs italic opacity-95">{shownCaption}</div>
+                                )}
+                                {shownText && <div>{shownText}</div>}
+                                {!isSys && !isMine && (m.text || m.caption) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleTranslate(msgKey, [m.text || '', m.caption || ''])
+                                    }
+                                    disabled={isLoadingMsgTrans}
+                                    className="inline-flex items-center gap-1 pt-0.5 text-[10px] font-medium text-sky-300/90 hover:text-sky-200 disabled:opacity-60 transition-colors cursor-pointer"
+                                  >
+                                    {isLoadingMsgTrans ? (
+                                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                    ) : (
+                                      <Languages className="w-2.5 h-2.5" />
+                                    )}
+                                    <span>
+                                      {msgTranslated
+                                        ? isEn
+                                          ? 'Show original'
+                                          : 'Ver original'
+                                        : isEn
+                                          ? 'Translate'
+                                          : 'Traduzir'}
+                                    </span>
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
                           {m.censored && (
                             <span className="mt-1 flex items-center gap-1 text-[10px] text-amber-300 font-medium">
                               <AlertTriangle className="w-3 h-3 shrink-0" />

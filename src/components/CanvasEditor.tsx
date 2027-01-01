@@ -641,13 +641,10 @@ export function CanvasEditor() {
       const pool = mode === "schematic" ? elements : pcbElements;
       const el: any = pool.find((item) => item.id === id);
       if (!el) return;
-      if (mode === "pcb" && el.type === "pcb_component") {
-        updateElement(id, { layer: el.layer === "bottom" ? "top" : "bottom" } as any);
-      } else {
-        const nextScaleX = el.customProps?.flipX ? false : true;
+      if (el.type === "component" || el.type === "pcb_component") {
+        const nextFlipX = !Boolean(el.customProps?.flipX);
         updateElement(id, {
-          customProps: { ...(el.customProps || {}), flipX: nextScaleX },
-          rotation: ((el.rotation || 0) + 180) % 360,
+          customProps: { ...(el.customProps || {}), flipX: nextFlipX },
         } as any);
       }
     });
@@ -2773,6 +2770,7 @@ export function CanvasEditor() {
                     x={comp.x}
                     y={comp.y}
                     rotation={comp.rotation}
+                    scaleX={comp.customProps?.flipX ? -1 : 1}
                     draggable={tool === "select"}
                     onDragEnd={(e) => {
                       let newX = snapToGrid(e.target.x());
@@ -3454,6 +3452,7 @@ export function CanvasEditor() {
                     x={comp.x}
                     y={comp.y}
                     rotation={comp.rotation}
+                    scaleX={comp.customProps?.flipX ? -1 : 1}
                     draggable={pcbTool === "select"}
                     dragDistance={2}
                     onPointerDown={(e) => {
@@ -3765,13 +3764,9 @@ export function CanvasEditor() {
                   className="w-full px-3 py-1.5 hover:bg-emerald-600/20 hover:text-emerald-300 flex items-center justify-between cursor-pointer"
                 >
                   <span>
-                    {mode === "pcb"
-                      ? isEnEditor
-                        ? "Flip Layer (Top/Bottom)"
-                        : "Mudar Face (Topo/Fundo)"
-                      : isEnEditor
-                        ? "Mirror / Flip"
-                        : "Espelhar Componente"}
+                    {isEnEditor
+                      ? "Mirror Polarity (Flip X)"
+                      : "Espelhar Polaridade (sem girar)"}
                   </span>
                 </button>
                 <div className="my-1 border-t border-[#262837]" />

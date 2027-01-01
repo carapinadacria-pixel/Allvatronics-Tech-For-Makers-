@@ -1,7 +1,7 @@
 import React, { useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { Text } from "@react-three/drei";
+import { Text } from "./CanvasText3D";
 import { EXTRA_3D_PINS } from "../lib/pinmap";
 
 /** Reusable tinned gull-wing / bent SMD-THT lead descending from body edge into exact PCB pad [padX, 0, padZ] */

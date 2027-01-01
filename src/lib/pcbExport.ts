@@ -70,8 +70,8 @@ interface BomRow {
   quantity: number;
 }
 
-// Convert canvas pixels (~10px per mm) to mm
-const PX_PER_MM = 10;
+// KiCad 100-mil (2.54 mm) standard THT pitch mapped cleanly to 10 canvas px
+const PX_PER_MM = 10 / 2.54;
 
 function escapeXml(raw: string): string {
   return String(raw || '')
@@ -177,8 +177,25 @@ function extractPcbGeometry(pcbElements: any[]) {
       c.componentType
     );
     const isMCU = isDenseMCU || ['arduino_uno', 'xiao_esp32_sense', 'esp8266', 'attiny85'].includes(c.componentType);
-    const padDia = isDenseMCU ? 1.15 : isMCU ? 1.32 : 1.75;
-    const drillDia = isDenseMCU ? 0.55 : isMCU ? 0.62 : 0.9;
+    const isHeavyPower = ['battery_9v', 'battery', 'powersupply', 'ac_source', 'dc_source', 'transformer', 'terminal_block', 'relay', 'dc_jack'].includes(
+      c.componentType
+    );
+    const defaultPadDia = isDenseMCU ? 1.35 : isMCU ? 1.55 : isHeavyPower ? 2.0 : 1.75;
+    const defaultDrillDia = isDenseMCU ? 0.7 : isMCU ? 0.8 : isHeavyPower ? 1.0 : 0.9;
+
+    // Guarantee clean annular clearance so adjacent pads never overlap into figure-8 shapes
+    let minPinPitchMm = Infinity;
+    for (let i = 0; i < pins.length; i++) {
+      for (let j = i + 1; j < pins.length; j++) {
+        const dx = (Number(pins[i].x) || 0) - (Number(pins[j].x) || 0);
+        const dy = (Number(pins[i].y) || 0) - (Number(pins[j].y) || 0);
+        const distMm = Math.hypot(dx, dy) / PX_PER_MM;
+        if (distMm > 0.1 && distMm < minPinPitchMm) minPinPitchMm = distMm;
+      }
+    }
+    const maxSafePadMm = Number.isFinite(minPinPitchMm) ? Math.max(0.75, minPinPitchMm * 0.72) : defaultPadDia;
+    const padDia = Number(Math.min(defaultPadDia, maxSafePadMm).toFixed(2));
+    const drillDia = Number(Math.min(defaultDrillDia, padDia * 0.54).toFixed(2));
 
     for (const p of pins) {
       const px = cx + (Number(p.x) || 0) * cos - (Number(p.y) || 0) * sin;
@@ -222,11 +239,12 @@ function extractPcbGeometry(pcbElements: any[]) {
 
   for (const p of padsRaw) {
     const isVia = p.type === 'via';
+    const rawDia = ((Number(p.radius) || 4) * 2) / PX_PER_MM;
     pads.push({
       x: Number(p.x) || 0,
       y: Number(p.y) || 0,
-      diameterMm: isVia ? 1.0 : Math.max(0.9, (Number(p.radius) || 6) * 0.2),
-      drillMm: isVia ? 0.5 : 0.85,
+      diameterMm: isVia ? 1.0 : Number(Math.min(2.8, Math.max(1.2, rawDia)).toFixed(2)),
+      drillMm: isVia ? 0.5 : 0.9,
       layer: 'both',
       label: '',
     });
@@ -550,14 +568,14 @@ export function buildPcbSvgString(
   // Board substrate
   inner += `<rect x="${bounds.minX}" y="${bounds.minY}" width="${bounds.width}" height="${bounds.height}" rx="6" fill="${palette.boardFill}" />`;
 
-  // Subtle 5mm internal reference grid ticks
+  // Subtle 5mm internal reference grid lines
   if (showDims) {
-    const stepPx = 50; // 5mm
-    for (let gx = bounds.minX + stepPx; gx < bounds.minX + bounds.width - 10; gx += stepPx) {
-      inner += `<line x1="${gx}" y1="${bounds.minY}" x2="${gx}" y2="${bounds.minY + bounds.height}" stroke="${palette.gridDot}" stroke-width="0.45" stroke-dasharray="2 4" opacity="0.55" />`;
+    const stepPx = 5 * PX_PER_MM; // true 5 mm
+    for (let gx = bounds.minX + stepPx; gx < bounds.minX + bounds.width - 6; gx += stepPx) {
+      inner += `<line x1="${gx.toFixed(2)}" y1="${bounds.minY}" x2="${gx.toFixed(2)}" y2="${bounds.minY + bounds.height}" stroke="${palette.gridDot}" stroke-width="0.45" stroke-dasharray="2 4" opacity="0.55" />`;
     }
-    for (let gy = bounds.minY + stepPx; gy < bounds.minY + bounds.height - 10; gy += stepPx) {
-      inner += `<line x1="${bounds.minX}" y1="${gy}" x2="${bounds.minX + bounds.width}" y2="${gy}" stroke="${palette.gridDot}" stroke-width="0.45" stroke-dasharray="2 4" opacity="0.55" />`;
+    for (let gy = bounds.minY + stepPx; gy < bounds.minY + bounds.height - 6; gy += stepPx) {
+      inner += `<line x1="${bounds.minX}" y1="${gy.toFixed(2)}" x2="${bounds.minX + bounds.width}" y2="${gy.toFixed(2)}" stroke="${palette.gridDot}" stroke-width="0.45" stroke-dasharray="2 4" opacity="0.55" />`;
     }
   }
 
@@ -647,14 +665,14 @@ export function buildPcbSvgString(
     dimsSvg += `<text x="0" y="2.8" text-anchor="middle" fill="${palette.dimColor}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="9.5" font-weight="700">${hText}</text>`;
     dimsSvg += `</g>`;
 
-    // Left-edge 10mm ruler ticks
+    // Left-edge 10mm ruler ticks (true real-world scale)
     const tickX = bounds.minX - 10;
     const total10mm = Math.floor(heightMm / 10);
     dimsSvg += `<line x1="${tickX}" y1="${bounds.minY}" x2="${tickX}" y2="${bounds.minY + bounds.height}" stroke="${palette.mutedText}" stroke-width="0.7" opacity="0.6" />`;
     for (let i = 0; i <= total10mm; i++) {
-      const ty = bounds.minY + i * 100;
-      dimsSvg += `<line x1="${tickX - 4}" y1="${ty}" x2="${tickX}" y2="${ty}" stroke="${palette.mutedText}" stroke-width="0.8" />`;
-      dimsSvg += `<text x="${tickX - 7}" y="${ty + 3}" text-anchor="end" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.5">${i * 10}</text>`;
+      const ty = bounds.minY + i * 10 * PX_PER_MM;
+      dimsSvg += `<line x1="${tickX - 4}" y1="${ty.toFixed(2)}" x2="${tickX}" y2="${ty.toFixed(2)}" stroke="${palette.mutedText}" stroke-width="0.8" />`;
+      dimsSvg += `<text x="${tickX - 7}" y="${(ty + 3).toFixed(2)}" text-anchor="end" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.5">${i * 10}</text>`;
     }
 
     // Origin label
@@ -683,35 +701,40 @@ export function buildPcbSvgString(
 
     // Footer legend & mini title block
     frameSvg += `<rect x="${fx}" y="${footerY}" width="${fw}" height="30" fill="${palette.headerBg}" stroke="${palette.frameStroke}" stroke-width="0.9" />`;
-    // Layer swatches
-    let lx = fx + 12;
+    // Layer swatches (left zone)
+    let lx = fx + 10;
     const ly = footerY + 15;
     if (showTop) {
-      frameSvg += `<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="${palette.topTrace}" stroke-width="3" stroke-linecap="round" />`;
-      frameSvg += `<text x="${lx + 18}" y="${ly + 3}" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.8">F.Cu Top</text>`;
-      lx += 68;
+      frameSvg += `<line x1="${lx}" y1="${ly}" x2="${lx + 12}" y2="${ly}" stroke="${palette.topTrace}" stroke-width="2.8" stroke-linecap="round" />`;
+      frameSvg += `<text x="${lx + 16}" y="${ly + 2.8}" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.2">F.Cu</text>`;
+      lx += 48;
     }
     if (showBottom) {
-      frameSvg += `<line x1="${lx}" y1="${ly}" x2="${lx + 14}" y2="${ly}" stroke="${palette.bottomTrace}" stroke-width="3" stroke-linecap="round" />`;
-      frameSvg += `<text x="${lx + 18}" y="${ly + 3}" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.8">B.Cu Bot</text>`;
-      lx += 68;
+      frameSvg += `<line x1="${lx}" y1="${ly}" x2="${lx + 12}" y2="${ly}" stroke="${palette.bottomTrace}" stroke-width="2.8" stroke-linecap="round" />`;
+      frameSvg += `<text x="${lx + 16}" y="${ly + 2.8}" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.2">B.Cu</text>`;
+      lx += 48;
     }
-    frameSvg += `<circle cx="${lx + 5}" cy="${ly}" r="4.2" fill="${palette.padFill}" stroke="${palette.padStroke}" stroke-width="0.6" />`;
-    frameSvg += `<circle cx="${lx + 5}" cy="${ly}" r="1.8" fill="${palette.drillFill}" />`;
-    frameSvg += `<text x="${lx + 14}" y="${ly + 3}" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.8">Pad/Drill</text>`;
+    frameSvg += `<circle cx="${lx + 4}" cy="${ly}" r="3.8" fill="${palette.padFill}" stroke="${palette.padStroke}" stroke-width="0.6" />`;
+    frameSvg += `<circle cx="${lx + 4}" cy="${ly}" r="1.6" fill="${palette.drillFill}" />`;
+    frameSvg += `<text x="${lx + 12}" y="${ly + 2.8}" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.2">Pad/Drill</text>`;
+    const legendEndX = lx + 56;
 
-    // 10mm graphic scale bar if space permits
-    if (fw > 380) {
-      const sbX = fx + fw - 235;
-      frameSvg += `<rect x="${sbX}" y="${footerY + 10}" width="50" height="4" fill="${palette.titleText}" opacity="0.85" />`;
-      frameSvg += `<rect x="${sbX + 50}" y="${footerY + 10}" width="50" height="4" fill="none" stroke="${palette.titleText}" stroke-width="0.8" />`;
-      frameSvg += `<text x="${sbX}" y="${footerY + 23}" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.8">0</text>`;
-      frameSvg += `<text x="${sbX + 50}" y="${footerY + 23}" text-anchor="middle" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.8">5mm</text>`;
-      frameSvg += `<text x="${sbX + 100}" y="${footerY + 23}" text-anchor="end" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.8">10mm</text>`;
+    // Right-aligned title block info (reserve ~195px max)
+    const rightBlockLeft = fx + fw - 195;
+    frameSvg += `<text x="${fx + fw - 10}" y="${footerY + 12.5}" text-anchor="end" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.2" font-weight="700">${widthMm.toFixed(1)}×${heightMm.toFixed(1)} mm · ${compBoxes.length} cmp · ${pads.length} pads</text>`;
+    frameSvg += `<text x="${fx + fw - 10}" y="${footerY + 23}" text-anchor="end" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.4">${dateStr} · Scale 1:1 (100 mil · ${PX_PER_MM.toFixed(2)} px/mm)</text>`;
+
+    // True 10mm graphic scale bar centered strictly between legend and right text
+    const barHalfPx = 5 * PX_PER_MM;
+    const barTotalPx = 10 * PX_PER_MM;
+    if (rightBlockLeft - legendEndX > barTotalPx + 24) {
+      const sbX = legendEndX + (rightBlockLeft - legendEndX - barTotalPx) / 2;
+      frameSvg += `<rect x="${sbX.toFixed(2)}" y="${footerY + 10}" width="${barHalfPx.toFixed(2)}" height="3.8" fill="${palette.titleText}" opacity="0.85" />`;
+      frameSvg += `<rect x="${(sbX + barHalfPx).toFixed(2)}" y="${footerY + 10}" width="${barHalfPx.toFixed(2)}" height="3.8" fill="none" stroke="${palette.titleText}" stroke-width="0.8" />`;
+      frameSvg += `<text x="${sbX.toFixed(2)}" y="${footerY + 22.5}" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.2">0</text>`;
+      frameSvg += `<text x="${(sbX + barHalfPx).toFixed(2)}" y="${footerY + 22.5}" text-anchor="middle" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.2">5</text>`;
+      frameSvg += `<text x="${(sbX + barTotalPx).toFixed(2)}" y="${footerY + 22.5}" text-anchor="end" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="6.2">10mm</text>`;
     }
-
-    frameSvg += `<text x="${fx + fw - 10}" y="${footerY + 13}" text-anchor="end" fill="${palette.titleText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7.8" font-weight="700">${widthMm.toFixed(1)}×${heightMm.toFixed(1)} mm · ${compBoxes.length} cmp · ${pads.length} pads</text>`;
-    frameSvg += `<text x="${fx + fw - 10}" y="${footerY + 23}" text-anchor="end" fill="${palette.mutedText}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="7">${dateStr} · Scale 1:1 (10 px/mm)</text>`;
   }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}"><rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${palette.sheetBg}" /><g ${transformAttr}>${inner}</g>${dimsSvg}${frameSvg}</svg>`;
@@ -888,36 +911,50 @@ export async function exportPcbProject(
   const offsetY = 27 + (availH - drawH) / 2;
   doc.addImage(pngDataUrl, 'PNG', offsetX, offsetY, drawW, drawH);
 
-  // Bottom Technical Tables (Drill Schedule + Fabrication Specs)
+  // Bottom Technical Tables (Drill Schedule + Fabrication Specs) strictly inside A4 margins
   const tblY = pageH - 8 - tableBandH;
-  const halfW = (pageW - 20) / 2;
+  const boxGap = 4;
+  const boxW = (pageW - 20 - boxGap) / 2;
 
   // Left Box: Drill Schedule Table
   doc.setFillColor(isLight ? 241 : 15, isLight ? 245 : 23, isLight ? 249 : 42);
   doc.setDrawColor(isLight ? 148 : 51, isLight ? 163 : 65, isLight ? 184 : 85);
-  doc.rect(10, tblY, halfW, tableBandH - 4, 'FD');
+  doc.rect(10, tblY, boxW, tableBandH - 4, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.0);
   doc.setTextColor(isLight ? 15 : 52, isLight ? 23 : 211, isLight ? 42 : 153);
   doc.text('DRILL SCHEDULE / TABELA DE FURAÇÃO', 13, tblY + 5.5);
-  doc.setFont('courier', 'normal');
-  doc.setFontSize(7.2);
+
+  const dColTool = 13;
+  const dColHole = 13 + boxW * 0.22;
+  const dColPad = 13 + boxW * 0.50;
+  const dColQty = 13 + boxW * 0.78;
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(6.9);
   doc.setTextColor(isLight ? 51 : 203, isLight ? 65 : 213, isLight ? 85 : 225);
-  doc.text('TOOL   HOLE Ø     PAD Ø      COUNT', 13, tblY + 10.5);
+  doc.text('TOOL', dColTool, tblY + 10.5);
+  doc.text('HOLE Ø', dColHole, tblY + 10.5);
+  doc.text('PAD Ø', dColPad, tblY + 10.5);
+  doc.text('COUNT', dColQty, tblY + 10.5);
+
+  doc.setFont('courier', 'normal');
   drillSchedule.slice(0, 5).forEach((d, i) => {
-    const line = `${d.tool.padEnd(6)} ${(d.drillMm + ' mm').padEnd(10)} ${(d.padMm + ' mm').padEnd(10)} ${d.count}`;
-    doc.text(line, 13, tblY + 15 + i * 3.8);
+    const ry = tblY + 15 + i * 3.8;
+    doc.text(d.tool, dColTool, ry);
+    doc.text(`${d.drillMm} mm`, dColHole, ry);
+    doc.text(`${d.padMm} mm`, dColPad, ry);
+    doc.text(String(d.count), dColQty, ry);
   });
   if (drillSchedule.length === 0) {
     doc.text('No drill holes defined.', 13, tblY + 15);
   }
 
   // Right Box: Design Summary & Specs
-  const rX = 10 + halfW + 4;
+  const rX = 10 + boxW + boxGap;
   doc.setFillColor(isLight ? 241 : 15, isLight ? 245 : 23, isLight ? 249 : 42);
-  doc.rect(rX, tblY, halfW - 4, tableBandH - 4, 'FD');
+  doc.rect(rX, tblY, boxW, tableBandH - 4, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.0);
   doc.setTextColor(isLight ? 15 : 52, isLight ? 23 : 211, isLight ? 42 : 153);
   doc.text('FABRICATION SPECS / ESPECIFICAÇÕES', rX + 3, tblY + 5.5);
   const topCount = traces.filter((t) => t.layer === 'top').length;
@@ -925,15 +962,16 @@ export async function exportPcbProject(
   const minW = traces.length ? Math.min(...traces.map((t) => t.widthMm)).toFixed(2) : '—';
   const maxW = traces.length ? Math.max(...traces.map((t) => t.widthMm)).toFixed(2) : '—';
   doc.setFont('courier', 'normal');
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.8);
   doc.setTextColor(isLight ? 51 : 203, isLight ? 65 : 213, isLight ? 85 : 225);
-  doc.text(`Board Size : ${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm (${areaCm2.toFixed(2)} cm²)`, rX + 3, tblY + 11);
-  doc.text(`Traces     : ${topCount} Top (F.Cu) / ${botCount} Bot (B.Cu)`, rX + 3, tblY + 15.2);
-  doc.text(`Width Range: ${minW} – ${maxW} mm`, rX + 3, tblY + 19.4);
-  doc.text(`Silkscreen : ${options.includeSilkscreen ? 'Yes' : 'No'}   Drills: ${options.includeDrills ? 'Yes' : 'No'}`, rX + 3, tblY + 23.6);
-  doc.text(`Mirror Bot : ${options.mirrorBottom ? 'Yes' : 'No'}   Date  : ${new Date().toLocaleDateString()}`, rX + 3, tblY + 27.8);
+  const specW = boxW - 6;
+  doc.text(`Board Size : ${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm (${areaCm2.toFixed(1)} cm²)`, rX + 3, tblY + 11, { maxWidth: specW });
+  doc.text(`Pitch/Scale: 100 mil (2.54 mm) · 1:1`, rX + 3, tblY + 15.2, { maxWidth: specW });
+  doc.text(`Traces     : ${topCount} F.Cu / ${botCount} B.Cu (${minW}-${maxW} mm)`, rX + 3, tblY + 19.4, { maxWidth: specW });
+  doc.text(`Silkscreen : ${options.includeSilkscreen ? 'Yes' : 'No'}   Drills: ${options.includeDrills ? 'Yes' : 'No'}`, rX + 3, tblY + 23.6, { maxWidth: specW });
+  doc.text(`Mirror Bot : ${options.mirrorBottom ? 'Yes' : 'No'}   Date: ${new Date().toLocaleDateString('pt-PT')}`, rX + 3, tblY + 27.8, { maxWidth: specW });
 
-  // Page 2: Clean Bill of Materials (BOM) Sheet
+  // Page 2: Clean Bill of Materials (BOM) Sheet with explicit column X positions inside A4 margins
   if (bom.length > 0) {
     doc.addPage();
     paintPageBg();
@@ -947,32 +985,51 @@ export async function exportPcbProject(
       doc.setTextColor(16, 185, 129);
     }
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    doc.text(`BILL OF MATERIALS (BOM) — ${options.projectName}`, 11, 16);
+    doc.setFontSize(11.5);
+    doc.text(`BILL OF MATERIALS (BOM) — ${options.projectName}`, 11, 16, { maxWidth: pageW - 22 });
+
+    const usableW = pageW - 24;
+    const cNum = 12;
+    const cQty = cNum + usableW * 0.06;
+    const cDes = cNum + usableW * 0.14;
+    const cVal = cNum + usableW * 0.42;
+    const cFp = cNum + usableW * 0.72;
+
+    const drawBomHeader = (y: number) => {
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(7.6);
+      doc.setTextColor(isLight ? 15 : 248, isLight ? 23 : 250, isLight ? 42 : 252);
+      doc.text('#', cNum, y);
+      doc.text('QTY', cQty, y);
+      doc.text('DESIGNATORS', cDes, y);
+      doc.text('COMPONENT / VALUE', cVal, y);
+      doc.text('FOOTPRINT', cFp, y);
+      doc.line(11, y + 2, pageW - 11, y + 2);
+    };
 
     let yPos = 30;
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(8.2);
-    doc.setTextColor(isLight ? 15 : 248, isLight ? 23 : 250, isLight ? 42 : 252);
-    doc.text('#    QTY   DESIGNATORS               COMPONENT / VALUE          FOOTPRINT', 12, yPos);
-    doc.line(11, yPos + 2, pageW - 11, yPos + 2);
+    drawBomHeader(yPos);
     yPos += 7;
 
     doc.setFont('courier', 'normal');
-    doc.setFontSize(7.6);
+    doc.setFontSize(7.2);
     doc.setTextColor(isLight ? 51 : 203, isLight ? 65 : 213, isLight ? 85 : 225);
     bom.forEach((row, idx) => {
       if (yPos > pageH - 16) {
         doc.addPage();
         paintPageBg();
-        yPos = 18;
+        yPos = 22;
+        drawBomHeader(yPos);
+        yPos += 7;
+        doc.setFont('courier', 'normal');
+        doc.setFontSize(7.2);
+        doc.setTextColor(isLight ? 51 : 203, isLight ? 65 : 213, isLight ? 85 : 225);
       }
-      const num = String(idx + 1).padEnd(4);
-      const qty = String(row.quantity).padEnd(5);
-      const des = row.designators.join(',').slice(0, 24).padEnd(25);
-      const val = row.partName.slice(0, 25).padEnd(26);
-      const fp = row.footprint.slice(0, 22);
-      doc.text(`${num} ${qty} ${des} ${val} ${fp}`, 12, yPos);
+      doc.text(String(idx + 1), cNum, yPos);
+      doc.text(String(row.quantity), cQty, yPos);
+      doc.text(row.designators.join(',').slice(0, 26), cDes, yPos, { maxWidth: cVal - cDes - 2 });
+      doc.text(row.partName.slice(0, 28), cVal, yPos, { maxWidth: cFp - cVal - 2 });
+      doc.text(row.footprint.slice(0, 22), cFp, yPos, { maxWidth: pageW - 12 - cFp });
       yPos += 5.4;
     });
   }

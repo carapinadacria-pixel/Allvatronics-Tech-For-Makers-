@@ -1203,8 +1203,8 @@ export function CanvasViewer3D() {
             intensity={0.5}
             color="#e0f2fe"
           />
-          <pointLight position={[0, -200, 0]} intensity={1.5} color="#ffffff" />
-          <directionalLight position={[0, -300, 0]} intensity={0.8} color="#e0f2fe" />
+          <pointLight position={[0, -200, 0]} intensity={0.35} color="#ffffff" />
+          <directionalLight position={[0, -300, 0]} intensity={0.45} color="#e0f2fe" />
 
           {isSimulating && circuitState.hasShortCircuit && (
             <pointLight color="red" intensity={8} position={[0, 100, 0]} />
@@ -1515,7 +1515,7 @@ export function CanvasViewer3D() {
                         document.body.style.cursor = "auto";
                       }}
                     >
-                      <group scale={[s, s, s]}>{Component3D}</group>
+                      <group scale={[Boolean((el as any).customProps?.flipX) ? -s : s, s, s]}>{Component3D}</group>
                       {showMeasurements && (measureScope === "all" || isSelected) && (
                         <DimensionCaliper3D
                           widthScene={phys.sceneW}
@@ -1610,10 +1610,10 @@ export function CanvasViewer3D() {
                         boardEl?.boardColor === "white" ? "#d4d4d4" :
                         boardEl?.boardColor === "purple" ? "#331366" : "#0f4225"
                       }
-                      roughness={0.4} 
-                      metalness={0.2} 
-                      clearcoat={0.8} 
-                      clearcoatRoughness={0.2} 
+                      roughness={0.58}
+                      metalness={0.12}
+                      clearcoat={0.28}
+                      clearcoatRoughness={0.48}
                     />
                   </mesh>
                 ) : (
@@ -1645,10 +1645,10 @@ export function CanvasViewer3D() {
                         boardEl?.boardColor === "white" ? "#d4d4d4" :
                         boardEl?.boardColor === "purple" ? "#331366" : "#0f4225"
                       }
-                      roughness={0.4} 
-                      metalness={0.2} 
-                      clearcoat={0.8} 
-                      clearcoatRoughness={0.2} 
+                      roughness={0.58}
+                      metalness={0.12}
+                      clearcoat={0.28}
+                      clearcoatRoughness={0.48}
                     />
                   </mesh>
                 )}
@@ -1832,8 +1832,8 @@ export function CanvasViewer3D() {
             color="#000000"
           />
           <EffectComposer multisampling={0}>
-            <N8AO halfRes aoRadius={2} intensity={0.85} color="black" />
-            <Bloom luminanceThreshold={1.35} mipmapBlur luminanceSmoothing={0.75} intensity={0.38} />
+            <N8AO halfRes aoRadius={2} intensity={0.65} color="black" />
+            <Bloom luminanceThreshold={2.2} mipmapBlur luminanceSmoothing={0.82} intensity={0.22} />
           </EffectComposer>
           <OrbitControls
             makeDefault
@@ -2049,7 +2049,7 @@ export function PcbPcbComponentItem({
       ref={groupRef}
       position={[cx, absoluteY, cz]}
       rotation={[0, -rot, 0]}
-      scale={[1, layer === "bottom" ? -1 : 1, 1]}
+      scale={[Boolean((el as any).customProps?.flipX) ? -1 : 1, layer === "bottom" ? -1 : 1, 1]}
       onClick={(e) => {
         if (e.delta > 6) return;
         e.stopPropagation();

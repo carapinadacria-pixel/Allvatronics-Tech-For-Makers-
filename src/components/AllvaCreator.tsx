@@ -3779,13 +3779,19 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
               <div className="w-10 h-10 md:w-12 md:h-12 bg-teal-500/20 rounded-xl flex items-center justify-center mb-4 md:mb-6">
                 <Box className="w-5 h-5 md:w-6 md:h-6 text-teal-400" />
               </div>
-              <h2 className="text-xl md:text-2xl font-bold text-white mb-3 md:mb-4">Bem-vindo ao AllvaCreator</h2>
+              <h2 className="text-xl md:text-2xl font-bold text-white mb-3 md:mb-4">
+                {isEn ? 'Welcome to AllvaCreator' : 'Bem-vindo ao AllvaCreator'}
+              </h2>
               <p className="text-gray-400 text-sm leading-relaxed mb-4 md:mb-6">
-                O AllvaCreator é o seu estúdio de design 3D. Crie caixas, modele peças, adicione botões e ecrãs, e projete toda a estrutura física do seu produto final com perfeição.
+                {isEn
+                  ? 'AllvaCreator is your 3D design studio. Build enclosures, model parts, add buttons and screens, and design the complete physical body of your final product with precision.'
+                  : 'O AllvaCreator é o seu estúdio de design 3D. Crie caixas, modele peças, adicione botões e ecrãs, e projete toda a estrutura física do seu produto final com perfeição.'}
               </p>
             </div>
             <div className="md:w-1/2 p-6 md:p-8 bg-[#121215] flex flex-col justify-center border-t md:border-t-0 md:border-l border-[#2d2d33]">
-              <h3 className="text-base md:text-lg font-semibold text-white mb-4 md:mb-6">O que deseja projetar hoje?</h3>
+              <h3 className="text-base md:text-lg font-semibold text-white mb-4 md:mb-6">
+                {isEn ? 'What would you like to design today?' : 'O que deseja projetar hoje?'}
+              </h3>
               <div className="space-y-3">
                 <button
                   onClick={() => {
@@ -3794,8 +3800,14 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                   }}
                   className="w-full p-3 md:p-4 rounded-xl border border-[#2d2d33] bg-[#16161a] hover:border-teal-500/50 hover:bg-teal-500/10 text-left transition-all group"
                 >
-                  <div className="text-sm font-semibold text-gray-200 group-hover:text-teal-400 mb-1">Caixas e Invólucros</div>
-                  <div className="text-xs text-gray-500">Criar cases para circuitos, sensores ou painéis.</div>
+                  <div className="text-sm font-semibold text-gray-200 group-hover:text-teal-400 mb-1">
+                    {isEn ? 'Boxes & Enclosures' : 'Caixas e Invólucros'}
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    {isEn
+                      ? 'Create cases for circuits, sensors, or control panels.'
+                      : 'Criar cases para circuitos, sensores ou painéis.'}
+                  </div>
                 </button>
                 <button
                   onClick={() => {
@@ -3804,8 +3816,14 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                   }}
                   className="w-full p-3 md:p-4 rounded-xl border border-[#2d2d33] bg-[#16161a] hover:border-blue-500/50 hover:bg-blue-500/10 text-left transition-all group"
                 >
-                  <div className="text-sm font-semibold text-gray-200 group-hover:text-blue-400 mb-1">Design de Produto</div>
-                  <div className="text-xs text-gray-500">Desenhar interfaces físicas, visores e botões em 3D.</div>
+                  <div className="text-sm font-semibold text-gray-200 group-hover:text-blue-400 mb-1">
+                    {isEn ? 'Product Design' : 'Design de Produto'}
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    {isEn
+                      ? 'Design physical interfaces, displays, and buttons in 3D.'
+                      : 'Desenhar interfaces físicas, visores e botões em 3D.'}
+                  </div>
                 </button>
                 <button
                   onClick={() => {
@@ -3814,8 +3832,14 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
                   }}
                   className="w-full p-3 md:p-4 rounded-xl border border-[#2d2d33] bg-[#16161a] hover:border-purple-500/50 hover:bg-purple-500/10 text-left transition-all group"
                 >
-                  <div className="text-sm font-semibold text-gray-200 group-hover:text-purple-400 mb-1">Modelagem Livre</div>
-                  <div className="text-xs text-gray-500">Explorar ferramentas de design paramétrico para peças únicas.</div>
+                  <div className="text-sm font-semibold text-gray-200 group-hover:text-purple-400 mb-1">
+                    {isEn ? 'Free Modeling' : 'Modelagem Livre'}
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    {isEn
+                      ? 'Explore parametric design tools for custom parts.'
+                      : 'Explorar ferramentas de design paramétrico para peças únicas.'}
+                  </div>
                 </button>
               </div>
             </div>

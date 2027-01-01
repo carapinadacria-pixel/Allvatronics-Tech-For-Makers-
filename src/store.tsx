@@ -1158,24 +1158,34 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       return /\b(cria|criar|faz|fazer|gera|gerar|modela|modelar|constrói|construir|desenha|carro|car|drone|robô|robot|óculos|glasses|casa|avião|barco|moto|navio|cadeira|mesa|gadget|carcaça|gabinete|enclosure|produto|build|create|make|design|supercar|suv|sedan|braço|arm|antena|antenna)\b/.test(p);
     };
 
+    const needsWiringStage = (prompt: string): boolean => {
+      const p = prompt.toLowerCase();
+      return /\b(eletr[ôo]nic|electronic|pcb|placa|bateria|battery|lipo|sensor|motor|servo|esp32|arduino|led|farol|lanterna|c[âa]mera|camera|altifalante|speaker|smart\s*glass|[óo]culos\s*inteligent|drone|rob[ôo]|robot|fio|fios|wire|wires|wiring|cablagem|cable|cabo|circuito|circuit|fonte|power|display|oled|lcd|antena|antenna)\b/.test(p);
+    };
+
     const runCreatorStage = async (
-      stageNum: 1 | 2 | 3 | 4,
+      stageNum: 1 | 2 | 3 | 4 | 5,
       accumulatedParts: any[],
       projectNameHint: string | undefined,
-      updateBubble: (txt: string) => void
+      updateBubble: (txt: string) => void,
+      totalStages: 4 | 5 = 4
     ): Promise<{ parts: any[]; projectName?: string; ok: boolean }> => {
       const stageLabel =
         language === 'en'
           ? stageNum === 2
-            ? 'Stage 2/4 · Sculpting curved bodywork & architecture...'
+            ? `Stage 2/${totalStages} · Sculpting curved bodywork & architecture...`
             : stageNum === 3
-              ? 'Stage 3/4 · Adding secondary anatomy, glass & interior...'
-              : 'Stage 4/4 · Industrial finishing & grounding...'
+              ? `Stage 3/${totalStages} · Adding secondary anatomy, glass & interior...`
+              : stageNum === 4
+                ? `Stage 4/${totalStages} · Fine thin+thick industrial finishing...`
+                : `Stage 5/${totalStages} · Structuring per-component wiring...`
           : stageNum === 2
-            ? 'Etapa 2/4 · Esculpindo curvas e arquitetura...'
+            ? `Etapa 2/${totalStages} · Esculpindo curvas e arquitetura...`
             : stageNum === 3
-              ? 'Etapa 3/4 · Adicionando anatomia, vidros e interior...'
-              : 'Etapa 4/4 · Acabamento fino e assentamento...';
+              ? `Etapa 3/${totalStages} · Adicionando anatomia, vidros e interior...`
+              : stageNum === 4
+                ? `Etapa 4/${totalStages} · Acabamento fino (peças finas + grossas)...`
+                : `Etapa 5/${totalStages} · Estruturando fios de cada componente...`;
 
       updateBubble(
         language === 'en'
@@ -1186,15 +1196,19 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       const stageInstruction =
         stageNum === 2
           ? language === 'en'
-            ? `STAGE 2/4 CURVED BODY & ARCHITECTURE for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 35–48 NEW sculptural curved parts (curved_panel, fender_arch, curved_bumper, lathe, tube_curve, arch_90, s_bend, hemisphere) — NO boxy slabs, zero floating gaps.`
-            : `CONTINUAÇÃO ETAPA 2/4 (CURVAS E ARQUITETURA) APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 35–48 NOVAS peças esculpidas e curvas (curved_panel, fender_arch, curved_bumper, lathe, tube_curve, arch_90, s_bend, hemisphere) — SEM caixas/lajes retas, ZERO peças flutuantes.`
+            ? `STAGE 2/${totalStages} CURVED BODY & ARCHITECTURE for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 35–45 NEW sculptural curved parts combining THIN outer skins/panels with THICK structural frames (curved_panel, fender_arch flush against chassis sides, curved_bumper, lathe, tube_curve, arch_90, s_bend, hemisphere) — zero floating gaps.`
+            : `CONTINUAÇÃO ETAPA 2/${totalStages} (CURVAS E ARQUITETURA) APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 35–45 NOVAS peças esculpidas e curvas combinando chapas/carenagens FINAS com estruturas GROSSAS (curved_panel, fender_arch encostados nas laterais do chassi, curved_bumper, lathe, tube_curve, arch_90, s_bend, hemisphere) — ZERO peças flutuantes.`
           : stageNum === 3
             ? language === 'en'
-              ? `STAGE 3/4 SECONDARY ANATOMY & GLASS for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 35–48 NEW parts (curved_glass canopy/windows flush with frames, A/B/C pillars, doors/hinges, interior/cockpit/seats/floors, or internal PCB/battery/mounts) with zero floating gaps.`
-              : `CONTINUAÇÃO ETAPA 3/4 (ANATOMIA, VIDROS E INTERIOR) APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 35–48 NOVAS peças (curved_glass embutidos nas molduras, colunas A/B/C, portas/dobradiças, interior/cabine/bancos ou PCB/bateria/suportes), ZERO peças flutuantes.`
-            : language === 'en'
-              ? `STAGE 4/4 INDUSTRIAL FINISHING for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 30–48 NEW ultra-fine realism parts (multi-layer LED headlights/taillights, grille slats, mirrors, handles, aero splitters, exhaust tips, bolts, trims, rivets, vents, tube_curve electrical wires) up to 200 total parts with zero floating gaps.`
-              : `ACABAMENTO ETAPA 4/4 (REALISMO INDUSTRIAL) APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 30–48 NOVAS peças de hiper-detalhe (faróis LED e lanternas multicamada, grade/aletas, retrovisores, maçanetas, splitters, escapamentos, parafusos, frisos, entradas de ar e fios tube_curve) até 200 peças totais, ZERO peças flutuantes.`;
+              ? `STAGE 3/${totalStages} SECONDARY ANATOMY & GLASS for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 30–42 NEW parts (thin curved_glass flush with frames, slender A/B/C pillars, doors/hinges, interior/cockpit/seats, or internal PCB/battery/mounts) with zero floating gaps.`
+              : `CONTINUAÇÃO ETAPA 3/${totalStages} (ANATOMIA, VIDROS E INTERIOR) APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 30–42 NOVAS peças (vidros/lentes finos curved_glass embutidos nas molduras, colunas esbeltas, portas/dobradiças, interior/cabine ou PCB/bateria/suportes), ZERO peças flutuantes.`
+            : stageNum === 4
+              ? language === 'en'
+                ? `STAGE 4/${totalStages} THIN+THICK INDUSTRIAL FINISHING for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} adding 25–40 NEW crisp finishing parts (thin trim strips 0.03–0.06, fine grille slats/louvers, multi-layer LED headlights/taillights, side mirrors, door handles, exhaust/diffuser, bolts/rivets) up to 180 parts total — zero chunky blobs, zero floating gaps.`
+                : `ACABAMENTO ETAPA 4/${totalStages} (DETALHES FINOS + GROSSOS) APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} com 25–40 NOVAS peças de hiper-detalhe (frisos finos 0.03–0.06, aletas/grelhas, faróis LED e lanternas multicamada, retrovisores, maçanetas, escapamento/difusor, parafusos) até 180 peças totais — ZERO peças grossas exageradas ou flutuantes.`
+              : language === 'en'
+                ? `STAGE 5/5 DEDICATED WIRING STRUCTURE for ONLY "${userText}". Keep ALL ${accumulatedParts.length} existing parts untouched (replace: false) and output ONLY a valid \`\`\`json block {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} containing 10–25 NEW ultra-thin "tube_curve" electrical wires (tubeRadius: 0.02–0.04) routed directly between the ACTUAL 3D coordinates of the existing components (battery, PCB, sensors, cameras, LEDs, speakers, motors, antennas). Use clear names ("Wire + VCC (Battery→PCB)", "Wire - GND (PCB→Sensor)", "Wire Signal SDA (PCB→Display)") and standard colors (#dc2626 VCC, #111827 GND, #2563eb Signal, #eab308 TX/PWM, #16a34a Data). Zero floating ends!`
+                : `ETAPA 5/5 DEDICADA À ESTRUTURAÇÃO DOS FIOS APENAS para "${userText}". MANTENHA todas as ${accumulatedParts.length} peças existentes (replace: false) e envie APENAS um bloco \`\`\`json válido {"action":"build_3d","projectName":"${projectNameHint || ''}","replace":false,"parts":[...]} contendo 10–25 NOVOS fios elétricos ultra-finos "tube_curve" (tubeRadius: 0.02–0.04) ligando exatamente as coordenadas 3D reais dos componentes já existentes (bateria, PCB, sensores, câmeras, LEDs, altifalantes, motores, antenas). Use nomes claros ("Fio + VCC (Bateria→PCB)", "Fio - GND (PCB→Sensor)", "Fio Sinal SDA (PCB→Display)") e cores padrão (#dc2626 VCC, #111827 GND, #2563eb Sinal, #eab308 TX/PWM, #16a34a Dados). ZERO pontas flutuantes!`;
 
       const stageController = new AbortController();
       const stageTimer = setTimeout(() => stageController.abort(), 90000);
@@ -1407,8 +1421,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                 }
               }
 
-              // Auto-chained 4-stage build (Stage 2/4 -> Stage 3/4 -> Stage 4/4 -> up to 200 parts)
+              // Auto-chained multi-stage build (Stages 1→4, plus Stage 5 dedicated to wiring when electronics/wires apply)
               if (context === 'creator' && result.hasParts && isComplexBuildRequest(userText)) {
+                const runWireStage = needsWiringStage(userText);
+                const totalStages: 4 | 5 = runWireStage ? 5 : 4;
                 const rawStage1 =
                   (Array.isArray(payload.actionData?.parts) && payload.actionData.parts) ||
                   streamedParts ||
@@ -1417,9 +1433,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                 let activeProjectName = payload.actionData?.projectName || streamedProjectName;
                 let stagesDone = 1;
 
-                if (currentMerged.length > 0 && currentMerged.length < 185) {
+                if (currentMerged.length > 0 && currentMerged.length < 180) {
                   const s2 = await runCreatorStage(2, currentMerged, activeProjectName, (hint) =>
-                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`)
+                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`),
+                    totalStages
                   );
                   if (s2.ok && s2.parts.length > currentMerged.length) {
                     currentMerged = s2.parts.slice(0, 200);
@@ -1428,9 +1445,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                   }
                 }
 
-                if (currentMerged.length > 0 && currentMerged.length < 185) {
+                if (currentMerged.length > 0 && currentMerged.length < 180) {
                   const s3 = await runCreatorStage(3, currentMerged, activeProjectName, (hint) =>
-                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`)
+                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`),
+                    totalStages
                   );
                   if (s3.ok && s3.parts.length > currentMerged.length) {
                     currentMerged = s3.parts.slice(0, 200);
@@ -1439,14 +1457,27 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                   }
                 }
 
-                if (currentMerged.length > 0 && currentMerged.length < 195) {
+                if (currentMerged.length > 0 && currentMerged.length < 185) {
                   const s4 = await runCreatorStage(4, currentMerged, activeProjectName, (hint) =>
-                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`)
+                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`),
+                    totalStages
                   );
                   if (s4.ok && s4.parts.length > currentMerged.length) {
                     currentMerged = s4.parts.slice(0, 200);
                     activeProjectName = s4.projectName;
                     stagesDone = 4;
+                  }
+                }
+
+                if (runWireStage && currentMerged.length > 0 && currentMerged.length < 198) {
+                  const s5 = await runCreatorStage(5, currentMerged, activeProjectName, (hint) =>
+                    updateStreamBubble(`${finalText.split('\n*(✨')[0].trim()}\n\n${hint}`),
+                    totalStages
+                  );
+                  if (s5.ok && s5.parts.length > currentMerged.length) {
+                    currentMerged = s5.parts.slice(0, 200);
+                    activeProjectName = s5.projectName;
+                    stagesDone = 5;
                   }
                 }
 
@@ -1456,8 +1487,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
                   const baseLead = finalText.split('\n*(✨')[0].trim();
                   finalText =
                     language === 'en'
-                      ? `${baseLead}\n\n*(✨ Finished in ${stagesDone} stages with ${grounded.length} grounded, curvy, detailed parts.)*`
-                      : `${baseLead}\n\n*(✨ Concluído em ${stagesDone} etapas com ${grounded.length} peças curvas, detalhadas e assentadas.)*`;
+                      ? `${baseLead}\n\n*(✨ Finished in ${stagesDone} stages with ${grounded.length} thin+thick grounded parts${stagesDone === 5 ? ' and structured wiring' : ''}.)*`
+                      : `${baseLead}\n\n*(✨ Concluído em ${stagesDone} etapas com ${grounded.length} peças (finas e grossas) assentadas${stagesDone === 5 ? ' e fios estruturados' : ''}.)*`;
                 }
               }
 

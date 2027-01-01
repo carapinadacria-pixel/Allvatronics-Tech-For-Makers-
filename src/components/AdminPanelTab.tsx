@@ -114,6 +114,7 @@ interface AdminOverviewData {
   maintenance: MaintenanceState;
   admins: AdminRecord[];
   users: TrackedUser[];
+  readWarnings?: string[];
   reports: ModerationReport[];
   orders: any[];
   invoices: OrderInvoiceData[];
@@ -1596,6 +1597,16 @@ export function AdminPanelTab({
       {/* SECTION 1: Overview & Real Database Tables */}
       {section === 'overview' && (
         <div className="space-y-6">
+          {Array.isArray(overview.readWarnings) && overview.readWarnings.length > 0 && (
+            <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>
+                {isEn
+                  ? `Partial Firestore read warning (${overview.readWarnings.join(', ')}). Check published rules or refresh.`
+                  : `Aviso de leitura parcial no Firestore (${overview.readWarnings.join(', ')}). Verifique as regras publicadas ou atualize.`}
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {[
               { label: isEn ? 'Users' : 'Utilizadores', val: m.totalUsers, color: 'text-white' },
@@ -1719,8 +1730,23 @@ export function AdminPanelTab({
                         const live = isUserLiveOnline(u);
                         return (
                           <tr key={u.userId} className="hover:bg-[#191923]">
-                            <td className="px-4 py-2.5 font-medium text-white">{u.displayName}</td>
-                            <td className="px-4 py-2.5 font-mono text-slate-300">{u.email || '—'}</td>
+                            <td className="px-4 py-2.5 font-medium text-white">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span>{u.displayName}</span>
+                                {u.isIncomplete && (
+                                  <span className="inline-flex px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                                    {isEn ? 'Incomplete' : 'Incompleto'}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-300">
+                              {u.email || (
+                                <span className="text-slate-500 text-[11px]" title={u.userId}>
+                                  {`ID: ${u.userId.slice(0, 10)}…`}
+                                </span>
+                              )}
+                            </td>
                             <td className="px-4 py-2.5">
                               <span
                                 className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${

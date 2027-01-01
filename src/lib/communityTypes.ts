@@ -185,6 +185,7 @@ export interface TrackedUser {
   lastSeenAt: string;
   lastLoginAt?: string;
   createdAt: string;
+  isIncomplete?: boolean;
 }
 
 export interface CommunityFeedComment {

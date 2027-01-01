@@ -1003,21 +1003,25 @@ export default async function handler(req: any, res: any) {
     const stageDirective =
       stageNum === 1
         ? isEn
-          ? "\n[BUILD STAGE 1/4 — BASE & SCULPTED SILHOUETTE]: Model ONLY the latest user request (ignore unrelated earlier chat items). Build the grounded primary silhouette, chassis/frame, wheels/feet flush on Y=0, and main aerodynamic/architectural volumes using curved_panel, curved_bumper, fender_arch, subd_box, lathe, hemisphere, arch_90 (40–55 cohesive parts, replace: true). NEVER use flat boxy slab roofs or blocky fenders!"
-          : "\n[ETAPA 1/4 — BASE E SILHUETA ESCULPIDA]: Modele APENAS o pedido atual do utilizador (ignore objetos antigos não relacionados). Construa a silhueta principal apoiada em Y=0, chassi/estrutura base, rodas/pés em contato exato com Y=0 e volumes principais aerodinâmicos/arquitetónicos usando curved_panel, curved_bumper, fender_arch, subd_box, lathe, hemisphere, arch_90 (40–55 peças coesas, replace: true). NUNCA use telhados/tetos retos em bloco nem paralamas quadrados!"
+          ? "\n[BUILD STAGE 1 — BASE & SCULPTED SILHOUETTE]: Model ONLY the latest user request (ignore unrelated earlier chat items). Build the grounded primary silhouette, chassis/frame, wheels/feet flush on Y=0, combining THICK structural cores with THIN shells/panels using curved_panel, curved_bumper, fender_arch, subd_box, lathe, hemisphere, arch_90 (40–55 cohesive parts, replace: true). NEVER use bloated/sausage tubes or flat boxy slab roofs!"
+          : "\n[ETAPA 1 — BASE E SILHUETA ESCULPIDA]: Modele APENAS o pedido atual do utilizador (ignore objetos antigos não relacionados). Construa a silhueta principal apoiada em Y=0, chassi/estrutura base e volumes principais combinando estruturas GROSSAS com chapas/perfis FINOS usando curved_panel, curved_bumper, fender_arch, subd_box, lathe, hemisphere, arch_90 (40–55 peças coesas, replace: true). NUNCA use tubos inchados tipo salsicha nem tetos em bloco reto!"
         : stageNum === 2
           ? isEn
-            ? "\n[BUILD STAGE 2/4 — CURVED BODYWORK & ARCHITECTURE]: KEEP ALL existing parts untouched and emit ONLY NEW curved sculptural parts (replace: false, 35–48 parts): curved_panel bodywork/shells, fender_arch flares, curved_bumper aero contours, arch_90/s_bend architectural ribs, sculpted hoods/wings/balconies. ZERO floating parts!"
-            : "\n[ETAPA 2/4 — CURVAS E ARQUITETURA]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças esculpidas e curvas (replace: false, 35–48 peças): carroceria/casco curved_panel, paralamas fender_arch, para-choques curved_bumper, arcos/costelas arch_90/s_bend, capô e asas aerodinâmicas. ZERO peças flutuantes!"
+            ? "\n[BUILD STAGE 2 — CURVED BODYWORK & ARCHITECTURE]: KEEP ALL existing parts untouched and emit ONLY NEW curved sculptural parts (replace: false, 35–45 parts): thin curved_panel skins, fender_arch flares flush against body sides, curved_bumper aero contours, arch_90/s_bend ribs, sculpted hoods/wings. ZERO floating parts!"
+            : "\n[ETAPA 2 — CURVAS E ARQUITETURA]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças esculpidas e curvas (replace: false, 35–45 peças): cascos/chapas finas curved_panel, paralamas fender_arch encostados às laterais do chassi, para-choques curved_bumper, arcos/costelas arch_90/s_bend. ZERO peças flutuantes!"
           : stageNum === 3
             ? isEn
-              ? "\n[BUILD STAGE 3/4 — SECONDARY ANATOMY, GLASS & INTERIOR]: KEEP ALL existing parts untouched and emit ONLY NEW complementary parts (replace: false, 35–48 parts): curved_glass canopies/windshields flush with frames (zero gap), A/B/C pillars, doors/hinges, interior/cockpit/seats/floors, or internal PCB/battery/mounts. ZERO floating parts!"
-              : "\n[ETAPA 3/4 — ANATOMIA, VIDROS E INTERIOR]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças complementares (replace: false, 35–48 peças): vidros/para-brisas curved_glass embutidos sem folga, colunas A/B/C, portas/dobradiças, interior/cabine/bancos ou PCB/bateria/suportes internos. ZERO peças flutuantes!"
+              ? "\n[BUILD STAGE 3 — SECONDARY ANATOMY, GLASS & INTERIOR]: KEEP ALL existing parts untouched and emit ONLY NEW complementary parts (replace: false, 30–42 parts): thin curved_glass canopies/windshields/lenses flush with frames, slender A/B/C pillars, doors/hinges, interior/cockpit/seats, or internal PCB/battery/mounts. ZERO floating parts!"
+              : "\n[ETAPA 3 — ANATOMIA, VIDROS E INTERIOR]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças complementares (replace: false, 30–42 peças): vidros/lentes finos curved_glass embutidos sem folga, colunas esbeltas A/B/C, portas/dobradiças, interior/cabine ou PCB/bateria/suportes internos. ZERO peças flutuantes!"
             : stageNum === 4
               ? isEn
-                ? "\n[BUILD STAGE 4/4 — HYPER-REALISTIC FINISHING]: KEEP ALL existing parts untouched and emit ONLY NEW ultra-fine finishing detail parts (replace: false, 30–48 parts up to 200 total): multi-layer LED headlights & taillights, front grille slats, side mirrors, door handles, exhaust/diffuser, bolts/trim strips, louvers/vents, and fine internal wires (tube_curve). ZERO floating parts!"
-                : "\n[ETAPA 4/4 — ACABAMENTO HIPER-REALISTA]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças de acabamento fino (replace: false, 30–48 peças até 200 totais): faróis LED e lanternas multicamada, grade/aletas, retrovisores, maçanetas, escapamento/difusor, frisos/parafusos, entradas de ar e fios internos (tube_curve). ZERO peças flutuantes!"
-              : "";
+                ? "\n[BUILD STAGE 4 — THIN+THICK INDUSTRIAL FINISHING]: KEEP ALL existing parts untouched and emit ONLY NEW crisp finishing detail parts (replace: false, 25–40 parts): thin trims (0.03–0.06), fine grille slats, multi-layer LED headlights & taillights, side mirrors, door handles, exhaust/diffuser, bolts, louvers/vents. ZERO chunky blobs, ZERO floating parts!"
+                : "\n[ETAPA 4 — ACABAMENTO FINO + GROSSO]: MANTENHA todas as peças já criadas e emita APENAS NOVAS peças de acabamento fino (replace: false, 25–40 peças): frisos finos (0.03–0.06), aletas/grelhas, faróis LED e lanternas multicamada, retrovisores, maçanetas, escapamento/difusor, parafusos e entradas de ar. ZERO peças inchadas ou flutuantes!"
+              : stageNum === 5
+                ? isEn
+                  ? "\n[BUILD STAGE 5/5 — DEDICATED COMPONENT WIRING]: KEEP ALL existing parts untouched and emit ONLY 10–25 NEW ultra-thin tube_curve wires (tubeRadius: 0.02–0.04) linking the REAL 3D coordinates of the existing electronic components (battery, PCB, sensors, cameras, speakers, LEDs, motors, antennas). Label each wire clearly with polarity/signal (+ VCC red #dc2626, - GND black #111827, Signal blue #2563eb, TX/PWM yellow #eab308, Data green #16a34a). ZERO floating wire ends!"
+                  : "\n[ETAPA 5/5 — ESTRUTURAÇÃO DE FIOS POR COMPONENTE]: MANTENHA todas as peças já criadas e emita APENAS 10–25 NOVOS fios ultra-finos tube_curve (tubeRadius: 0.02–0.04) ligando exatamente as coordenadas 3D reais dos componentes eletrónicos existentes (bateria, PCB, sensores, câmeras, altifalantes, LEDs, motores, antenas). Identifique cada fio com polaridade e sinal (+ VCC vermelho #dc2626, - GND preto #111827, Sinal azul #2563eb, TX/PWM amarelo #eab308, Dados verde #16a34a). ZERO pontas flutuantes!"
+                : "";
 
     const wantsStream =
       Boolean(wantStreamBody) || String(req.headers?.accept || "").includes("text/event-stream");
@@ -1072,16 +1076,18 @@ SUA DIRETRIZ SUPREMA: Modele qualquer objeto (antenas, carros, braços robótico
   - Pintura automóvel/gloss: \`metalness: 0.45\`, \`roughness: 0.14\`, \`clearcoat: 1.0\`.
   - Vidro/lente: \`opacity: 0.34–0.46\`, \`ior: 1.52\`, \`roughness: 0.05\`, \`clearcoat: 1.0\`.
   - Cobre/PCB: PCB verde \`#065f46\`, pads dourados \`#d4af37\`, cobre \`#d97706\`.
+- **PROPORÇÕES MISTAS (PEÇAS FINAS + PEÇAS GROSSAS — OBRIGATÓRIO)**:
+  - Modelos reais misturam **estruturas grossas/sólidas** (chassi, pneus, blocos motores, dobradiças, bases) com **elementos finos e delicados** (frisos \`0.025–0.05\`, aros/hastes de óculos elegantes \`tubeRadius: 0.06–0.11\`, lentes/vidros finos \`0.04–0.08\`, aletas/grelhas, colunas esbeltas, antenas e fios ultra-finos \`tubeRadius: 0.018–0.04\`). NUNCA faça todas as peças grossas ou inchadas!
 - **REGRA DE FIOS & CABLAGEM DETALHADA ("tube_curve")**:
-  - Sempre inclua fios conectando **exatamente** os terminais/centros das peças ligadas (bateria → regulador → PCB → sensores/motores/antena/altifalante).
+  - Conecte **exatamente** os terminais/centros das peças ligadas (bateria → regulador → PCB → sensores/motores/antena/altifalante).
   - Use nomes claros indicando polaridade e função (ex.: \`"Fio + Alimentação 5V (Bateria→PCB)"\`, \`"Fio - GND (Bateria→PCB)"\`, \`"Fio Sinal I2C SDA (ESP32→OLED)"\`).
-  - Cores padrão: **\`#dc2626\` Vermelho (+ Positivo / VCC)**, **\`#111827\` Preto (− Negativo / GND)**, **\`#2563eb\` Azul (Sinal/RX/SDA)**, **\`#eab308\` Amarelo (TX/SCL/PWM)**, **\`#16a34a\` Verde (Dados)**, raio fino \`0.04–0.09\`.
+  - Cores padrão: **\`#dc2626\` Vermelho (+ Positivo / VCC)**, **\`#111827\` Preto (− Negativo / GND)**, **\`#2563eb\` Azul (Sinal/RX/SDA)**, **\`#eab308\` Amarelo (TX/SCL/PWM)**, **\`#16a34a\` Verde (Dados)**, raio ultra-fino \`0.018–0.04\`.
 - **ANATOMIA PROFISSIONAL DE ÓCULOS / ÓCULOS INTELIGENTES** (quando pedido):
-  1. Armação frontal dupla com aros contínuos, ponte nasal arqueada e almofadas nasais presas sem folga.
-  2. Lentes óticas convexas encaixadas DENTRO dos aros (overlap 0.12–0.18).
-  3. Endpieces + dobradiças metálicas cilíndricas atravessando o suporte e as hastes.
-  4. Hastes curvas ("tube_curve" 6+ pontos) + capa traseira emborrachada.
-  5. Micro-câmeras, micro-PCB verde, bateria LiPo fina, micro-altifalantes e fios internos atravessando a dobradiça e a ponte.
+  1. Armação frontal elegante com aros finos (\`tubeRadius: 0.07–0.11\`), ponte nasal esbelta arqueada e almofadas nasais presas sem folga.
+  2. Lentes óticas finas e convexas encaixadas DENTRO dos aros (overlap 0.08–0.14).
+  3. Endpieces compactos + dobradiças metálicas cilíndricas atravessando o suporte e as hastes.
+  4. Hastes esbeltas e curvas ("tube_curve" 6+ pontos, \`tubeRadius: 0.06–0.10\`) com capa traseira emborrachada integrada sem peças soltas.
+  5. Micro-câmeras, micro-PCB verde, bateria LiPo fina, micro-altifalantes e fios finos internos embutidos DENTRO do volume das hastes.
 - **REGRA ANTI-BLOCOS & CURVAS ARQUITETÔNICAS**:
   - É PROIBIDO modelar carros, edifícios modernos ou gadgets como caixas/lajes retas! Use sempre **\`curved_panel\`**, **\`curved_glass\`**, **\`curved_bumper\`**, **\`fender_arch\`**, **\`lathe\`**, **\`tube_curve\`**, **\`hemisphere\`**, **\`arch_90\`**, **\`s_bend\`** e **\`subd_box\`** com \`bevelRadius\` e \`subdivisions: 2\` para superfícies contínuas, fluidas e realistas.
   - Quando o utilizador pedir um novo objeto (\`replace: true\`), modele **exclusivamente** o novo pedido — nunca misture peças de objetos antigos (ex.: não mencione óculos ao modelar um carro).
@@ -1191,6 +1197,40 @@ Assistant:`;
       : ["gemini-3.5-flash-lite", "gemini-helium"];
 
     const ai = createGeminiClient(apiKey);
+
+    // Silent real-world visual/proportion lookup via Google Search grounding before Stage 1 (no links shown in chat)
+    const lastUserQuery = String(lastMessage?.text || "").trim();
+    if (allvaCreatorMode && (stageNum === 0 || stageNum === 1) && lastUserQuery.length >= 3) {
+      const researchPrompt = `Perform a fast silent visual & dimensional reference lookup for realistic 3D CAD modeling of: "${lastUserQuery}".
+Return concise bullets (max 140 words):
+1. Real-world proportions (L : W : H) and ground stance (Y=0).
+2. Contrast of THICK structural parts (chassis, tires, cores) vs THIN precision parts (rims, temples, lenses, glass, trims, grilles, pillars, wires).
+3. Exact straight/angular vs gently curved sections (flush wheel arches, continuous canopy).
+4. Front & rear anatomy + realistic PBR colors/materials so zero parts float.`;
+      try {
+        const researchText = await Promise.race([
+          (async () => {
+            const rInteraction = await ai.interactions.create({
+              model: "gemini-helium",
+              input: researchPrompt,
+              tools: [{ type: "google_search" }],
+              generation_config: { thinking_level: "minimal", max_output_tokens: 550 },
+              store: false,
+            } as any);
+            return String((rInteraction as any)?.output_text || "").trim();
+          })(),
+          new Promise<string>((resolve) => setTimeout(() => resolve(""), 6500)),
+        ]);
+        if (researchText) {
+          const idx = inputBlocks.findIndex((b) => b?.type === "text");
+          if (idx !== -1) {
+            inputBlocks[idx].text = `[SILENT REAL-WORLD WEB REFERENCE — FOLLOW PROPORTIONS, THIN/THICK CONTRAST & FLUSH JOINTS]:\n${researchText.slice(0, 1200)}\n\n${inputBlocks[idx].text}`;
+          }
+        }
+      } catch {
+        // Silent fallback when search grounding times out or is unavailable
+      }
+    }
 
     if (wantsStream) {
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");

@@ -993,14 +993,12 @@ export function FeedsAndChatTab({
                       const displayTitle =
                         isEn && isWelcomeFeed
                           ? 'Welcome to AllvaTronics Tech for Makers'
-                          : feedTranslated
-                            ? feedCached!.texts[0] || post.title
-                            : post.title;
+                          : post.title;
                       const displayCaption =
                         isEn && isWelcomeFeed
                           ? 'The community and store are connected in real time to Firestore. Share your schematic, PCB, and 3D projects!'
                           : feedTranslated
-                            ? feedCached!.texts[1] || post.caption
+                            ? feedCached!.texts[0] || post.caption
                             : post.caption;
                       const isLoadingTrans = translatingKey === feedKey;
 
@@ -1011,12 +1009,12 @@ export function FeedsAndChatTab({
                             {displayCaption}
                           </p>
                           {!isWelcomeFeed &&
-                            (post.title || post.caption) &&
-                            shouldOfferTranslate(`${post.title || ''} ${post.caption || ''}`, feedTranslated) && (
+                            post.caption &&
+                            shouldOfferTranslate(post.caption, feedTranslated) && (
                             <button
                               type="button"
                               onClick={() =>
-                                handleToggleTranslate(feedKey, [post.title || '', post.caption || ''])
+                                handleToggleTranslate(feedKey, [post.caption || ''])
                               }
                               disabled={isLoadingTrans}
                               className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-400 hover:text-sky-300 disabled:opacity-60 transition-colors cursor-pointer"
@@ -1441,52 +1439,16 @@ export function FeedsAndChatTab({
                             const msgTranslated =
                               Boolean(showTranslatedMap[msgKey]) && msgCached?.targetLang === targetLang;
                             const isLoadingMsgTrans = translatingKey === msgKey;
-                            const shownCaption = m.caption
-                              ? msgTranslated
-                                ? msgCached!.texts[1] || m.caption
-                                : m.caption
-                              : '';
+                            const shownCaption = m.caption || '';
                             const shownText = isSys
                               ? formatSystemWelcomeText(m, activeGroup?.namePt)
-                              : m.text
-                                ? msgTranslated
-                                  ? msgCached!.texts[0] || m.text
-                                  : m.text
-                                : '';
+                              : m.text || '';
                             return (
                               <>
                                 {shownCaption && (
                                   <div className="text-xs italic opacity-95">{shownCaption}</div>
                                 )}
                                 {shownText && <div>{shownText}</div>}
-                                {!isSys &&
-                                  !isMine &&
-                                  (m.text || m.caption) &&
-                                  shouldOfferTranslate(`${m.text || ''} ${m.caption || ''}`, msgTranslated) && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleToggleTranslate(msgKey, [m.text || '', m.caption || ''])
-                                    }
-                                    disabled={isLoadingMsgTrans}
-                                    className="inline-flex items-center gap-1 pt-0.5 text-[10px] font-medium text-sky-300/90 hover:text-sky-200 disabled:opacity-60 transition-colors cursor-pointer"
-                                  >
-                                    {isLoadingMsgTrans ? (
-                                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                                    ) : (
-                                      <Languages className="w-2.5 h-2.5" />
-                                    )}
-                                    <span>
-                                      {msgTranslated
-                                        ? isEn
-                                          ? 'Show original'
-                                          : 'Ver original'
-                                        : isEn
-                                          ? 'Translate'
-                                          : 'Traduzir'}
-                                    </span>
-                                  </button>
-                                )}
                               </>
                             );
                           })()}

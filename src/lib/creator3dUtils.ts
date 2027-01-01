@@ -190,7 +190,7 @@ function normalizeSubShape(sub: any): any | null {
   if (lathePoints) out.lathePoints = lathePoints;
   if (curvePoints) out.curvePoints = curvePoints;
   if (Number.isFinite(Number(sub.tubeRadius))) {
-    out.tubeRadius = Math.max(0.04, Number(sub.tubeRadius));
+    out.tubeRadius = Math.max(0.015, Number(sub.tubeRadius));
   }
   if (Number.isFinite(Number(sub.bevelRadius))) {
     out.bevelRadius = Math.max(0.02, Number(sub.bevelRadius));
@@ -298,16 +298,26 @@ export function normalizeBuild3DParts(
       const rot = toVec3(p.rotation || p.transform?.rotation, [0, 0, 0]);
       const rawScale = toVec3(p.scale || p.transform?.scale, [2, 2, 2]);
       const scale: [number, number, number] = [
-        Math.max(0.06, Math.abs(rawScale[0]) || 1),
-        Math.max(0.06, Math.abs(rawScale[1]) || 1),
-        Math.max(0.06, Math.abs(rawScale[2]) || 1),
+        Math.max(0.02, Math.abs(rawScale[0]) || 1),
+        Math.max(0.02, Math.abs(rawScale[1]) || 1),
+        Math.max(0.02, Math.abs(rawScale[2]) || 1),
       ];
 
-      // Auto-derive scale bounding hints for tube_curve if default
+      // Auto-derive scale bounding hints for tube_curve with realistic thinness for wires & delicate frames
       let finalScale = scale;
-      const tubeRadius = Number.isFinite(Number(p.tubeRadius))
-        ? Math.max(0.05, Number(p.tubeRadius))
-        : Math.max(0.08, Math.min(scale[0], scale[1]) * 0.45);
+      const pNameLowerEarly = String(p.name || "").toLowerCase();
+      const isWireCable = /\b(fio|wire|cabo|cable|condutor|trilha|vcc|gnd|scl|sda|rx|tx|jumper|harness|chicote)\b/.test(pNameLowerEarly);
+      const isDelicateFrame = /\b(aro|haste|temple|ponte|nose_bridge|bridge|friso|trim|aleta|louver|antena|antenna|raio|spoke|wiper|limpador)\b/.test(pNameLowerEarly);
+      let tubeRadius = Number.isFinite(Number(p.tubeRadius))
+        ? Math.max(0.015, Number(p.tubeRadius))
+        : isWireCable
+          ? 0.028
+          : Math.max(0.025, Math.min(scale[0], scale[1]) * 0.25);
+      if (isWireCable) {
+        tubeRadius = clamp(tubeRadius, 0.015, 0.045);
+      } else if (isDelicateFrame && tubeRadius > 0.12) {
+        tubeRadius = 0.11;
+      }
 
       if (shapeType === "tube_curve" && curvePoints && (!p.scale || (rawScale[0] === 2 && rawScale[1] === 2))) {
         let minX = Infinity, minY = Infinity, minZ = Infinity;
@@ -388,9 +398,9 @@ export function normalizeBuild3DParts(
 
       if (shapeType === "box" && !p.keepSharp) {
         const pNameLower = (p.name || "").toLowerCase();
-        const isSharpElectronics = /\b(pcb|placa|board|chip|ic|pin|pino|connector|conector|lcd|oled|display|tela|screen|floor|grid|piso|parede|wall)\b/.test(pNameLower);
+        const isSharpElectronics = /\b(pcb|placa|board|chip|ic|pin|pino|connector|conector|lcd|oled|display|tela|screen|floor|grid|piso|parede|wall|aleta|louver|friso|trim|splitter|blade|lâmina)\b/.test(pNameLower);
         const minDim = Math.min(finalScale[0], finalScale[1], finalScale[2]);
-        if (!isSharpElectronics && minDim >= 0.25) {
+        if (!isSharpElectronics && minDim >= 0.30) {
           shapeType = "subd_box";
         }
       }
@@ -548,7 +558,7 @@ export function normalizeBuild3DParts(
     });
 
     const connected = new Set<number>([rootIdx]);
-    const touchTolerance = 0.18;
+    const touchTolerance = 0.08;
     const isTouchingOrOverlapping = (a: ReturnType<typeof getAABB>, b: ReturnType<typeof getAABB>) =>
       a.minX <= b.maxX + touchTolerance && a.maxX >= b.minX - touchTolerance &&
       a.minY <= b.maxY + touchTolerance && a.maxY >= b.minY - touchTolerance &&
@@ -569,16 +579,51 @@ export function normalizeBuild3DParts(
       }
     }
 
-    for (let pass = 0; pass < 8; pass++) {
+    for (let pass = 0; pass < 10; pass++) {
       let anyMoved = false;
       for (let i = 0; i < normalized.length; i++) {
         if (connected.has(i)) continue;
         const b = boxes[i];
-        const bHalfY = Math.max(0.05, (b.maxY - b.minY) / 2);
-        const minHalfExtent = Math.max(0.05, Math.min((b.maxX - b.minX) / 2, bHalfY, (b.maxZ - b.minZ) / 2));
-        const overlapAmt = Math.min(0.18, minHalfExtent * 0.42);
+        const bHalfY = Math.max(0.03, (b.maxY - b.minY) / 2);
+        const minHalfExtent = Math.max(0.025, Math.min((b.maxX - b.minX) / 2, bHalfY, (b.maxZ - b.minZ) / 2));
+        const overlapAmt = Math.min(0.14, Math.max(0.03, minHalfExtent * 0.45));
         const nameLower = (normalized[i].name || "").toLowerCase();
         const isWheelOrFoot = /roda|pneu|wheel|tire|pé|foot|base/.test(nameLower);
+        const isFenderArch = normalized[i].shapeType === "fender_arch" || /paralama|fender|wheel_arch|arco_roda/.test(nameLower);
+
+        // Special lateral seating for fender arches so they always hug the chassis sides without floating
+        if (isFenderArch) {
+          const bMidX = (b.minX + b.maxX) / 2;
+          let bestSideIdx = -1;
+          let bestSideShiftX = 0;
+          let bestAbsX = Infinity;
+          for (const cIdx of connected) {
+            const cb = boxes[cIdx];
+            const overlapZ = b.minZ <= cb.maxZ + 0.5 && b.maxZ >= cb.minZ - 0.5;
+            const overlapY = b.minY <= cb.maxY + 0.6 && b.maxY >= cb.minY - 0.6;
+            if (!overlapZ || !overlapY) continue;
+            const shiftX =
+              bMidX >= (cb.minX + cb.maxX) / 2
+                ? cb.maxX - b.minX - overlapAmt
+                : cb.minX - b.maxX + overlapAmt;
+            if (Math.abs(shiftX) < bestAbsX && Math.abs(shiftX) < 12.0) {
+              bestAbsX = Math.abs(shiftX);
+              bestSideIdx = cIdx;
+              bestSideShiftX = shiftX;
+            }
+          }
+          if (bestSideIdx !== -1 && Math.abs(bestSideShiftX) > 0.02) {
+            normalized[i].position = [
+              Number((normalized[i].position[0] + bestSideShiftX).toFixed(3)),
+              normalized[i].position[1],
+              normalized[i].position[2],
+            ];
+            boxes[i] = getAABB(normalized[i]);
+            connected.add(i);
+            anyMoved = true;
+            continue;
+          }
+        }
 
         // First check if XZ overlaps a connected part strictly below it (floating roofs, glass, turrets, arms, caps)
         let bestBelowIdx = -1;
@@ -596,7 +641,7 @@ export function normalizeBuild3DParts(
 
         if (bestBelowIdx !== -1 && !isWheelOrFoot) {
           const gapY = b.minY - bestBelowTopY;
-          if (gapY > 0.02 && gapY < 14.0) {
+          if (gapY > 0.02 && gapY < 16.0) {
             const dy = -(gapY - overlapAmt);
             normalized[i].position = [
               normalized[i].position[0],
@@ -621,12 +666,12 @@ export function normalizeBuild3DParts(
           const gy = b.maxY < cb.minY ? cb.minY - b.maxY : b.minY > cb.maxY ? -(b.minY - cb.maxY) : 0;
           const gz = b.maxZ < cb.minZ ? cb.minZ - b.maxZ : b.minZ > cb.maxZ ? -(b.minZ - cb.maxZ) : 0;
           const dist = Math.hypot(gx, gy, gz);
-          if (dist < bestDist && dist < 14.0) {
+          if (dist < bestDist && dist < 20.0) {
             bestDist = dist;
             bestTargetIdx = cIdx;
             bestShift = [
               gx === 0 ? 0 : gx + Math.sign(gx) * overlapAmt,
-              gy === 0 ? 0 : isWheelOrFoot && b.maxY < cb.minY ? gy + Math.sign(gy) * overlapAmt : gy + Math.sign(gy) * overlapAmt,
+              gy === 0 ? 0 : gy + Math.sign(gy) * overlapAmt,
               gz === 0 ? 0 : gz + Math.sign(gz) * overlapAmt,
             ];
           }

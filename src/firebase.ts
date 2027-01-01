@@ -196,8 +196,6 @@ export const getAccessToken = async (): Promise<string | null> => {
 
 export const ensureUserProfile = async (user: User, fallbackName?: string) => {
   if (isRemixed || !db || !user || user.isAnonymous) return;
-  const isVerified = Boolean(user.emailVerified || (user.phoneNumber && user.phoneNumber.length >= 6));
-  if (!isVerified) return;
   try {
     const userRef = doc(db, "users", user.uid);
     const snap = await getDoc(userRef);
@@ -208,7 +206,7 @@ export const ensureUserProfile = async (user: User, fallbackName?: string) => {
       user.phoneNumber ||
       "Utilizador"
     ).slice(0, 120);
-    const safeEmail = (user.email || "").slice(0, 320);
+    const safeEmail = (user.email || "").trim().toLowerCase().slice(0, 320);
     const safePhone = (user.phoneNumber || "").slice(0, 32);
 
     if (!snap.exists()) {
@@ -220,12 +218,21 @@ export const ensureUserProfile = async (user: User, fallbackName?: string) => {
         createdAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(userRef, {
-        email: safeEmail,
-        phoneNumber: safePhone,
-        name: safeName,
+      const existingData = snap.data() as Record<string, any>;
+      const hasValidCreatedAt = Boolean(existingData?.createdAt);
+      const payload: Record<string, any> = {
+        uid: user.uid,
+        email: safeEmail || String(existingData?.email || ""),
+        phoneNumber: safePhone || String(existingData?.phoneNumber || ""),
+        name: safeName || String(existingData?.name || "Utilizador"),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (!hasValidCreatedAt) {
+        // Legacy partial docs (only uid + updatedAt) need createdAt to pass schema rules
+        await setDoc(userRef, { ...payload, createdAt: serverTimestamp() });
+      } else {
+        await updateDoc(userRef, payload);
+      }
     }
   } catch (err) {
     console.warn("User profile sync warning:", err);
@@ -465,11 +472,17 @@ export const isGoogleCloudReady = () => {
   );
 };
 
-// clear token on sign out
+// clear token on sign out & ensure signed-in email/password sessions are synced once per session
+const syncedSessionUids = new Set<string>();
 if (!isRemixed && auth && !auth.isDummy) {
   onAuthStateChanged(auth, (user) => {
     if (!user) {
       cachedAccessToken = null;
+      return;
+    }
+    if (!user.isAnonymous && user.uid && !syncedSessionUids.has(user.uid)) {
+      syncedSessionUids.add(user.uid);
+      void ensureUserProfile(user, user.displayName || undefined);
     }
   });
 }

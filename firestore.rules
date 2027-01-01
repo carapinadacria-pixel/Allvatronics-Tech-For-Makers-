@@ -140,12 +140,12 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isStoreAdmin());
       allow list: if isStoreAdmin();
       allow create: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && request.auth.uid == userId
         && isValidUser(incoming())
         && incoming().createdAt == request.time;
       allow update: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && request.auth.uid == userId
         && isValidUser(incoming())
         && incoming().uid == existing().uid

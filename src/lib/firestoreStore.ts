@@ -1589,6 +1589,7 @@ export async function loadAdminOverviewFromFirestore(
     return cachedAdminOverview.data;
   }
   try {
+    const readWarnings: string[] = [];
     const [
       settingsSnap,
       catalogSnap,
@@ -1612,21 +1613,29 @@ export async function loadAdminOverviewFromFirestore(
       getDoc(doc(db, 'allva_meta', 'settings')).catch(() => null),
       getDoc(doc(db, 'allva_meta', 'catalog')).catch(() => null),
       getDocs(query(collection(db, 'admins'), limit(60))).catch(() => null),
-      getDocs(query(collection(db, 'users'), limit(500))).catch(() => null),
-      getDocs(query(collection(db, 'store_profiles'), limit(500))).catch(() => null),
-      getDocs(query(collection(db, 'store_orders'), orderBy('createdAt', 'desc'), limit(100))).catch(() => null),
-      getDocs(query(collection(db, 'store_partnerships'), limit(80))).catch(() => null),
-      getDocs(query(collection(db, 'store_affiliates'), limit(80))).catch(() => null),
-      getDocs(query(collection(db, 'affiliate_sales'), limit(80))).catch(() => null),
-      getDocs(query(collection(db, 'moderation_reports'), limit(80))).catch(() => null),
+      getDocs(query(collection(db, 'users'), limit(1000))).catch((err) => {
+        console.warn('[admin] failed reading users collection:', err?.message || err);
+        readWarnings.push('users');
+        return null;
+      }),
+      getDocs(query(collection(db, 'store_profiles'), limit(1000))).catch((err) => {
+        console.warn('[admin] failed reading store_profiles collection:', err?.message || err);
+        readWarnings.push('store_profiles');
+        return null;
+      }),
+      getDocs(query(collection(db, 'store_orders'), orderBy('createdAt', 'desc'), limit(250))).catch(() => null),
+      getDocs(query(collection(db, 'store_partnerships'), limit(120))).catch(() => null),
+      getDocs(query(collection(db, 'store_affiliates'), limit(120))).catch(() => null),
+      getDocs(query(collection(db, 'affiliate_sales'), limit(120))).catch(() => null),
+      getDocs(query(collection(db, 'moderation_reports'), limit(100))).catch(() => null),
       getDocs(query(collection(db, 'community_feeds'), orderBy('createdAt', 'desc'), limit(40))).catch(() => null),
       getDocs(query(collection(db, 'chat_groups'), limit(30))).catch(() => null),
       getDocs(query(collection(db, 'paid_courses'), limit(50))).catch(() => null),
-      getDocs(query(collection(db, 'course_enrollments'), limit(100))).catch(() => null),
-      getDocs(query(collection(db, 'trainer_appointments'), limit(80))).catch(() => null),
-      getDocs(query(collection(db, 'support_threads'), limit(60))).catch(() => null),
-      getDocs(query(collection(db, 'online_presence'), limit(150))).catch(() => null),
-      getDocs(query(collection(db, 'projects'), limit(150))).catch(() => null),
+      getDocs(query(collection(db, 'course_enrollments'), limit(250))).catch(() => null),
+      getDocs(query(collection(db, 'trainer_appointments'), limit(100))).catch(() => null),
+      getDocs(query(collection(db, 'support_threads'), limit(80))).catch(() => null),
+      getDocs(query(collection(db, 'online_presence'), limit(300))).catch(() => null),
+      getDocs(query(collection(db, 'projects'), limit(300))).catch(() => null),
     ]);
 
     const settings = settingsSnap?.exists() ? settingsSnap.data() || {} : {};
@@ -1879,6 +1888,7 @@ export async function loadAdminOverviewFromFirestore(
       users,
       onlineMembers,
       discoveredLegacyProfiles,
+      readWarnings,
       reports,
       orders,
       invoices,
@@ -1964,15 +1974,17 @@ function deduplicateAndNormalizeProfiles(
     lastSeenAt: string;
     lastLoginAt: string;
     createdAt: string;
+    isIncomplete: boolean;
   };
 
   const normalized: NormalizedProfile[] = rawDocs.map(({ docId, data }) => {
-    const uid = String(data?.userId || docId);
+    const uid = String(data?.userId || data?.uid || docId).trim();
     const resolvedEmail = String(
       data?.email || (uid === currentUid || docId === currentUid ? currentEmail : '')
     )
       .trim()
       .toLowerCase();
+    const rawName = String(data?.displayName || data?.name || '').trim();
     const adminMatch = resolvedEmail ? adminsMap.get(resolvedEmail) : null;
     const resolvedRole: AdminRole = isSuperAdminEmail(resolvedEmail)
       ? 'super_admin'
@@ -1987,11 +1999,12 @@ function deduplicateAndNormalizeProfiles(
       lastSeenAt ||
       toIsoStringSafe(data?.createdAt) ||
       '';
+    const displayName = rawName || (resolvedEmail ? resolvedEmail.split('@')[0] : 'Maker');
     return {
       docId,
       userId: uid,
       email: resolvedEmail,
-      displayName: data?.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : 'Maker'),
+      displayName,
       bio: data?.bio || '',
       photoDataUrl: data?.photoDataUrl || '',
       role: resolvedRole,
@@ -1999,12 +2012,51 @@ function deduplicateAndNormalizeProfiles(
       lastSeenAt,
       lastLoginAt,
       createdAt: toIsoStringSafe(data?.createdAt) || '',
+      isIncomplete: !resolvedEmail || !rawName || rawName === 'Maker',
     };
   });
 
   const staleIds: string[] = [];
 
-  // 1) Deduplicate by lowercase email keeping the newest (preferring active currentUid on tie)
+  const mergeProfileFields = (
+    primary: NormalizedProfile,
+    secondary: NormalizedProfile
+  ): NormalizedProfile => {
+    const pSeen = Date.parse(primary.lastSeenAt || '') || 0;
+    const sSeen = Date.parse(secondary.lastSeenAt || '') || 0;
+    const pLogin = Date.parse(primary.lastLoginAt || '') || 0;
+    const sLogin = Date.parse(secondary.lastLoginAt || '') || 0;
+    const pCreated = Date.parse(primary.createdAt || '') || 0;
+    const sCreated = Date.parse(secondary.createdAt || '') || 0;
+    const pickName = (a: string, b: string) =>
+      a && a !== 'Maker' && a !== 'Utilizador' ? a : b && b !== 'Maker' && b !== 'Utilizador' ? b : a || b || 'Maker';
+    const mergedEmail = primary.email || secondary.email;
+    const mergedName = pickName(primary.displayName, secondary.displayName);
+    const adminMatch = mergedEmail ? adminsMap.get(mergedEmail) : null;
+    const mergedRole: AdminRole = isSuperAdminEmail(mergedEmail)
+      ? 'super_admin'
+      : adminMatch?.role || (primary.role !== 'user' ? primary.role : secondary.role);
+    return {
+      ...primary,
+      email: mergedEmail,
+      displayName: mergedName,
+      bio: primary.bio || secondary.bio,
+      photoDataUrl: primary.photoDataUrl || secondary.photoDataUrl,
+      role: mergedRole,
+      banned: primary.banned || secondary.banned,
+      lastSeenAt: sSeen > pSeen ? secondary.lastSeenAt : primary.lastSeenAt,
+      lastLoginAt: sLogin > pLogin ? secondary.lastLoginAt : primary.lastLoginAt,
+      createdAt:
+        pCreated && sCreated
+          ? sCreated < pCreated
+            ? secondary.createdAt
+            : primary.createdAt
+          : primary.createdAt || secondary.createdAt,
+      isIncomplete: !mergedEmail || mergedName === 'Maker',
+    };
+  };
+
+  // 1) Deduplicate by lowercase email keeping & merging the richest fields
   const byEmail = new Map<string, NormalizedProfile>();
   const withoutEmail: NormalizedProfile[] = [];
   const scoreProfile = (p: NormalizedProfile) => {
@@ -2029,38 +2081,48 @@ function deduplicateAndNormalizeProfiles(
       ps.ts > es.ts || (ps.ts === es.ts && ps.currentBonus > es.currentBonus);
     if (keepNew) {
       staleIds.push(existing.docId);
-      byEmail.set(p.email, p);
+      byEmail.set(p.email, mergeProfileFields(p, existing));
     } else {
       staleIds.push(p.docId);
+      byEmail.set(p.email, mergeProfileFields(existing, p));
     }
   }
 
-  // 2) Drop orphan legacy profiles without email ONLY when a verified profile shares the exact userId
-  const verifiedUserIds = new Set(
-    Array.from(byEmail.values()).map((p) => String(p.userId || '').trim()).filter(Boolean)
-  );
+  // 2) Merge orphan profiles without email into matching verified profile by userId,
+  //    or keep them visible with isIncomplete: true so zero unique users disappear!
+  const emailByUid = new Map<string, string>();
+  for (const [em, prof] of byEmail.entries()) {
+    const uidKey = String(prof.userId || '').trim();
+    if (uidKey) emailByUid.set(uidKey, em);
+  }
   const keptNoEmailByUid = new Map<string, NormalizedProfile>();
   for (const orphan of withoutEmail) {
     const uidKey = String(orphan.userId || orphan.docId || '').trim();
-    if (uidKey && verifiedUserIds.has(uidKey)) {
+    if (!uidKey) continue;
+    const matchedEmail = emailByUid.get(uidKey);
+    if (matchedEmail) {
+      const existing = byEmail.get(matchedEmail);
+      if (existing) {
+        byEmail.set(matchedEmail, mergeProfileFields(existing, orphan));
+      }
       staleIds.push(orphan.docId);
       continue;
     }
-    if (!uidKey) continue;
     const prev = keptNoEmailByUid.get(uidKey);
     if (!prev) {
-      keptNoEmailByUid.set(uidKey, orphan);
+      keptNoEmailByUid.set(uidKey, { ...orphan, isIncomplete: true });
     } else {
       const ps = scoreProfile(orphan);
       const es = scoreProfile(prev);
-      if (ps.ts > es.ts) {
-        keptNoEmailByUid.set(uidKey, orphan);
-      }
+      keptNoEmailByUid.set(
+        uidKey,
+        ps.ts > es.ts
+          ? { ...mergeProfileFields(orphan, prev), isIncomplete: true }
+          : { ...mergeProfileFields(prev, orphan), isIncomplete: true }
+      );
     }
   }
 
-  // Note: Never run destructive deleteDoc side-effects during read/snapshot passes;
-  // deduplication happens deterministically in memory so total user counts stay stable.
   void cleanupAsSuperAdmin;
 
   const users = [...Array.from(byEmail.values()), ...Array.from(keptNoEmailByUid.values())].map(
@@ -2157,61 +2219,92 @@ export function subscribeAdminProfilesFromFirestore(
 ): () => void {
   if (!isFirestoreAvailable() || !auth?.currentUser) return () => {};
   try {
-    const q = query(collection(db, 'store_profiles'), limit(500));
-    return onSnapshot(
-      q,
+    let liveStoreDocs: Array<{ docId: string; data: any }> = [];
+    let liveUserDocs: Array<{ docId: string; data: any }> = [];
+
+    const emitCombined = () => {
+      if (!auth?.currentUser) return;
+      const adminsMap = new Map<string, any>();
+      for (const saEmail of SUPER_ADMIN_EMAILS) {
+        adminsMap.set(saEmail, { email: saEmail, role: 'super_admin' });
+      }
+      for (const adm of adminsList || []) {
+        const email = String(adm.email || '').trim().toLowerCase();
+        if (email) {
+          adminsMap.set(email, {
+            email,
+            role: isSuperAdminEmail(email) ? 'super_admin' : adm.role || 'admin',
+          });
+        }
+      }
+      const currentUid = auth.currentUser.uid;
+      const currentEmail = String(auth.currentUser.email || '').trim().toLowerCase();
+      const combinedDocs = [...liveStoreDocs, ...liveUserDocs, ...legacyBaseline];
+      const { users } = deduplicateAndNormalizeProfiles(
+        combinedDocs,
+        adminsMap,
+        currentUid,
+        currentEmail,
+        false
+      );
+      users.sort((a, b) => {
+        const aOnline = isTimestampOnline(a.lastSeenAt) ? 1 : 0;
+        const bOnline = isTimestampOnline(b.lastSeenAt) ? 1 : 0;
+        if (aOnline !== bOnline) return bOnline - aOnline;
+        const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || a.createdAt || '') || 0;
+        const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || b.createdAt || '') || 0;
+        if (aMs !== bMs) return bMs - aMs;
+        return String(a.userId || '').localeCompare(String(b.userId || ''));
+      });
+      const onlineMembers = users
+        .filter((u) => isTimestampOnline(u.lastSeenAt))
+        .map((u) => ({
+          userId: u.userId,
+          email: u.email,
+          displayName: u.displayName,
+          photoDataUrl: u.photoDataUrl || '',
+          role: u.role,
+          activeGroupId: 'geral',
+          online: true,
+          lastSeenAt: u.lastSeenAt,
+        }));
+      onUpdate(users, onlineMembers);
+    };
+
+    const unsubProfiles = onSnapshot(
+      query(collection(db, 'store_profiles'), limit(1000)),
       (snap) => {
-        if (!auth?.currentUser) return;
-        const adminsMap = new Map<string, any>();
-        for (const saEmail of SUPER_ADMIN_EMAILS) {
-          adminsMap.set(saEmail, { email: saEmail, role: 'super_admin' });
-        }
-        for (const adm of adminsList || []) {
-          const email = String(adm.email || '').trim().toLowerCase();
-          if (email) {
-            adminsMap.set(email, {
-              email,
-              role: isSuperAdminEmail(email) ? 'super_admin' : adm.role || 'admin',
-            });
-          }
-        }
-        const currentUid = auth.currentUser.uid;
-        const currentEmail = String(auth.currentUser.email || '').trim().toLowerCase();
-        const liveDocs = snap.docs.map((d) => ({ docId: d.id, data: d.data() as any }));
-        const combinedDocs =
-          legacyBaseline.length > 0 ? [...liveDocs, ...legacyBaseline] : liveDocs;
-        const { users } = deduplicateAndNormalizeProfiles(
-          combinedDocs,
-          adminsMap,
-          currentUid,
-          currentEmail,
-          false
-        );
-        users.sort((a, b) => {
-          const aOnline = isTimestampOnline(a.lastSeenAt) ? 1 : 0;
-          const bOnline = isTimestampOnline(b.lastSeenAt) ? 1 : 0;
-          if (aOnline !== bOnline) return bOnline - aOnline;
-          const aMs = Date.parse(a.lastSeenAt || a.lastLoginAt || a.createdAt || '') || 0;
-          const bMs = Date.parse(b.lastSeenAt || b.lastLoginAt || b.createdAt || '') || 0;
-          if (aMs !== bMs) return bMs - aMs;
-          return String(a.userId || '').localeCompare(String(b.userId || ''));
-        });
-        const onlineMembers = users
-          .filter((u) => isTimestampOnline(u.lastSeenAt))
-          .map((u) => ({
-            userId: u.userId,
-            email: u.email,
-            displayName: u.displayName,
-            photoDataUrl: u.photoDataUrl || '',
-            role: u.role,
-            activeGroupId: 'geral',
-            online: true,
-            lastSeenAt: u.lastSeenAt,
-          }));
-        onUpdate(users, onlineMembers);
+        liveStoreDocs = snap.docs.map((d) => ({ docId: d.id, data: d.data() as any }));
+        emitCombined();
       },
       () => {}
     );
+
+    const unsubUsers = onSnapshot(
+      query(collection(db, 'users'), limit(1000)),
+      (snap) => {
+        liveUserDocs = snap.docs.map((d) => {
+          const data = d.data() as any;
+          return {
+            docId: d.id,
+            data: {
+              ...data,
+              userId: data.uid || d.id,
+              displayName: data.name || data.displayName || '',
+              lastSeenAt: toIsoStringSafe(data.updatedAt) || toIsoStringSafe(data.createdAt),
+              createdAt: toIsoStringSafe(data.createdAt),
+            },
+          };
+        });
+        emitCombined();
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubProfiles();
+      unsubUsers();
+    };
   } catch {
     return () => {};
   }

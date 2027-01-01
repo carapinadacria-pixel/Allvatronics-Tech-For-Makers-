@@ -100,7 +100,7 @@ export default async function handler(req: any, res: any) {
       ? "You are a precise translator for an electronics maker community. Translate each string in the input JSON array into natural, accurate English. Preserve empty strings as empty strings. Keep technical terms (Arduino, ESP32, PCB, LED, LM386, AOA, IBAN, #hashtags, @mentions, emojis, line breaks) intact. Return ONLY a valid JSON object matching {\"translations\": [\"...\"]} with the exact same length and order as the input array."
       : "És um tradutor preciso para uma comunidade de eletrónica maker. Traduz cada string do array JSON de entrada para Português natural e claro. Mantém strings vazias como vazias. Mantém termos técnicos (Arduino, ESP32, PCB, LED, LM386, AOA, IBAN, #hashtags, @menções, emojis, quebras de linha) intactos. Devolve APENAS um objeto JSON válido {\"translations\": [\"...\"]} com exatamente o mesmo tamanho e ordem.";
 
-    const models = ["gemini-helium", "gemini-3.5-flash-lite"];
+    const models = ["gemini-3.5-flash-lite", "gemini-helium"];
     let translated: string[] = [];
     let lastErr: any = null;
 
@@ -112,7 +112,7 @@ export default async function handler(req: any, res: any) {
           input: JSON.stringify(texts),
           generation_config: {
             thinking_level: "minimal",
-            max_output_tokens: 2048,
+            max_output_tokens: 1024,
           } as any,
           response_format: {
             type: "text",

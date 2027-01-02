@@ -28,6 +28,7 @@ import {
   GroupMemberPresence,
   MaintenanceState,
   ModerationReport,
+  PaymentBankCoordinate,
   PaymentBankSettings,
   ProvinceDeliverySetting,
   isSuperAdminEmail,
@@ -780,6 +781,129 @@ export async function saveOrderToFirestore(order: any) {
     console.warn('[firestoreStore] saveOrderToFirestore error:', err);
     return false;
   }
+}
+
+function deepCleanUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => deepCleanUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) out[k] = deepCleanUndefined(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+export async function createStoreOrderInFirestore(payload: {
+  userId?: string;
+  customerName: string;
+  customerEmail?: string;
+  phone: string;
+  province: string;
+  address: string;
+  pickupPointLabel?: string;
+  shippingKz: number;
+  paymentMethodKey: 'express' | 'iban_atlantico' | 'iban_bai';
+  bankSnapshot: PaymentBankCoordinate;
+  items: Array<{
+    productId: string;
+    name: string;
+    variantLabel?: string;
+    unitPriceKz: number;
+    quantity: number;
+  }>;
+}) {
+  if (!isFirestoreAvailable()) {
+    throw new Error('Base de dados indisponível neste momento. Tente novamente.');
+  }
+  const customerName = String(payload.customerName || '').trim().slice(0, 100);
+  const customerEmail = String(payload.customerEmail || '').trim().slice(0, 120);
+  const phone = String(payload.phone || '').trim().slice(0, 40);
+  const province = String(payload.province || '').trim().slice(0, 50);
+  const address = String(payload.address || '').trim().slice(0, 200);
+  const rawItems = Array.isArray(payload.items) ? payload.items.slice(0, 50) : [];
+
+  if (!customerName || !phone || !province || !address || rawItems.length === 0) {
+    throw new Error('Dados da encomenda incompletos.');
+  }
+
+  const items = rawItems.map((item) => {
+    const quantity = Math.max(1, Math.min(999, Math.round(Number(item?.quantity) || 1)));
+    const unitPriceKz = Math.max(0, Math.round(Number(item?.unitPriceKz) || 0));
+    const cleanVariant = item?.variantLabel ? String(item.variantLabel).trim().slice(0, 60) : '';
+    return deepCleanUndefined({
+      productId: String(item?.productId || ''),
+      name: String(item?.name || 'Produto').slice(0, 120),
+      description: cleanVariant ? `Variante: ${cleanVariant}` : undefined,
+      variantLabel: cleanVariant || undefined,
+      unitPriceKz,
+      quantity,
+      lineTotalKz: unitPriceKz * quantity,
+    });
+  });
+
+  const subtotalKz = items.reduce((sum, i) => sum + i.lineTotalKz, 0);
+  const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
+  const shippingKz = Math.max(0, Math.round(Number(payload.shippingKz) || 0));
+  const totalKz = subtotalKz + shippingKz;
+
+  const paymentLabel =
+    payload.paymentMethodKey === 'iban_atlantico'
+      ? 'Transferência IBAN (Banco Atlântico)'
+      : payload.paymentMethodKey === 'iban_bai'
+        ? 'Transferência IBAN (BAI)'
+        : 'Multicaixa Express';
+
+  const now = new Date().toISOString();
+  const invoiceNumber = `AT-${Math.floor(10000 + Math.random() * 90000)}`;
+  const ownerId = auth?.currentUser?.uid || String(payload.userId || 'guest').trim() || 'guest';
+
+  const invoice = deepCleanUndefined({
+    invoiceNumber,
+    invoiceType: 'store' as const,
+    createdAt: now,
+    customerName,
+    customerEmail,
+    customerPhone: phone,
+    province,
+    address,
+    pickupPointLabel: payload.pickupPointLabel || undefined,
+    paymentMethod: payload.paymentMethodKey,
+    bankSnapshot: payload.bankSnapshot,
+    items,
+    subtotalKz,
+    shippingKz,
+    totalKz,
+  });
+
+  const receipt = deepCleanUndefined({
+    id: invoiceNumber,
+    userId: ownerId,
+    ownerId,
+    customerName,
+    customerEmail,
+    phone,
+    province,
+    address,
+    pickupPointLabel: payload.pickupPointLabel || undefined,
+    paymentMethod: paymentLabel,
+    paymentMethodKey: payload.paymentMethodKey,
+    bankSnapshot: payload.bankSnapshot,
+    items,
+    subtotalKz,
+    shippingKz,
+    totalKz,
+    itemCount,
+    createdAt: now,
+    invoice,
+  });
+
+  await setDoc(doc(db, 'store_orders', safeDocId(invoiceNumber)), receipt);
+  invalidateAdminCache();
+  return { receipt, invoice };
 }
 
 export async function savePartnershipToFirestore(record: any) {

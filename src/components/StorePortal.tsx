@@ -56,6 +56,7 @@ import {
   loadStoreProfileFromFirestore,
   markPresenceOfflineInFirestore,
   saveAffiliateToFirestore,
+  createStoreOrderInFirestore,
   saveOrderToFirestore,
   savePartnershipToFirestore,
   saveStoreProfileToFirestore,
@@ -739,48 +740,54 @@ export function StorePortal({
 
     const resolvedMethod: InvoicePaymentMethod =
       paymentMethod === 'express' ? 'express' : ibanBank;
+    const bankSnapshot =
+      bankSettings[resolvedMethod] || DEFAULT_BANK_SETTINGS[resolvedMethod];
+    const pickupPointLabel = selectedHub
+      ? `${selectedHub.hubCity}${selectedHub.pickupSpotPt ? ` · ${selectedHub.pickupSpotPt}` : ''}`
+      : undefined;
 
     setOrderSubmitting(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/store/order', {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: userKey,
-          customerName: customerName.trim(),
-          customerEmail: me.email,
-          phone: customerPhone.trim(),
-          province: deliveryProvince,
-          address: deliveryAddress.trim(),
-          paymentMethod: resolvedMethod,
-          items: cartDetails.map((c) => ({
-            productId: c.productId,
-            name: c.product.namePt,
-            variantLabel: c.variantLabel,
-            unitPriceKz: c.unitPriceKz,
-            quantity: c.quantity,
-          })),
-        }),
+      const data = await createStoreOrderInFirestore({
+        userId: userKey,
+        customerName: customerName.trim(),
+        customerEmail: me.email,
+        phone: customerPhone.trim(),
+        province: deliveryProvince,
+        address: deliveryAddress.trim(),
+        pickupPointLabel,
+        shippingKz,
+        paymentMethodKey: resolvedMethod,
+        bankSnapshot,
+        items: cartDetails.map((c) => ({
+          productId: c.productId,
+          name: c.product.namePt,
+          variantLabel: c.variantLabel,
+          unitPriceKz: c.unitPriceKz,
+          quantity: c.quantity,
+        })),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.receipt) {
-        throw new Error(
-          data.error || (isEn ? 'Failed to finalize order.' : 'Erro ao finalizar pedido.')
-        );
-      }
 
       setOrderReceipt(data.receipt);
       setLastInvoice(data.invoice || null);
-      saveOrderToFirestore(data.receipt).catch(() => {});
       setCart([]);
+      let pdfDownloaded = false;
       if (data.invoice) {
-        await generateInvoicePdf(data.invoice, bankSettings);
+        try {
+          await generateInvoicePdf(data.invoice, bankSettings);
+          pdfDownloaded = true;
+        } catch (pdfErr) {
+          console.warn('Auto invoice PDF download warning:', pdfErr);
+        }
       }
       showToast(
         isEn
-          ? `Order ${data.receipt.id} confirmed & invoice PDF downloaded!`
-          : `Pedido ${data.receipt.id} confirmado e fatura PDF gerada!`,
+          ? pdfDownloaded
+            ? `Order ${data.receipt.id} confirmed & invoice PDF downloaded!`
+            : `Order ${data.receipt.id} confirmed! Click "Download Invoice PDF" below.`
+          : pdfDownloaded
+            ? `Pedido ${data.receipt.id} confirmado e fatura PDF gerada!`
+            : `Pedido ${data.receipt.id} confirmado! Pode descarregar a fatura PDF abaixo.`,
         'success'
       );
     } catch (err: any) {

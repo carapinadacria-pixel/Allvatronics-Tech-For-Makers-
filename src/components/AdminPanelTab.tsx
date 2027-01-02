@@ -5,6 +5,8 @@ import {
   Ban,
   Bot,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Database,
   Eye,
@@ -202,6 +204,10 @@ export function AdminPanelTab({
   const [section, setSection] = useState<
     'overview' | 'security' | 'support' | 'products' | 'community' | 'courses' | 'payments' | 'super'
   >('overview');
+  const adminTabsRef = useRef<HTMLDivElement>(null);
+  const scrollAdminTabs = (dir: -1 | 1) => {
+    adminTabsRef.current?.scrollBy({ left: dir * 240, behavior: 'smooth' });
+  };
   const [dbTable, setDbTable] = useState<'users' | 'orders' | 'invoices' | 'partnerships' | 'affiliates'>('users');
   const cachedInit = getCachedAdminOverview() as AdminOverviewData | null;
   const [loading, setLoading] = useState(!cachedInit);
@@ -1571,60 +1577,86 @@ export function AdminPanelTab({
         </button>
       </div>
 
-      {/* Console Navigation Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
-        {[
-          { id: 'overview', label: isEn ? 'Overview & DB' : 'Visão Geral & BD', icon: Database },
-          {
-            id: 'security',
-            label: `${isEn ? 'Reports & Security' : 'Denúncias & Segurança'} (${m.openReports})`,
-            icon: AlertTriangle,
-          },
-          {
-            id: 'support',
-            label: `${isEn ? 'Support (Chat)' : 'Suporte (Chat)'}${
-              (unreadSupportCount || m.unreadSupportThreads || 0) > 0
-                ? ` (${unreadSupportCount || m.unreadSupportThreads || 0})`
-                : ''
-            }`,
-            icon: LifeBuoy,
-          },
-          { id: 'products', label: isEn ? 'Store Products' : 'Loja & Produtos', icon: Package },
-          { id: 'community', label: isEn ? 'Feeds & Areas' : 'Feeds & Áreas', icon: Hash },
-          {
-            id: 'courses',
-            label: `${isEn ? 'Courses & Trainers' : 'Cursos & Formadores'} (${m.pendingEnrollments || 0})`,
-            icon: GraduationCap,
-          },
-          ...(isSuperAdmin
-            ? [
-                {
-                  id: 'payments',
-                  label: isEn ? 'Payments & Delivery' : 'Pagamentos & Entregas',
-                  icon: CreditCard,
-                },
-                { id: 'super', label: isEn ? 'Super Admin' : 'Super Admin & Manutenção', icon: Wrench },
-              ]
-            : []),
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = section === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSection(tab.id as any)}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#16161c] border border-[#2d2d36] text-slate-300 hover:text-white'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* Console Navigation Tabs with visible horizontal scroll & arrows */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => scrollAdminTabs(-1)}
+          aria-label={isEn ? 'Scroll areas left' : 'Rolar áreas para a esquerda'}
+          className="shrink-0 p-2 rounded-xl bg-[#16161c] hover:bg-[#1f1f2b] border border-[#2d2d36] text-slate-300 hover:text-white transition-colors cursor-pointer"
+          title={isEn ? 'Scroll left' : 'Esquerda'}
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div
+          ref={adminTabsRef}
+          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-2 custom-scrollbar scroll-smooth"
+        >
+          {[
+            { id: 'overview', label: isEn ? 'Overview & DB' : 'Visão Geral & BD', icon: Database },
+            {
+              id: 'security',
+              label: `${isEn ? 'Reports & Security' : 'Denúncias & Segurança'} (${m.openReports})`,
+              icon: AlertTriangle,
+            },
+            {
+              id: 'support',
+              label: `${isEn ? 'Support (Chat)' : 'Suporte (Chat)'}${
+                (unreadSupportCount || m.unreadSupportThreads || 0) > 0
+                  ? ` (${unreadSupportCount || m.unreadSupportThreads || 0})`
+                  : ''
+              }`,
+              icon: LifeBuoy,
+            },
+            { id: 'products', label: isEn ? 'Store Products' : 'Loja & Produtos', icon: Package },
+            { id: 'community', label: isEn ? 'Feeds & Areas' : 'Feeds & Áreas', icon: Hash },
+            {
+              id: 'courses',
+              label: `${isEn ? 'Courses & Trainers' : 'Cursos & Formadores'} (${m.pendingEnrollments || 0})`,
+              icon: GraduationCap,
+            },
+            ...(isSuperAdmin
+              ? [
+                  {
+                    id: 'payments',
+                    label: isEn ? 'Payments & Delivery' : 'Pagamentos & Entregas',
+                    icon: CreditCard,
+                  },
+                  { id: 'super', label: isEn ? 'Super Admin' : 'Super Admin & Manutenção', icon: Wrench },
+                ]
+              : []),
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={(e) => {
+                  setSection(tab.id as any);
+                  e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#16161c] border border-[#2d2d36] text-slate-300 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => scrollAdminTabs(1)}
+          aria-label={isEn ? 'Scroll areas right' : 'Rolar áreas para a direita'}
+          className="shrink-0 p-2 rounded-xl bg-[#16161c] hover:bg-[#1f1f2b] border border-[#2d2d36] text-slate-300 hover:text-white transition-colors cursor-pointer"
+          title={isEn ? 'Scroll right' : 'Direita'}
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
 
       {/* SECTION 1: Overview & Real Database Tables */}
@@ -1715,7 +1747,7 @@ export function AdminPanelTab({
               </div>
             </div>
 
-            <div className="overflow-x-auto custom-scrollbar">
+            <div className="overflow-x-auto overflow-y-auto max-h-[520px] custom-scrollbar">
               {dbTable === 'users' && (
                 <div>
                   {recentLoginsList.length > 0 && (
@@ -2117,7 +2149,7 @@ export function AdminPanelTab({
 
       {/* SECTION 2: Reports & Anti-Obscenity Security Queue */}
       {section === 'security' && (
-        <div className="space-y-4">
+        <div className="space-y-4 max-h-[560px] overflow-y-auto pr-1 custom-scrollbar">
           {overview.reports.length === 0 ? (
             <div className="p-10 rounded-2xl bg-[#14141c] border border-[#262632] text-center text-sm text-slate-400">
               {isEn ? 'No reports or security alerts.' : 'Sem denúncias nem alertas de segurança.'}
@@ -2916,7 +2948,7 @@ export function AdminPanelTab({
                 {overview.partnerships.filter((p) => p.partnerType === 'trainer').length}
               </span>
             </div>
-            <div className="divide-y divide-[#20202b]">
+            <div className="divide-y divide-[#20202b] max-h-[380px] overflow-y-auto custom-scrollbar">
               {overview.partnerships.filter((p) => p.partnerType === 'trainer').length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
                   {isEn
@@ -2980,7 +3012,7 @@ export function AdminPanelTab({
                 {(overview.courseEnrollments || []).length}
               </span>
             </div>
-            <div className="divide-y divide-[#20202b]">
+            <div className="divide-y divide-[#20202b] max-h-[380px] overflow-y-auto custom-scrollbar">
               {(overview.courseEnrollments || []).length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
                   {isEn ? 'No course enrollments yet.' : 'Sem inscrições registadas em cursos pagos.'}
@@ -3054,7 +3086,7 @@ export function AdminPanelTab({
                 {(overview.paidCourses || []).length}
               </span>
             </div>
-            <div className="divide-y divide-[#20202b]">
+            <div className="divide-y divide-[#20202b] max-h-[420px] overflow-y-auto custom-scrollbar">
               {(overview.paidCourses || []).length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
                   {isEn ? 'No paid courses created yet.' : 'Nenhum curso pago criado até ao momento.'}
@@ -3920,7 +3952,7 @@ export function AdminPanelTab({
             {Array.isArray(selectedOrder.items) && selectedOrder.items.length > 0 && (
               <div className="space-y-2">
                 <div className="text-xs font-bold text-slate-300">Artigos da Encomenda</div>
-                <div className="divide-y divide-[#24242f] border border-[#262632] rounded-xl overflow-hidden bg-[#0e0e14]">
+                <div className="divide-y divide-[#24242f] border border-[#262632] rounded-xl overflow-y-auto max-h-[260px] custom-scrollbar bg-[#0e0e14]">
                   {selectedOrder.items.map((it: any, idx: number) => (
                     <div
                       key={idx}

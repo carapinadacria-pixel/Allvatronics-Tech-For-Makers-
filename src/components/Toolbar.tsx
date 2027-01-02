@@ -71,6 +71,8 @@ export function Toolbar({
     setIsAIChatOpen,
     boardTheme,
     setBoardTheme,
+    appTheme,
+    setAppTheme,
     showToast,
     aiWorking,
     forwardPcbToAllvaCreator,
@@ -215,10 +217,10 @@ export function Toolbar({
 
         <div className="flex bg-[#2d2d33] rounded-lg p-1">
           <button
-            onClick={() => setBoardTheme('dark')}
+            onClick={() => setAppTheme('dark')}
             className={cn(
-              "px-2 py-1 text-xs font-medium rounded-md transition-colors flex items-center",
-              boardTheme === "dark"
+              "px-2 py-1 text-xs font-medium rounded-md transition-colors flex items-center cursor-pointer",
+              appTheme === "dark"
                 ? "bg-slate-700 text-white"
                 : "text-gray-400 hover:text-white"
             )}
@@ -227,11 +229,11 @@ export function Toolbar({
             <Moon className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => setBoardTheme('light')}
+            onClick={() => setAppTheme('light')}
             className={cn(
-              "px-2 py-1 text-xs font-medium rounded-md transition-colors flex items-center",
-              boardTheme === "light"
-                ? "bg-slate-200 text-slate-900"
+              "px-2 py-1 text-xs font-medium rounded-md transition-colors flex items-center cursor-pointer",
+              appTheme === "light"
+                ? "bg-amber-500 text-white"
                 : "text-gray-400 hover:text-white"
             )}
             title={isEn ? "Light Mode" : "Modo Claro"}

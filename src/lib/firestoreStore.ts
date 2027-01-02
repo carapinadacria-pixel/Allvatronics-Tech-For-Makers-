@@ -844,6 +844,243 @@ export async function syncCatalogToFirestore(payload: {
   }
 }
 
+function stripUndefinedFields<T extends Record<string, any>>(obj: T): T {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out as T;
+}
+
+function generateAutoProductSku(category: string, existingSkus: Set<string>): string {
+  const catPrefixMap: Record<string, string> = {
+    resistives: 'RES',
+    capacitors: 'CAP',
+    leds_displays: 'LED',
+    semiconductors_ics: 'SEM',
+    mcu_sensors: 'MCU',
+    boards_cables_kits: 'KIT',
+  };
+  const prefix = catPrefixMap[category] || 'PRD';
+  for (let i = 0; i < 20; i++) {
+    const num = Math.floor(1000 + Math.random() * 9000);
+    const candidate = `AT-${prefix}-${num}`;
+    if (!existingSkus.has(candidate)) return candidate;
+  }
+  return `AT-${prefix}-${Date.now().toString().slice(-5)}`;
+}
+
+export async function addCustomProductInFirestore(payload: {
+  skuRef?: string;
+  namePt: string;
+  nameEn?: string;
+  category: string;
+  categoryLabelPt: string;
+  categoryLabelEn: string;
+  priceKz: number;
+  stockCount: number;
+  inStock: boolean;
+  imageUrl?: string;
+  shortCaptionPt?: string;
+  shortCaptionEn?: string;
+  specs?: string[];
+  variants?: Array<{ label: string; priceKz?: number }>;
+  affiliateCommissionPct?: number;
+}): Promise<any> {
+  if (!isFirestoreAvailable() || !auth?.currentUser) {
+    throw new Error('Sessão expirada ou base de dados indisponível. Volte a iniciar sessão.');
+  }
+  const snap = await getDoc(doc(db, 'allva_meta', 'catalog'));
+  const existingData = snap.exists() ? snap.data() || {} : {};
+  const customProducts: any[] = Array.isArray(existingData.customProducts)
+    ? [...existingData.customProducts]
+    : [];
+  const productOverrides: Record<string, any> =
+    existingData.productOverrides && typeof existingData.productOverrides === 'object'
+      ? { ...existingData.productOverrides }
+      : {};
+
+  const existingSkus = new Set<string>(
+    customProducts.map((p) => String(p?.skuRef || '').trim()).filter(Boolean)
+  );
+  const autoSku = generateAutoProductSku(payload.category, existingSkus);
+  const randHex = Math.floor(Math.random() * 0xffff)
+    .toString(16)
+    .padStart(4, '0');
+  const cleanVariants = Array.isArray(payload.variants)
+    ? payload.variants
+        .map((v) => {
+          const label = String(v?.label || '').trim().slice(0, 40);
+          if (!label) return null;
+          const p = v?.priceKz !== undefined && Number(v.priceKz) > 0 ? Math.round(Number(v.priceKz)) : undefined;
+          return p !== undefined ? { label, priceKz: p } : { label };
+        })
+        .filter(Boolean)
+        .slice(0, 40)
+    : [];
+
+  const cleanSpecs = Array.isArray(payload.specs)
+    ? payload.specs.map((s) => String(s).trim()).filter(Boolean).slice(0, 12)
+    : [];
+
+  const entry: Record<string, any> = stripUndefinedFields({
+    id: `custom-${Date.now()}-${randHex}`,
+    skuRef: String(payload.skuRef || '').trim() || autoSku,
+    namePt: String(payload.namePt || '').trim().slice(0, 120),
+    nameEn: String(payload.nameEn || payload.namePt || '').trim().slice(0, 120),
+    category: String(payload.category || 'mcu_sensors').trim().slice(0, 40),
+    categoryLabelPt: String(payload.categoryLabelPt || 'Componentes').trim().slice(0, 60),
+    categoryLabelEn: String(payload.categoryLabelEn || 'Components').trim().slice(0, 60),
+    priceKz: Math.max(1, Math.round(Number(payload.priceKz) || 0)),
+    fallbackVisual: 'ic',
+    shortCaptionPt: String(payload.shortCaptionPt || '').trim().slice(0, 400) || 'Componente oficial AllvaTronics.',
+    shortCaptionEn: String(payload.shortCaptionEn || '').trim().slice(0, 400) || 'Official AllvaTronics component.',
+    specs: cleanSpecs.length > 0 ? cleanSpecs : ['Garantia AllvaTronics'],
+    catalogPage: 0,
+    stockCount: Math.max(0, Math.round(Number(payload.stockCount) || 0)),
+    inStock: Boolean(payload.inStock),
+    isCustom: true,
+    ...(payload.imageUrl && payload.imageUrl.trim() ? { imageUrl: payload.imageUrl.trim() } : {}),
+    ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
+    ...(payload.affiliateCommissionPct !== undefined && Number.isFinite(Number(payload.affiliateCommissionPct))
+      ? {
+          affiliateCommissionPct: Math.max(
+            0,
+            Math.min(50, Math.round(Number(payload.affiliateCommissionPct) * 10) / 10)
+          ),
+        }
+      : {}),
+  });
+
+  const nextCustomProducts = [entry, ...customProducts];
+  await setDoc(
+    doc(db, 'allva_meta', 'catalog'),
+    {
+      customProducts: nextCustomProducts,
+      productOverrides,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  invalidateCommunityCache();
+  invalidateAdminCache();
+  return entry;
+}
+
+export async function updateProductInFirestore(
+  productId: string,
+  patch: Record<string, any>,
+  options?: { clearCommission?: boolean }
+): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !productId) {
+    throw new Error('Sessão expirada ou produto inválido.');
+  }
+  const snap = await getDoc(doc(db, 'allva_meta', 'catalog'));
+  const existingData = snap.exists() ? snap.data() || {} : {};
+  const customProducts: any[] = Array.isArray(existingData.customProducts)
+    ? [...existingData.customProducts]
+    : [];
+  const productOverrides: Record<string, any> =
+    existingData.productOverrides && typeof existingData.productOverrides === 'object'
+      ? { ...existingData.productOverrides }
+      : {};
+
+  const sanitizedPatch = stripUndefinedFields({ ...patch });
+  if (Array.isArray(sanitizedPatch.variants)) {
+    sanitizedPatch.variants = sanitizedPatch.variants
+      .map((v: any) => {
+        const label = String(v?.label || '').trim().slice(0, 40);
+        if (!label) return null;
+        const p = v?.priceKz !== undefined && Number(v.priceKz) > 0 ? Math.round(Number(v.priceKz)) : undefined;
+        return p !== undefined ? { label, priceKz: p } : { label };
+      })
+      .filter(Boolean)
+      .slice(0, 40);
+  }
+  if (sanitizedPatch.affiliateCommissionPct !== undefined && sanitizedPatch.affiliateCommissionPct !== null) {
+    sanitizedPatch.affiliateCommissionPct = Math.max(
+      0,
+      Math.min(50, Math.round(Number(sanitizedPatch.affiliateCommissionPct) * 10) / 10)
+    );
+  }
+  if (sanitizedPatch.affiliateCommissionPct === null) {
+    delete sanitizedPatch.affiliateCommissionPct;
+  }
+
+  const customIdx = customProducts.findIndex((p) => p?.id === productId);
+  if (customIdx >= 0) {
+    const nextItem = { ...customProducts[customIdx], ...sanitizedPatch };
+    if (options?.clearCommission || patch.affiliateCommissionPct === null) {
+      delete nextItem.affiliateCommissionPct;
+    }
+    customProducts[customIdx] = nextItem;
+  } else {
+    const nextOverride = {
+      ...(productOverrides[productId] || {}),
+      ...sanitizedPatch,
+    };
+    if (options?.clearCommission || patch.affiliateCommissionPct === null) {
+      delete nextOverride.affiliateCommissionPct;
+    }
+    productOverrides[productId] = nextOverride;
+  }
+
+  await setDoc(
+    doc(db, 'allva_meta', 'catalog'),
+    {
+      customProducts,
+      productOverrides,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  invalidateCommunityCache();
+  invalidateAdminCache();
+  return true;
+}
+
+export async function deleteOrHideProductInFirestore(productId: string): Promise<boolean> {
+  if (!isFirestoreAvailable() || !auth?.currentUser || !productId) {
+    throw new Error('Sessão expirada ou produto inválido.');
+  }
+  const snap = await getDoc(doc(db, 'allva_meta', 'catalog'));
+  const existingData = snap.exists() ? snap.data() || {} : {};
+  const customProducts: any[] = Array.isArray(existingData.customProducts)
+    ? [...existingData.customProducts]
+    : [];
+  const productOverrides: Record<string, any> =
+    existingData.productOverrides && typeof existingData.productOverrides === 'object'
+      ? { ...existingData.productOverrides }
+      : {};
+
+  const customIdx = customProducts.findIndex((p) => p?.id === productId);
+  if (customIdx >= 0) {
+    customProducts.splice(customIdx, 1);
+  } else {
+    productOverrides[productId] = {
+      ...(productOverrides[productId] || {}),
+      hidden: true,
+    };
+  }
+
+  await setDoc(
+    doc(db, 'allva_meta', 'catalog'),
+    {
+      customProducts,
+      productOverrides,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  invalidateCommunityCache();
+  invalidateAdminCache();
+  return true;
+}
+
+export async function restoreProductInFirestore(productId: string): Promise<boolean> {
+  return updateProductInFirestore(productId, { hidden: false });
+}
+
 export async function deleteFeedFromFirestore(feedId: string) {
   if (!isFirestoreAvailable() || !auth?.currentUser) return false;
   try {

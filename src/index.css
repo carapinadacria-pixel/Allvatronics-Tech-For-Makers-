@@ -1,11 +1,35 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700;800&family=Playfair+Display:ital,wght@0,700;1,700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@600;700&family=Syne:wght@700;800&display=swap');
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Outfit", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-store: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --app-bg: #f4f6fa;
+  --app-surface: #ffffff;
+  --app-surface-subtle: #eef2f7;
+  --app-border: #dbe3ec;
+  --app-text: #0f172a;
+  --app-text-muted: #475569;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
+}
+
+html.dark,
+html[data-theme="dark"] {
+  --app-bg: #0f0f13;
+  --app-surface: #14141c;
+  --app-surface-subtle: #1e1e26;
+  --app-border: #262632;
+  --app-text: #ffffff;
+  --app-text-muted: #94a3b8;
+  --scrollbar-thumb: #2d2d33;
+  --scrollbar-thumb-hover: #3d3d45;
 }
 
 @keyframes allvaTextFlow {
@@ -44,10 +68,215 @@
 }
 
 body {
-  background-color: #0f0f13;
-  color: #ffffff;
+  background-color: var(--app-bg);
+  color: var(--app-text);
   overflow: hidden;
   overscroll-behavior: none;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* =====================================================================
+ * Platform-wide Light Mode semantic layer (opt-in via data-theme="light")
+ * Preserves solid colored CTAs, gradients, dark logo badges, and photo
+ * scrim overlays so contrast stays crisp on every tab and modal.
+ * ===================================================================== */
+html[data-theme="light"] {
+  background-color: #f4f6fa;
+  color: #0f172a;
+}
+
+/* Canvas / page backgrounds */
+html[data-theme="light"] :is(
+  [class~="bg-[#0b0b0f]"],
+  [class~="bg-[#0b0b10]"],
+  [class~="bg-[#0b0c12]"],
+  [class~="bg-[#0d0d13]"],
+  [class~="bg-[#0e0e13]"],
+  [class~="bg-[#0e0e14]"],
+  [class~="bg-[#0f0f13]"],
+  [class~="bg-[#0f1016]"],
+  [class~="bg-[#101017]"],
+  [class~="bg-slate-950"],
+  [class~="bg-zinc-950"]
+) {
+  background-color: #f4f6fa;
+}
+
+/* Primary elevated surfaces: cards, headers, drawers, modals */
+html[data-theme="light"] :is(
+  [class~="bg-[#121215]"],
+  [class~="bg-[#121218]"],
+  [class~="bg-[#12121a]"],
+  [class~="bg-[#14141a]"],
+  [class~="bg-[#14141a]/95"],
+  [class~="bg-[#14141b]"],
+  [class~="bg-[#14141c]"],
+  [class~="bg-[#16161a]"],
+  [class~="bg-[#16161c]"],
+  [class~="bg-[#16161c]/95"],
+  [class~="bg-[#16161f]"],
+  [class~="bg-[#171722]"],
+  [class~="bg-[#18181f]"],
+  [class~="bg-[#191922]"],
+  [class~="bg-[#191923]"],
+  [class~="bg-slate-900"],
+  [class~="bg-slate-900/95"]
+) {
+  background-color: #ffffff;
+}
+
+/* Subtle secondary surfaces / trays / inactive controls */
+html[data-theme="light"] :is(
+  [class~="bg-[#1a1a1f]"],
+  [class~="bg-[#1a1a20]"],
+  [class~="bg-[#1a1a23]"],
+  [class~="bg-[#1a1a24]"],
+  [class~="bg-[#1c1c26]"],
+  [class~="bg-[#1e1e1e]"],
+  [class~="bg-[#1e1e24]"],
+  [class~="bg-[#1e1e26]"],
+  [class~="bg-[#1f1f24]"],
+  [class~="bg-[#1f1f2a]"],
+  [class~="bg-[#202028]"],
+  [class~="bg-[#20202c]"],
+  [class~="bg-[#22222b]"],
+  [class~="bg-[#23232a]"],
+  [class~="bg-[#24242c]"],
+  [class~="bg-[#242430]"],
+  [class~="bg-[#242432]"],
+  [class~="bg-[#252530]"],
+  [class~="bg-[#2a2a33]"],
+  [class~="bg-[#2d2d33]"],
+  [class~="bg-[#2d2d36]"],
+  [class~="bg-[#2d2d39]"],
+  [class~="bg-[#3d3d45]"]
+) {
+  background-color: #edf2f7;
+}
+
+/* Hover states on secondary dark surfaces */
+html[data-theme="light"] :is(
+  [class~="hover:bg-[#1e1e26]"]:hover,
+  [class~="hover:bg-[#24242c]"]:hover,
+  [class~="hover:bg-[#242432]"]:hover,
+  [class~="hover:bg-[#2d2d33]"]:hover,
+  [class~="hover:bg-[#3d3d45]"]:hover,
+  [class~="hover:bg-white/5"]:hover,
+  [class~="hover:bg-white/10"]:hover
+) {
+  background-color: #e2e8f0;
+}
+
+/* Hairline borders */
+html[data-theme="light"] :is(
+  [class~="border-[#20202b]"],
+  [class~="border-[#22222e]"],
+  [class~="border-[#24242c]"],
+  [class~="border-[#24242f]"],
+  [class~="border-[#25252e]"],
+  [class~="border-[#252734]"],
+  [class~="border-[#262630]"],
+  [class~="border-[#262632]"],
+  [class~="border-[#262837]"],
+  [class~="border-[#2a2a36]"],
+  [class~="border-[#2d2d33]"],
+  [class~="border-[#2d2d36]"],
+  [class~="border-[#2d2d38]"],
+  [class~="border-[#2d2d39]"],
+  [class~="border-[#2d2f3c]"],
+  [class~="border-[#32323a]"],
+  [class~="border-[#3d3d45]"],
+  [class~="border-white/5"],
+  [class~="border-white/10"],
+  [class~="border-white/15"],
+  [class~="border-slate-800"],
+  [class~="border-slate-700"]
+) {
+  border-color: #d8e1eb;
+}
+
+/* Primary/secondary neutral ink — carefully excludes colored buttons, gradients, and photo overlays */
+html[data-theme="light"] :is(
+  [class~="text-white"],
+  [class~="text-slate-100"],
+  [class~="text-slate-200"],
+  [class~="text-gray-100"],
+  [class~="text-gray-200"]
+):not([class*="bg-emerald-"]):not([class*="bg-indigo-"]):not([class*="bg-teal-"]):not([class*="bg-rose-"]):not([class*="bg-red-"]):not([class*="bg-amber-"]):not([class*="bg-orange-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]):not([class*="bg-green-"]):not([class*="bg-slate-900"]):not([class*="bg-slate-800"]):not([class*="bg-slate-700"]):not([class*="bg-zinc-900"]):not([class*="bg-black"]):not([class*="bg-gradient-"]):not([class*="from-emerald-"]):not([class*="from-indigo-"]):not([class*="from-teal-"]):not([class*="from-black"]):not([class*="bg-[#0a2f35]"]):not(.keep-light-ink):not(:where([class*="bg-gradient-to-"], [class*="from-black"], [class*="bg-emerald-6"], [class*="bg-emerald-5"], [class*="bg-indigo-6"], [class*="bg-indigo-5"], [class*="bg-teal-6"], [class*="bg-rose-6"], [class*="bg-rose-5"], [class*="bg-amber-5"], [class*="bg-amber-6"], [class*="bg-blue-6"], [class*="bg-sky-6"], [class*="bg-slate-900"], [class*="bg-slate-800"], [class*="bg-slate-700"], [class*="bg-black/"], [class*="bg-[#0a2f35]"]) *):not(:where(:has(> [class*="from-black"])) *) {
+  color: #0f172a;
+}
+
+/* Muted slate/gray copy stays cleanly legible on light surfaces */
+html[data-theme="light"] :is(
+  [class~="text-slate-300"],
+  [class~="text-gray-300"]
+):not(.keep-light-ink):not(:where([class*="bg-gradient-to-"], [class*="from-black"], [class*="bg-emerald-6"], [class*="bg-indigo-6"], [class*="bg-teal-6"], [class*="bg-rose-6"], [class*="bg-slate-900"], [class*="bg-slate-800"], [class*="bg-black/"]) *):not(:where(:has(> [class*="from-black"])) *) {
+  color: #334155;
+}
+
+html[data-theme="light"] :is(
+  [class~="text-slate-400"],
+  [class~="text-gray-400"]
+):not(.keep-light-ink):not(:where([class*="bg-gradient-to-"], [class*="from-black"], [class*="bg-emerald-6"], [class*="bg-indigo-6"], [class*="bg-slate-900"], [class*="bg-black/"]) *):not(:where(:has(> [class*="from-black"])) *) {
+  color: #475569;
+}
+
+/* Keep pastel semantic text readable against white/light backgrounds */
+html[data-theme="light"] [class~="text-emerald-300"]:not(:where([class*="bg-emerald-6"], [class*="bg-emerald-7"], [class*="bg-black/"]) *),
+html[data-theme="light"] [class~="text-emerald-400"]:not(:where([class*="bg-emerald-6"], [class*="bg-emerald-7"], [class*="bg-black/"]) *) {
+  color: #047857;
+}
+html[data-theme="light"] [class~="text-teal-300"]:not(:where([class*="bg-teal-6"], [class*="bg-black/"]) *),
+html[data-theme="light"] [class~="text-teal-400"]:not(:where([class*="bg-teal-6"], [class*="bg-black/"]) *) {
+  color: #0f766e;
+}
+html[data-theme="light"] [class~="text-indigo-200"]:not(:where([class*="bg-indigo-6"], [class*="bg-black/"]) *),
+html[data-theme="light"] [class~="text-indigo-300"]:not(:where([class*="bg-indigo-6"], [class*="bg-black/"]) *) {
+  color: #4338ca;
+}
+html[data-theme="light"] [class~="text-amber-300"]:not(:where([class*="bg-amber-5"], [class*="bg-amber-6"], [class*="bg-black/"]) *),
+html[data-theme="light"] [class~="text-amber-400"]:not(:where([class*="bg-amber-5"], [class*="bg-amber-6"], [class*="bg-black/"]) *) {
+  color: #b45309;
+}
+html[data-theme="light"] [class~="text-rose-300"]:not(:where([class*="bg-rose-5"], [class*="bg-rose-6"], [class*="bg-black/"]) *) {
+  color: #be123c;
+}
+html[data-theme="light"] [class~="text-cyan-300"]:not(:where([class*="bg-cyan-6"], [class*="bg-black/"]) *),
+html[data-theme="light"] [class~="text-cyan-400"]:not(:where([class*="bg-cyan-6"], [class*="bg-black/"]) *) {
+  color: #0e7490;
+}
+
+/* Preserve white text on translucent badges inside dark photo overlays */
+html[data-theme="light"] [class~="from-black/80"],
+html[data-theme="light"] [class~="from-black/85"],
+html[data-theme="light"] [class~="from-black/90"] {
+  color: #f8fafc;
+}
+
+/* Inputs, selects, textareas */
+html[data-theme="light"] :is(input, select, textarea) {
+  color: #0f172a;
+}
+html[data-theme="light"] :is(input, textarea)::placeholder {
+  color: #64748b;
+}
+html[data-theme="light"] select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+/* Translucent subtle chips on cards in light mode */
+html[data-theme="light"] [class~="bg-white/5"] {
+  background-color: rgba(15, 23, 42, 0.04);
+}
+html[data-theme="light"] [class~="bg-white/10"] {
+  background-color: rgba(15, 23, 42, 0.07);
+}
+html[data-theme="light"] [class~="bg-black/20"],
+html[data-theme="light"] [class~="bg-black/25"],
+html[data-theme="light"] [class~="bg-black/30"],
+html[data-theme="light"] [class~="bg-black/40"] {
+  background-color: rgba(15, 23, 42, 0.06);
 }
 
 /* Esconder rolamento em toda a app */
@@ -74,12 +303,12 @@ input, textarea {
     background: transparent;
   }
   &::-webkit-scrollbar-thumb {
-    background: #2d2d33;
+    background: var(--scrollbar-thumb);
     border-radius: 3px;
   }
   &::-webkit-scrollbar-thumb:hover {
-    background: #3d3d45;
+    background: var(--scrollbar-thumb-hover);
   }
   scrollbar-width: thin;
-  scrollbar-color: #2d2d33 transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }

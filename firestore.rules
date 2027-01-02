@@ -234,18 +234,18 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
       allow list: if false;
       allow create: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && request.auth.uid == userId
         && isValidIsolatedAiChat(incoming(), 'schematic_pcb')
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && request.auth.uid == userId
         && isValidIsolatedAiChat(incoming(), 'schematic_pcb')
         && incoming().context == existing().context
         && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
+      allow delete: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
     }
 
     // Isolated Collection 2: Allva AI (AllvaCreator 3D)
@@ -253,18 +253,18 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
       allow list: if false;
       allow create: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && request.auth.uid == userId
         && isValidIsolatedAiChat(incoming(), 'allvacreator_3d')
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && request.auth.uid == userId
         && isValidIsolatedAiChat(incoming(), 'allvacreator_3d')
         && incoming().context == existing().context
         && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
+      allow delete: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
     }
 
     // Isolated Collection 3: Assistente IA (Ajuda & Parcerias)

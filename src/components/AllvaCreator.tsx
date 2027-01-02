@@ -3030,6 +3030,8 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
   });
   const {
     language,
+    appTheme,
+    setAppTheme,
     showToast,
     aiWorking,
     registerCreatorPartsHandler,
@@ -3124,11 +3126,13 @@ export function AllvaCreator({ onExit }: { onExit?: () => void } = {}) {
     }
   }, [showAIAssistant]);
 
+  useEffect(() => {
+    setStudioTheme(appTheme);
+  }, [appTheme]);
+
   const toggleTheme = (theme: "dark" | "light") => {
     setStudioTheme(theme);
-    try {
-      localStorage.setItem("allvacreator_theme", theme);
-    } catch (e) {}
+    setAppTheme(theme);
   };
 
   // Fake Simulation Loop for UI Feedback

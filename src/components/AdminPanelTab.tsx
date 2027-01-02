@@ -61,6 +61,7 @@ import {
 import { auth } from '../firebase';
 import { getAuthHeaders } from '../lib/authClient';
 import {
+  addCustomProductInFirestore,
   apiUrl,
   autoInitializeFirestoreOnceForSuperAdmin,
   createChatGroupInFirestore,
@@ -71,7 +72,10 @@ import {
   deleteChatGroupInFirestore,
   deleteChatMessageFromFirestore,
   deleteFeedFromFirestore,
+  deleteOrHideProductInFirestore,
   updateFeedInFirestore,
+  updateProductInFirestore,
+  restoreProductInFirestore,
   getCachedAdminOverview,
   isApiUnavailableResponse,
   isTimestampOnline,
@@ -710,6 +714,49 @@ export function AdminPanelTab({
     );
   };
 
+  const computeMarginPreview = (
+    priceRaw: string | number,
+    commPctRaw: string,
+    category: StoreCategory | string
+  ) => {
+    const priceKz = Number(priceRaw);
+    const hasPrice = Number.isFinite(priceKz) && priceKz > 0;
+    const catFallback =
+      Number(catCommissions[category]) ||
+      Number((DEFAULT_CATEGORY_COMMISSIONS as Record<string, number>)[category]) ||
+      0;
+    const hasCustomPct = commPctRaw.trim() !== '' && Number.isFinite(Number(commPctRaw));
+    const effectivePct = hasCustomPct
+      ? Math.max(0, Math.min(80, Number(commPctRaw)))
+      : Math.max(0, Math.min(80, catFallback));
+    const commissionKz = hasPrice ? Math.round((priceKz * effectivePct) / 100) : 0;
+    const storeNetKz = hasPrice ? Math.max(0, Math.round(priceKz - commissionKz)) : 0;
+    return {
+      hasPrice,
+      priceKz: hasPrice ? Math.round(priceKz) : 0,
+      effectivePct,
+      isDefaultPct: !hasCustomPct,
+      commissionKz,
+      storeNetKz,
+    };
+  };
+
+  const formatProductWriteError = (err: any, fallbackPt: string, fallbackEn: string) => {
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+      return isEn
+        ? 'Permission denied. Sign in with a verified Admin or Super Admin account.'
+        : 'Permissão negada. Inicie sessão com uma conta Admin ou Super Admin verificada.';
+    }
+    if (msg.includes('exceeds the maximum allowed size') || code.includes('resource-exhausted')) {
+      return isEn
+        ? 'Product image is too large for the database. Use a smaller image or external URL.'
+        : 'A imagem é demasiado grande para a base de dados. Use uma foto mais leve ou um URL.';
+    }
+    return err?.message || (isEn ? fallbackEn : fallbackPt);
+  };
+
   const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const priceKz = Number(newProdPrice);
@@ -728,7 +775,6 @@ export function AdminPanelTab({
     };
     const label = catLabels[newProdCat] || { pt: 'Componentes', en: 'Components' };
     try {
-      const headers = await getAuthHeaders();
       const cleanedVariants = newProdVariants
         .map((v) => {
           const vLabel = v.label.trim();
@@ -736,15 +782,16 @@ export function AdminPanelTab({
           const pVal = v.priceKz.trim() ? Number(v.priceKz) : undefined;
           return pVal && pVal > 0 ? { label: vLabel, priceKz: pVal } : { label: vLabel };
         })
-        .filter(Boolean);
-      const bodyPayload: Record<string, any> = {
+        .filter(Boolean) as Array<{ label: string; priceKz?: number }>;
+
+      const created = await addCustomProductInFirestore({
         namePt: newProdName.trim(),
         nameEn: newProdName.trim(),
         category: newProdCat,
         categoryLabelPt: label.pt,
         categoryLabelEn: label.en,
         priceKz,
-        stockCount: Number(newProdStock) || 0,
+        stockCount: Math.max(0, Number(newProdStock) || 0),
         inStock: Number(newProdStock) > 0,
         imageUrl: newProdImage.trim(),
         shortCaptionPt: newProdDesc.trim(),
@@ -754,19 +801,11 @@ export function AdminPanelTab({
           .map((s) => s.trim())
           .filter(Boolean),
         variants: cleanedVariants,
-      };
-      if (isSuperAdmin && newProdCommPct.trim() !== '') {
-        bodyPayload.affiliateCommissionPct = Number(newProdCommPct);
-      }
-      const res = await fetch('/api/admin/products', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(bodyPayload),
+        ...(isSuperAdmin && newProdCommPct.trim() !== '' && Number.isFinite(Number(newProdCommPct))
+          ? { affiliateCommissionPct: Number(newProdCommPct) }
+          : {}),
       });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || (isEn ? 'Failed to add product.' : 'Erro ao adicionar produto.'));
-      }
+
       setNewProdName('');
       setNewProdPrice('');
       setNewProdStock('10');
@@ -778,12 +817,15 @@ export function AdminPanelTab({
       await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(
         isEn
-          ? 'Product added to the store with an automatic AT-... code!'
-          : 'Produto adicionado à loja com código AT-... automático!',
+          ? `Product added to the store with code ${created?.skuRef || 'AT-...'}!`
+          : `Produto adicionado à loja com código ${created?.skuRef || 'AT-...'}!`,
         'success'
       );
     } catch (err: any) {
-      onNotify(err?.message || (isEn ? 'Failed to add product.' : 'Erro ao adicionar produto.'), 'error');
+      onNotify(
+        formatProductWriteError(err, 'Erro ao adicionar produto.', 'Failed to add product.'),
+        'error'
+      );
     } finally {
       setSavingNewProd(false);
     }
@@ -794,7 +836,6 @@ export function AdminPanelTab({
     if (!editingProd) return;
     setSavingEditProd(true);
     try {
-      const headers = await getAuthHeaders();
       const cleanedVariants = editVariants
         .map((v) => {
           const vLabel = v.label.trim();
@@ -802,8 +843,9 @@ export function AdminPanelTab({
           const pVal = v.priceKz.trim() ? Number(v.priceKz) : undefined;
           return pVal && pVal > 0 ? { label: vLabel, priceKz: pVal } : { label: vLabel };
         })
-        .filter(Boolean);
-      const bodyPayload: Record<string, any> = {
+        .filter(Boolean) as Array<{ label: string; priceKz?: number }>;
+
+      const patch: Record<string, any> = {
         skuRef: editSkuRef.trim(),
         namePt: editNamePt.trim() || editingProd.namePt,
         nameEn: editNamePt.trim() || editingProd.nameEn,
@@ -820,24 +862,20 @@ export function AdminPanelTab({
           .filter(Boolean),
         variants: cleanedVariants,
       };
-      if (isSuperAdmin) {
-        bodyPayload.affiliateCommissionPct =
-          editCommPct.trim() === '' ? null : Number(editCommPct);
+      const clearCommission = isSuperAdmin && editCommPct.trim() === '';
+      if (isSuperAdmin && !clearCommission && Number.isFinite(Number(editCommPct))) {
+        patch.affiliateCommissionPct = Number(editCommPct);
       }
-      const res = await fetch(`/api/admin/products/${encodeURIComponent(editingProd.id)}`, {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify(bodyPayload),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || (isEn ? 'Failed to update product.' : 'Erro ao atualizar produto.'));
-      }
+
+      await updateProductInFirestore(editingProd.id, patch, { clearCommission });
       setEditingProd(null);
       await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Product updated in real time!' : 'Produto atualizado em tempo real!', 'success');
     } catch (err: any) {
-      onNotify(err?.message || (isEn ? 'Failed to update product.' : 'Erro ao atualizar produto.'), 'error');
+      onNotify(
+        formatProductWriteError(err, 'Erro ao atualizar produto.', 'Failed to update product.'),
+        'error'
+      );
     } finally {
       setSavingEditProd(false);
     }
@@ -891,34 +929,29 @@ export function AdminPanelTab({
 
   const handleDeleteProduct = async (productId: string) => {
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
-        method: 'DELETE',
-        headers,
-      });
-      if (!res.ok) throw new Error();
+      await deleteOrHideProductInFirestore(productId);
       setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
       await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Product removed/hidden from the store.' : 'Produto removido/ocultado da loja.', 'info');
-    } catch {
-      onNotify(isEn ? 'Failed to remove product.' : 'Erro ao remover produto.', 'error');
+    } catch (err: any) {
+      onNotify(
+        formatProductWriteError(err, 'Erro ao remover produto.', 'Failed to remove product.'),
+        'error'
+      );
     }
   };
 
   const handleRestoreProduct = async (productId: string) => {
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
-        method: 'PUT',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hidden: false }),
-      });
-      if (!res.ok) throw new Error();
+      await restoreProductInFirestore(productId);
       setEditingProd((prev) => (prev && prev.id === productId ? null : prev));
       await Promise.all([onCatalogRefresh(), fetchOverview(true)]);
       onNotify(isEn ? 'Product restored and visible in the store!' : 'Produto restaurado e visível na loja!', 'success');
-    } catch {
-      onNotify(isEn ? 'Failed to restore product.' : 'Erro ao restaurar produto.', 'error');
+    } catch (err: any) {
+      onNotify(
+        formatProductWriteError(err, 'Erro ao restaurar produto.', 'Failed to restore product.'),
+        'error'
+      );
     }
   };
 
@@ -2355,6 +2388,40 @@ export function AdminPanelTab({
               )}
             </div>
 
+            {(() => {
+              const preview = computeMarginPreview(newProdPrice, newProdCommPct, newProdCat);
+              if (!preview.hasPrice) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5 rounded-xl bg-[#0e0e14] border border-emerald-500/25 text-xs">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 tabular-nums">
+                    <div>
+                      <span className="text-slate-400">
+                        {isEn ? 'Affiliate commission' : 'Comissão afiliado'}{' '}
+                        <span className="text-[11px] font-mono text-slate-500">
+                          ({preview.effectivePct}%{preview.isDefaultPct ? (isEn ? ' · cat. default' : ' · padrão cat.') : ''})
+                        </span>
+                        :
+                      </span>{' '}
+                      <span className="font-mono font-bold text-amber-400">
+                        {formatKZ(preview.commissionKz)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">
+                        {isEn ? 'Store net received' : 'Líquido para a loja'}:
+                      </span>{' '}
+                      <span className="font-mono font-bold text-emerald-400">
+                        {formatKZ(preview.storeNetKz)}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                    {isEn ? 'Base price:' : 'Preço base:'} {formatKZ(preview.priceKz)}
+                  </span>
+                </div>
+              );
+            })()}
+
             {/* Dynamic Component References / Values (e.g., 10k, 100k, 220Ω) */}
             <div className="p-4 rounded-xl bg-[#0e0e14] border border-[#262632] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3286,6 +3353,35 @@ export function AdminPanelTab({
                 </div>
               )}
             </div>
+
+            {(() => {
+              const preview = computeMarginPreview(editPrice, editCommPct, editingProd.category);
+              if (!preview.hasPrice) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 px-3.5 py-2.5 rounded-xl bg-[#0e0e14] border border-emerald-500/25 text-xs tabular-nums">
+                  <div>
+                    <span className="text-slate-400">
+                      {isEn ? 'Affiliate commission' : 'Comissão afiliado'}{' '}
+                      <span className="text-[11px] font-mono text-slate-500">
+                        ({preview.effectivePct}%{preview.isDefaultPct ? (isEn ? ' · cat. default' : ' · padrão cat.') : ''})
+                      </span>
+                      :
+                    </span>{' '}
+                    <span className="font-mono font-bold text-amber-400">
+                      {formatKZ(preview.commissionKz)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">
+                      {isEn ? 'Store net received' : 'Líquido para a loja'}:
+                    </span>{' '}
+                    <span className="font-mono font-bold text-emerald-400">
+                      {formatKZ(preview.storeNetKz)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">Foto (URL ou upload)</label>

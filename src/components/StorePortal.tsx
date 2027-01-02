@@ -125,7 +125,7 @@ export function StorePortal({
   isGuest?: boolean;
   onRequireAuth?: () => void;
 }) {
-  const { language, setLanguage, showToast } = useEditor();
+  const { language, setLanguage, appTheme, setAppTheme, showToast } = useEditor();
   const isEn = language === 'en';
   const me = getCurrentUserIdentity();
   const userKey = me.userId;
@@ -1071,10 +1071,12 @@ export function StorePortal({
         onClose={() => setMenuOpen(false)}
         activeTab={activeTab}
         language={language}
+        appTheme={appTheme}
         userRole={userRole}
         isAffiliate={affiliates.length > 0}
         isGuest={isGuest}
         onChangeLanguage={setLanguage}
+        onChangeAppTheme={setAppTheme}
         onRequireAuth={() => {
           if (onRequireAuth) onRequireAuth();
           else setAuthPromptOpen(true);

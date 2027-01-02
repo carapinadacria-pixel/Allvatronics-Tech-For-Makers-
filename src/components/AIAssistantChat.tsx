@@ -113,11 +113,13 @@ export function AIAssistantChat({ onClose, inline, onAddParts }: { onClose: () =
     }
   }, [ctx, messages.length, language]);
 
+  const prevTutorialIdRef = useRef<string | null>(activeTutorialId);
   useEffect(() => {
-    if (activeTutorialId && ctx === 'electronics') {
+    if (activeTutorialId && activeTutorialId !== prevTutorialIdRef.current && ctx === 'electronics') {
       setMessages([{ id: Date.now().toString(), sender: 'ai', text: getInitialMessage(), createdAt: new Date().toISOString() }]);
     }
-  }, [activeTutorialId]);
+    prevTutorialIdRef.current = activeTutorialId;
+  }, [activeTutorialId, ctx]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

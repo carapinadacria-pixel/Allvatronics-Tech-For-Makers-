@@ -155,6 +155,9 @@ interface EditorContextType {
   forwardPcbToAllvaCreator: () => PendingCreatorImport | null;
   language: AppLanguage;
   setLanguage: (lang: AppLanguage) => void;
+  appTheme: 'dark' | 'light';
+  setAppTheme: (theme: 'dark' | 'light') => void;
+  toggleAppTheme: () => void;
   clearChatHistory: (ctx: ChatContextType, initialText: string) => void;
   sendChatMessage: (params: {
     context: ChatContextType;
@@ -212,7 +215,49 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [boardTheme, setBoardTheme] = useState<'dark' | 'light'>('dark');
+  const [appTheme, setAppThemeState] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('allva_app_theme');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [boardTheme, setBoardTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('allva_app_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const setAppTheme = useCallback((theme: 'dark' | 'light') => {
+    setAppThemeState(theme);
+    setBoardTheme(theme);
+    try {
+      localStorage.setItem('allva_app_theme', theme);
+      localStorage.setItem('allvacreator_theme', theme);
+    } catch {}
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      root.classList.toggle('dark', theme === 'dark');
+      root.classList.toggle('light', theme === 'light');
+      root.setAttribute('data-theme', theme);
+      root.style.colorScheme = theme;
+    }
+  }, []);
+  const toggleAppTheme = useCallback(() => {
+    setAppTheme(appTheme === 'dark' ? 'light' : 'dark');
+  }, [appTheme, setAppTheme]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.classList.toggle('dark', appTheme === 'dark');
+    root.classList.toggle('light', appTheme === 'light');
+    root.setAttribute('data-theme', appTheme);
+    root.style.colorScheme = appTheme;
+  }, [appTheme]);
+
   const [showPcbComponents, setShowPcbComponents] = useState(true);
   const [diffPairActive, setDiffPairActive] = useState(false);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
@@ -511,9 +556,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       if (auth?.currentUser?.uid !== uid) return;
       const sanitized = chatMessages.slice(-100).map((m) => ({
-        id: m.id,
-        sender: m.sender,
-        text: (m.text || '').slice(0, 8000),
+        id: String(m.id || Date.now()),
+        sender: m.sender === 'user' ? 'user' : 'ai',
+        text: String(m.text || '').slice(0, 8000),
         ...(m.createdAt ? { createdAt: m.createdAt } : {}),
       }));
 
@@ -528,7 +573,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       ).catch((err) => {
         console.warn('Could not sync schematic/PCB AI chat to cloud (saved locally):', err?.message || err);
       });
-    }, 350);
+    }, 150);
 
     return () => clearTimeout(timer);
   }, [chatMessages, activeUserUid]);
@@ -551,9 +596,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       if (auth?.currentUser?.uid !== uid) return;
       const sanitized = creatorChatMessages.slice(-100).map((m) => ({
-        id: m.id,
-        sender: m.sender,
-        text: (m.text || '').slice(0, 8000),
+        id: String(m.id || Date.now()),
+        sender: m.sender === 'user' ? 'user' : 'ai',
+        text: String(m.text || '').slice(0, 8000),
         ...(m.createdAt ? { createdAt: m.createdAt } : {}),
       }));
 
@@ -568,7 +613,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       ).catch((err) => {
         console.warn('Could not sync creator AI chat to cloud (saved locally):', err?.message || err);
       });
-    }, 350);
+    }, 150);
 
     return () => clearTimeout(timer);
   }, [creatorChatMessages, activeUserUid]);
@@ -1667,6 +1712,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         forwardPcbToAllvaCreator,
         language,
         setLanguage,
+        appTheme,
+        setAppTheme,
+        toggleAppTheme,
         clearChatHistory,
         sendChatMessage,
         convertPhotoFromChat,
